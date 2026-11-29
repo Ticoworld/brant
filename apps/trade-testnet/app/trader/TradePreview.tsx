@@ -10,6 +10,7 @@ import {useMarketSession} from './use-market-session';
 import {useAccount} from './account-provider';
 import {maximumWholeTokens} from './trade-budget';
 import {formatCkb,parseCkb} from './rpc';
+import {formatTokenAmount,parseTokenAmount,tokenScale} from '../../lib/v2-engine/denomination';
 import type {MarketData, Side} from './types';
 import PreviewChart, {RecentTrades} from './PreviewChart';
 
@@ -45,7 +46,9 @@ export function TradeV2({session, side, setSide}: {
   const buying = side === 'buy';
   let budgetAmount=0n;
   try{budgetAmount=parseCkb(budget);}catch{}
-  const quantity=buying?(market?maximumWholeTokens(market,budgetAmount):0n).toString():sellQuantity;
+  let sellRaw=0n;
+  try{sellRaw=parseTokenAmount(sellQuantity,market?.token.decimals??0);}catch{}
+  const quantity=buying?(market?maximumWholeTokens(market,budgetAmount>PUDGE_TRADE_FEE?budgetAmount-PUDGE_TRADE_FEE:0n):0n).toString():sellRaw.toString();
   const validQuantity = /^[0-9]{1,10}$/.test(quantity) && BigInt(quantity) > 0n;
   let amount: bigint | null = null;
   if (market && validQuantity) {
@@ -135,8 +138,8 @@ export function TradeV2({session, side, setSide}: {
             <div><h1>{market?.pair ?? '— / CKB'}</h1><p>{market?.token.name ?? 'Loading market'}</p></div>
           </div>
           <dl className="preview-prices">
-            <Metric label={zh ? `买入价 / ${symbol}` : `Buy price / ${symbol}`} value={market && market.inventory !== '0' ? formatCkb(market.buyOneShannons) : '—'} unit="CKB" tone="mint" />
-            <Metric label={zh ? `卖出价 / ${symbol}` : `Sell price / ${symbol}`} value={market && market.curve.sold !== '0' ? formatCkb(market.sellOneShannons) : '—'} unit="CKB" tone="sell" />
+            <Metric label={zh ? `买入价 / ${symbol}` : `Buy price / ${symbol}`} value={market && market.inventory !== '0' ? formatCkb(BigInt(market.buyOneShannons)*tokenScale(market.token.decimals??0)) : '—'} unit="CKB" tone="mint" />
+            <Metric label={zh ? `卖出价 / ${symbol}` : `Sell price / ${symbol}`} value={market && market.curve.sold !== '0' ? formatCkb(BigInt(market.sellOneShannons)*tokenScale(market.token.decimals??0)) : '—'} unit="CKB" tone="sell" />
           </dl>
         </header>
         <div className="preview-layout">
@@ -182,8 +185,8 @@ export function TradeV2({session, side, setSide}: {
               </div>
               <dl>
                 <Metric label={zh ? '可用曲线储备' : 'Spendable curve reserve'} detail={zh ? '不含 Cell 占用容量' : 'Excludes occupied Cell capacity'} value={market ? formatCkb(market.reserveShannons) : '—'} unit="CKB" />
-                <Metric label={zh ? '市场可用库存' : 'Market inventory'} detail={market && (zh ? '已验证供应量 ' : 'Verified supply ') + BigInt(market.supply).toLocaleString(locale) + ' ' + symbol} value={market ? BigInt(market.inventory).toLocaleString(locale) : '—'} unit={symbol} />
-                <Metric label={zh ? '共享默克尔托管' : 'Shared Merkle custody'} detail={zh ? '不含外部 L1 持有量' : 'Excludes external L1 holdings'} value={market ? BigInt(market.custody).toLocaleString(locale) : '—'} unit={symbol} />
+                <Metric label={zh ? '市场可用库存' : 'Market inventory'} detail={market && (zh ? '已验证供应量 ' : 'Verified supply ') + formatTokenAmount(BigInt(market.supply),market.token.decimals??0) + ' ' + symbol} value={market ? formatTokenAmount(BigInt(market.inventory),market.token.decimals??0) : '—'} unit={symbol} />
+                <Metric label={zh ? '共享默克尔托管' : 'Shared Merkle custody'} detail={zh ? '不含外部 L1 持有量' : 'Excludes external L1 holdings'} value={market ? formatTokenAmount(BigInt(market.custody),market.token.decimals??0) : '—'} unit={symbol} />
                 <Metric label={zh ? '链上验证' : 'Canonical verification'} detail={market && <><span title={market.tip.hash}>{zh ? '区块' : 'Block'} {BigInt(market.tip.number).toLocaleString(locale)}</span><br/><time dateTime={new Date(market.refreshedAt).toISOString()}>{new Date(market.refreshedAt).toLocaleString(locale)}</time></>} value={market ? (blocked ? (zh ? '上次验证' : 'Last verified') : (zh ? '已验证' : 'Verified')) : '—'} tone={market && !blocked ? 'mint' : undefined} />
               </dl>
               <p role="status">
@@ -225,6 +228,8 @@ function TradeTicket({market, balance, balanceCurrent, holdings, zh, side, setSi
   children: React.ReactNode;
 }) {
   const symbol = market?.token.symbol ?? 'Token';
+  const decimals=market?.token.decimals??0;
+  const scale=tokenScale(decimals);
   const buying = side === 'buy';
   const unitPrice = market && (buying ? market.inventory !== '0' : market.curve.sold !== '0')
     ? BigInt(buying ? market.buyOneShannons : market.sellOneShannons) : null;
@@ -239,17 +244,17 @@ function TradeTicket({market, balance, balanceCurrent, holdings, zh, side, setSi
     <label className="preview-well preview-editable" key="token">
       <span>{buying ? (zh ? '支付预算' : 'You pay (budget)') : (zh ? '卖出' : 'You sell')}</span>
       <span className="preview-well-row">
-        <input aria-invalid={!!market && !!quantity && amount === null} inputMode={buying?'decimal':'numeric'} maxLength={buying?20:10} value={input} placeholder="0" onChange={event => setInput(event.target.value)} />
+        <input aria-invalid={!!market && !!input && amount === null} inputMode="decimal" maxLength={30} value={input} placeholder="0" onChange={event => setInput(event.target.value)} />
         <span className="preview-token"><TokenMark symbol={buying?'CKB':symbol} logo={buying?undefined:market?.token.logo}/>{buying?'CKB':symbol}</span>
       </span>
     </label>
   );
-  const netProceeds = amount === null ? null : amount > PUDGE_TRADE_FEE ? amount - PUDGE_TRADE_FEE : 0n;
+  const netProceeds = amount === null ? null : amount - PUDGE_TRADE_FEE;
   const ckbWell = (
     <div className="preview-well preview-estimate" key="ckb">
       <span>{zh ? '预计收到' : 'You receive (estimated)'}</span>
       <div className="preview-well-row">
-        <output>{amount === null ? '—' : buying?quantity:formatCkb(netProceeds!)}</output>
+        <output>{amount === null ? '—' : buying?formatTokenAmount(BigInt(quantity),decimals):formatCkb(netProceeds!)}</output>
         <span className="preview-token"><TokenMark symbol={buying?symbol:'CKB'} />{buying?symbol:'CKB'}</span>
       </div>
     </div>
@@ -269,20 +274,20 @@ function TradeTicket({market, balance, balanceCurrent, holdings, zh, side, setSi
         <div className="preview-presets" aria-label={zh ? '数量预设' : 'Quantity presets'}>
           {(buying?[20,50,100,250]:[25,50,75,100]).map(value=>{
             const selected=buying?BigInt(value):(holdings??0n)*BigInt(value)/100n;
-            return <button type="button" key={value} disabled={selected===0n} onClick={()=>setInput(String(selected))}>{value}{buying?' CKB':'%'}</button>;
+            return <button type="button" key={value} disabled={selected===0n} onClick={()=>setInput(buying?String(selected):formatTokenAmount(selected,decimals))}>{value}{buying?' CKB':'%'}</button>;
           })}
         </div>
         {ckbWell}
       </div>
       <div className="preview-ticket-details">
         {balance !== null && <p>{balanceCurrent ? (zh ? '可用 CKB' : 'Available CKB') : (zh ? '上次确认的可用 CKB' : 'Last verified available CKB')} <strong>{formatCkb(balance)} CKB</strong></p>}
-        {holdings !== null && <p>{zh ? '已验证托管余额' : 'Available token balance'} <strong>{holdings.toString()} {symbol}</strong></p>}
-        <p>{zh ? '当前单价' : 'Price'} <strong>{unitPrice === null ? '—' : formatCkb(unitPrice) + unit}</strong></p>
-        <p>{zh ? '平均成交价' : 'Average price'} <strong>{amount === null || count === null ? '—' : formatCkb((amount + count / 2n) / count) + unit}</strong></p>
+        {holdings !== null && <p>{zh ? '已验证托管余额' : 'Available token balance'} <strong>{formatTokenAmount(holdings,decimals)} {symbol}</strong></p>}
+        <p>{zh ? '当前单价' : 'Price'} <strong>{unitPrice === null ? '—' : formatCkb(unitPrice*scale) + unit}</strong></p>
+        <p>{zh ? '平均成交价' : 'Average price'} <strong>{amount === null || count === null ? '—' : formatCkb((amount*scale + count / 2n) / count) + unit}</strong></p>
         <p>{zh ? '价格影响' : 'Price impact'} <strong>{impact === null ? '—' : impact.toLocaleString(zh ? 'zh-CN' : 'en', {maximumFractionDigits: 2}) + '%'}</strong></p>
         {amount !== null && <>
           {buying&&<p>{zh?'实际购买金额':'Purchase cost'} <strong>{formatCkb(amount)} CKB</strong></p>}
-          {buying&&budget>amount&&<p>{zh?'未使用预算':'Unused purchase budget'} <strong>{formatCkb(budget-amount)} CKB</strong></p>}
+          {buying&&budget>=amount+PUDGE_TRADE_FEE&&<p>{zh?'未使用预算':'Unused purchase budget'} <strong>{formatCkb(budget-amount-PUDGE_TRADE_FEE)} CKB</strong></p>}
           <p>{zh ? '网络费用' : 'Network fee'} <strong>{formatCkb(PUDGE_TRADE_FEE)} CKB</strong></p>
           {buying && <p className="preview-total">{zh ? '应付总额' : 'Total to pay'} <strong>{formatCkb(amount + PUDGE_TRADE_FEE)} CKB</strong></p>}
           <details className="preview-funding">
@@ -297,7 +302,7 @@ function TradeTicket({market, balance, balanceCurrent, holdings, zh, side, setSi
         <strong>{zh ? '价格影响较高' : 'High price impact'}</strong>
         <p>{zh ? '交易数量越大，成交价格沿曲线变化越多。此笔交易的平均成交价与当前单价相差至少 10%。' : 'This trade size moves along the curve. Its average execution price differs from the current unit price by at least 10%.'}</p>
       </div>}
-      {market && input && amount === null && <p role="status" className="preview-note">{zh ? '该数量无法报价。请输入可用范围内的整数。' : buying&&unitPrice!==null?'Minimum budget for one token: '+formatCkb(unitPrice)+' CKB':'Enter a whole quantity within available liquidity.'}</p>}
+      {market && input && amount === null && <p role="status" className="preview-note">{zh ? '该数量无法报价。请检查数量和可用流动性。' : buying&&unitPrice!==null?'Minimum budget: '+formatCkb(unitPrice+PUDGE_TRADE_FEE)+' CKB':'Enter a valid quantity within available liquidity.'}</p>}
       <button type="button" className="preview-action" data-sell={sellAction} disabled={disabled} onClick={submit} aria-busy={progressing}>{progressing && <span className="preview-action-spinner" aria-hidden="true"/>}{action}</button>
       {children}
     </section>

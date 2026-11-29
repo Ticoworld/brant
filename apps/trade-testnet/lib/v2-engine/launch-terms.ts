@@ -1,5 +1,6 @@
 export type LaunchTerms={supply:string;base:string;increment:string;quantity:string};
-export const defaultLaunchTerms:LaunchTerms={supply:'2000',base:'10',increment:'1',quantity:'7'};
+export const defaultLaunchTerms:LaunchTerms={supply:'1000000',base:'0.01',increment:'0.00000004',quantity:'1'};
+export const defaultLaunchDecimals=2;
 export function decimalCkb(value:string):bigint{
  if(!/^(0|[1-9]\d*)(\.\d{1,8})?$/.test(value))throw Error('Enter a CKB amount with at most eight decimal places');
  const [whole,fraction='']=value.split('.');

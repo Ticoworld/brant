@@ -14,7 +14,8 @@ import localFont from 'next/font/local';
 import {useLocale} from '../i18n-provider';
 import {useAccount} from './account-provider';
 import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending';
-import {defaultLaunchTerms, decimalCkb, launchBudgetTerms, type LaunchTerms} from '../../lib/v2-engine/launch-terms';
+import {defaultLaunchTerms, defaultLaunchDecimals, decimalCkb, launchBudgetTerms, type LaunchTerms} from '../../lib/v2-engine/launch-terms';
+import {formatTokenAmount} from '../../lib/v2-engine/denomination';
 import { LaunchPreflightError, previewLaunch} from './launch-preflight';
 import {formatCkb, PUDGE_GENESIS, pudgeRpc} from './rpc';
 import TraderShell from './shell';
@@ -446,7 +447,7 @@ export default function LaunchScreen() {
       const logoPayload=bytes?btoa(Array.from(bytes,byte=>String.fromCharCode(byte)).join('')):undefined;
       const normalized=bytes?await launchApi('normalize-logo',{logo:logoPayload,logoHash:ccc.hashCkb(bytes)},signal):{};
       if(normalized.logo&&!signal.aborted&&requestGeneration===generation.current)setLogo('data:image/png;base64,'+normalized.logo);
-      const prepared = await launchApi('prepare', {budget,creator: lock,metadata:normalizeLaunchMetadata({name,ticker,description,link:social,logoHash:normalized.logoHash}),logo:normalized.logo}, signal);
+      const prepared = await launchApi('prepare', {budget,creator: lock,metadata:normalizeLaunchMetadata({name,ticker,description,link:social,logoHash:normalized.logoHash,decimals:defaultLaunchDecimals}),logo:normalized.logo}, signal);
       clearTimeout(slowTimer);
       clearTimeout(longTimer);
       setExecution('');
@@ -607,14 +608,14 @@ export default function LaunchScreen() {
               <label className="mt-3 block">{t('Social link','社交链接')}<input className={field} type="url" value={social} onChange={event => setSocial(event.target.value)}/></label>
             </details>
             <label>{t('Initial purchase (CKB)','首次购买（CKB）')}<input className={field} required inputMode="decimal" value={budget} onChange={event=>setBudget(event.target.value)}/>
-              <span className="mt-2 block text-xs text-[#a8b5ae]">{t('Minimum 10 CKB','最低 10 CKB')}</span></label>
+              <span className="mt-2 block text-xs text-[#a8b5ae]">{t('Minimum 0.01 CKB purchase','最低购买金额 0.01 CKB')}</span></label>
             {termsError&&<p role="alert">{termsError}</p>}
             <button className={primary} disabled={!name.trim() || !ticker.trim()}>{steps[1]}</button>
           </form>}
           {step === 1 && <div className="mt-6 space-y-5">
             {account.state === 'ready' ? <p className="break-all text-sm text-[#a8b5ae]">{account.address}</p> :
               <p role="status" className="text-sm text-[#a8b5ae]">{account.state === 'wrong-network' ? t('Switch your wallet to Pudge.','请将钱包切换到 Pudge。') : account.state === 'unsupported' ? t('Switch to a supported Pudge wallet.','请切换到受支持的 Pudge 钱包。') : t('Connect your Pudge wallet to check funding.','连接 Pudge 钱包以检查资金。')}</p>}
-            <Amount label={t('Estimated tokens received','预计收到代币')} value={preparation?.terms ? preparation.terms.quantity + ' ' + ticker : undefined}/>
+            <Amount label={t('Estimated tokens received','预计收到代币')} value={preparation?.terms ? formatTokenAmount(BigInt(preparation.terms.quantity),session ? (session.metadata?.decimals??0) : defaultLaunchDecimals) + ' ' + ticker : undefined}/>
 
               <Amount label={t('Required cell capacity','所需 Cell 容量')} value={quote ? ckb(quote.accounting.locked-quote.accounting.curveReserve) : issue?'—':undefined}/>
               <Amount label={t('Initial purchase cost','首次购买费用')} value={quote ? ckb(quote.accounting.curveReserve) : issue?'—':undefined}/>
@@ -706,8 +707,8 @@ export default function LaunchScreen() {
           {description.trim() && <p className="break-words text-sm">{description}</p>}
           {social.trim() && <p className="break-all text-xs text-[#a8b5ae]">{social}</p>}
 
-          <Amount label={t('Fixed supply','固定供应量')} value={(preparation?.terms?.supply ?? terms.supply) + ' ' + (ticker || 'xUDT')}/>
-          <Amount label={t('Starting price','起始价格')} value={ckb(decimalCkb(preparation?.terms?.base ?? terms.base))}/>
+          <Amount label={t('Fixed supply','固定供应量')} value={formatTokenAmount(BigInt(preparation?.terms?.supply ?? terms.supply),session ? (session.metadata?.decimals??0) : defaultLaunchDecimals) + ' ' + (ticker || 'xUDT')}/>
+          <Amount label={t('Starting price','起始价格')} value={ckb(decimalCkb(preparation?.terms?.base ?? terms.base)*10n**BigInt(session ? (session.metadata?.decimals??0) : defaultLaunchDecimals))}/>
 
         </aside>
       </div>

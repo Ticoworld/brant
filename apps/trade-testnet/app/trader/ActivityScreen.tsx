@@ -1,5 +1,6 @@
 "use client";
 
+import {formatTokenAmount,tokenScale} from '../../lib/v2-engine/denomination';
 import Link from 'next/link';
 import localFont from 'next/font/local';
 import {useEffect,useMemo,useState} from 'react';
@@ -90,9 +91,9 @@ export function ActivityScreen(){
             return <details key={event.hash+':'+(event.executionIndex??0)} className="activity-trade">
               <summary className="activity-row">
                 <strong data-side={event.side}>{copy(locale,event.side)}</strong>
-                <strong>{BigInt(event.quantity).toLocaleString(locale)} {symbol}</strong>
+                <strong>{formatTokenAmount(BigInt(event.quantity),market?.token.decimals??0)} {symbol}</strong>
                 <strong>{formatCkb(event.amountShannons)} CKB</strong>
-                <span>{formatCkb(averageShannons(event))} CKB/{symbol}</span>
+                <span>{formatCkb((BigInt(event.amountShannons)*tokenScale(market?.token.decimals??0))/BigInt(event.quantity))} CKB/{symbol}</span>
                 <time dateTime={date.toISOString()}>{date.toLocaleString(locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time>
                 <span className="activity-confirmed">{copy(locale,'confirmed')}</span>
                 <span className="activity-chevron" aria-label={t('Transaction details','交易详情')}>⌄</span>

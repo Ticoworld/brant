@@ -1,5 +1,6 @@
 "use client";
 
+import {formatTokenAmount,tokenScale} from '../../lib/v2-engine/denomination';
 import Link from 'next/link';
 import localFont from 'next/font/local';
 import {useEffect, useState} from 'react';
@@ -103,10 +104,10 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
         {catalogError && <p role="status">{zh ? '代币目录暂不可用' : 'Token catalog unavailable'}</p>}
         {shown.map(market => {
           const values = [
-            market.inventory === '0' ? '—' : formatCkb(market.buyOneShannons),
-            market.curve.sold === '0' ? '—' : formatCkb(market.sellOneShannons),
+            market.inventory === '0' ? '—' : formatCkb(BigInt(market.buyOneShannons)*tokenScale(market.token.decimals??0)),
+            market.curve.sold === '0' ? '—' : formatCkb(BigInt(market.sellOneShannons)*tokenScale(market.token.decimals??0)),
             formatCkb(market.reserveShannons),
-            BigInt(market.inventory).toLocaleString(locale),
+            formatTokenAmount(BigInt(market.inventory),market.token.decimals??0),
           ];
           const date = new Date(market.refreshedAt);
           const checkpoint = displayOnly || market.historyState !== 'verified';

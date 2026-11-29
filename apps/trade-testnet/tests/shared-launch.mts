@@ -163,6 +163,11 @@ const bytes = await image.png().toBuffer();
 const withLogo = {...metadata, logoHash: ccc.hashCkb(bytes)};
 const signature = await signer.signMessageRaw(launchMetadataMessage(signedScope, withLogo));
 assert.deepEqual(verifyLaunchMetadata(signedScope, withLogo, signature), withLogo);
+assert.throws(() => verifyLaunchMetadata(signedScope, {...withLogo, decimals:2}, signature));
+const preciseMetadata={...withLogo,decimals:2};
+const preciseSignature=await signer.signMessageRaw(launchMetadataMessage(signedScope,preciseMetadata));
+assert.deepEqual(verifyLaunchMetadata(signedScope,preciseMetadata,preciseSignature),preciseMetadata);
+assert.throws(()=>verifyLaunchMetadata(signedScope,{...preciseMetadata,decimals:0},preciseSignature));
 assert.throws(() => verifyLaunchMetadata(signedScope, {...withLogo, logoHash: hex('ff')}, signature));
 assert.throws(() => verifyLaunchMetadata({...signedScope, market: first.scope.market}, withLogo, signature));
 

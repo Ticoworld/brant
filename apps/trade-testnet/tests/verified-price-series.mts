@@ -21,6 +21,11 @@ const market = {
 const result = buildVerifiedPriceSeries(market, '1m');
 assert(result);
 assert.equal(result.latest, 18n * ckb);
+const fractional=buildVerifiedPriceSeries({...market,token:{decimals:2}} as MarketData,'1m');
+assert(fractional);
+assert.equal(fractional.latest,1800n*ckb);
+assert.equal(fractional.bars[0].volume,91n*ckb);
+assert.equal(fractional.bars[0].quantity,7n);
 assert.deepEqual(result.bars, [
   {time:midnight/1000, open:10n*ckb, high:17n*ckb, low:10n*ckb, close:17n*ckb, volume:91n*ckb, quantity:7n, buys:1, sells:0},
   {time:midnight/1000+60, open:17n*ckb, high:19n*ckb, low:17n*ckb, close:18n*ckb, volume:53n*ckb, quantity:3n, buys:1, sells:1},

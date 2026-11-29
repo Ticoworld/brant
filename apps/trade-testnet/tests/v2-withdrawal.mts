@@ -14,4 +14,9 @@ assert.equal(tx.inputs.length,3); assert.equal(tx.outputs.length,4); assert.equa
 assert.throws(()=>buildWithdrawal(cells,2n,args[2],witness,args[4],[],args[6],owner),/quantity/);
 assert.throws(()=>buildWithdrawal(cells,1n,args[2],witness,1000001n,[],args[6],owner),/parameters/);
 assert.throws(()=>buildWithdrawal(cells,1n,args[2],witness,args[4],[],args[6],'0x'+'ff'.repeat(32)),/owner/);
+// 1.25 displayed tokens at two decimals is 125 raw xUDT units.
+const preciseCells=[{...cells[0],data:'0x'+le(200n,16)+'aa'.repeat(32)},cells[1],cells[2]] as typeof cells;
+const preciseWitness='0x544d533101050100'+le(1n,4)+owner.slice(2)+le(200n,8)+le(1n,8)+'01'+'00'.repeat(15)+le(75n,8)+le(2n,8)+'01'+'00'.repeat(15)+'00';
+const precise=buildWithdrawal(preciseCells,125n,args[2],preciseWitness,args[4],[],args[6],owner).transaction;
+assert.equal(precise.outputsData[2],'0x'+le(125n,16));
 console.log('Withdrawal layout checks passed');

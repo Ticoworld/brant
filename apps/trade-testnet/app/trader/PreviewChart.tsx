@@ -5,6 +5,8 @@ import {CandlestickSeries, ColorType, HistogramSeries, createChart, type Logical
 import type {MarketData, TradeEvent} from './types';
 import {buildVerifiedPriceSeries, intervals, executionKey, type PriceBar, type Timeframe} from './verified-price-series';
 import {formatCkb} from './rpc';
+import {formatTokenAmount,tokenScale} from '../../lib/v2-engine/denomination';
+
 
 const up = '#6cddb5';
 const down = '#f08087';
@@ -119,7 +121,7 @@ export default function PreviewChart({market, zh, loading, stale}: {
         <div className="preview-candle-readout" aria-label={zh ? '蜡烛图数据' : 'Candle details'}>
           <span>{utc.format(active.time * 1000)} UTC</span>
           <span>{zh ? '开' : 'O'} <b>{formatCkb(active.open)}</b> · {zh ? '高' : 'H'} <b>{formatCkb(active.high)}</b> · {zh ? '低' : 'L'} <b>{formatCkb(active.low)}</b> · {zh ? '收' : 'C'} <b>{formatCkb(active.close)}</b> CKB/{market?.token.symbol ?? 'Token'}</span>
-          <span>{zh ? '成交量' : 'Volume'} <b>{formatCkb(active.volume)} CKB</b> · {active.buys} {zh ? '笔买入' : 'Buy'} / {active.sells} {zh ? '笔卖出' : 'Sell'} · {active.quantity.toString()} {market?.token.symbol ?? 'Token'}</span>
+          <span>{zh ? '成交量' : 'Volume'} <b>{formatCkb(active.volume)} CKB</b> · {active.buys} {zh ? '笔买入' : 'Buy'} / {active.sells} {zh ? '笔卖出' : 'Sell'} · {formatTokenAmount(active.quantity,market?.token.decimals??0)} {market?.token.symbol ?? 'Token'}</span>
         </div>
         <div className="preview-plot-wrap">
           {series.latest !== null && <span className="preview-current-price">{stale ? (zh ? '上次验证' : 'Last verified') : (zh ? '当前' : 'Current')} · {formatCkb(series.latest)} CKB/{market?.token.symbol ?? 'Token'}</span>}
@@ -151,9 +153,9 @@ export function RecentTrades({market, zh}: {market: MarketData | null; zh: boole
         return <tr role="row" key={executionKey(event)}>
           <td role="cell"><time dateTime={date.toISOString()}>{date.toLocaleString(locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time></td>
           <td role="cell" data-tone={event.side === 'buy' ? 'mint' : 'sell'}>{event.side === 'buy' ? (zh ? '买入' : 'Buy') : (zh ? '卖出' : 'Sell')}</td>
-          <td role="cell">{event.quantity} {symbol}</td>
+          <td role="cell">{formatTokenAmount(BigInt(event.quantity),market?.token.decimals??0)} {symbol}</td>
           <td role="cell">{formatCkb(event.amountShannons)} CKB</td>
-          <td role="cell">{averagePrice(event).toLocaleString(locale,{maximumFractionDigits:8})} CKB/{symbol}</td>
+          <td role="cell">{averagePrice(event,market?.token.decimals??0).toLocaleString(locale,{maximumFractionDigits:8})} CKB/{symbol}</td>
           <td role="cell"><a aria-label={(zh ? '交易浏览器 ' : 'Transaction explorer ') + executionKey(event)} href={'https://pudge.explorer.nervos.org/transaction/' + event.hash} target="_blank" rel="noreferrer">↗</a></td>
         </tr>;
       })}</tbody>
@@ -161,6 +163,6 @@ export function RecentTrades({market, zh}: {market: MarketData | null; zh: boole
   </section>;
 }
 
-function averagePrice(event: TradeEvent) {
-  return ckb(BigInt(event.amountShannons)) / Number(event.quantity);
+function averagePrice(event: TradeEvent, decimals: number) {
+  return ckb(BigInt(event.amountShannons)) * Number(tokenScale(decimals)) / Number(event.quantity);
 }

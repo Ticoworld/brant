@@ -6,6 +6,8 @@ import {createRequire} from 'node:module';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright-core';
 import {ccc} from '@ckb-ccc/core';
+import {launchBudgetTerms} from '../lib/v2-engine/launch-terms.ts';
+import {formatTokenAmount} from '../lib/v2-engine/denomination.ts';
 import {discoverLaunchFunding} from '../lib/v2-engine/multi-funding.ts';
 import {startSharedMarketApp} from './shared-market-app-runner.mjs';
 export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,connectBrowserWallet,resumeMarket,priorTrades,retainedEvidence,wallets,cell,tx,sign,commit}){
@@ -93,14 +95,14 @@ export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,co
   }else{catalog=await app.request('/api/markets/catalog');market=catalog.markets.find(m=>m.market===resumeMarket);assert(market,'Retained atomic market missing');launchedMarket=market.market;}
   if(process.argv.includes('--creator-lifecycle')){
    const data=await app.request('/api/markets/'+market.market);
-   assert.equal(data.supply,'2000');
+   assert.equal(data.supply,resumeMarket?'2000':'1000000');
    return;
   }
   // Stop empty-block mining before stable-snapshot funding selection. Trades
   // mine on submission, matching the existing wallet acceptance harness.
   mining=false;await mine;
-  const data=await app.request('/api/markets/'+market.market);assert.equal(data.supply,'2000');
-  const proof=await app.request('/api/v2/pudge-proof',{manifest:data.manifest,owner:market.owner,side:'balance'});assert.equal(proof.balance,'7');assert.equal(proof.root,data.custodyRoot);
+  const data=await app.request('/api/markets/'+market.market);assert.equal(data.supply,resumeMarket?'2000':'1000000');
+  const proof=await app.request('/api/v2/pudge-proof',{manifest:data.manifest,owner:market.owner,side:'balance'});assert.equal(proof.balance,resumeMarket?'7':String(launchBudgetTerms('92').quantity));assert.equal(data.token.decimals??0,resumeMarket?0:2);assert.equal(proof.root,data.custodyRoot);
   await page.goto(app.base+'/market/'+market.market,{waitUntil:'commit'});await connectBrowserWallet(page,join(out,'atomic-wallet.js'));
   await page.locator('.brant-wallet[title^=ckt]').waitFor();
   let unavailableResponses=0;
@@ -112,7 +114,7 @@ export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,co
   for(const side of priorTrades?[]:expectedSides){
     const started=Date.now();
     await page.locator('.preview-segment').getByRole('button',{name:side==='buy'?'Buy':'Sell',exact:true}).click();
-    await page.locator('.preview-editable input').fill(side==='buy'?'20':'1');
+    await page.locator('.preview-editable input').fill(side==='buy'?'20':resumeMarket?'1':'1.25');
     const label=side==='buy'?'Buy':'Sell';
     await page.waitForFunction(label=>{const b=document.querySelector('.preview-action');return b?.textContent===label&&!b.disabled;},label,{timeout:120000});
     const ready=Date.now(),priorCount=trades.length;
@@ -136,6 +138,11 @@ export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,co
     const combined=await incorporated.json();
     assert.equal(combined.incorporatedTrade,trade.hash);
     assert(combined.history.some(event=>event.hash===trade.hash));
+    assert.equal(BigInt(combined.inventory)+BigInt(combined.custody),BigInt(data.supply));
+    const execution=combined.history.find(event=>event.hash===trade.hash);
+    assert.equal(execution.side,side);
+    if(side==='buy')assert(BigInt(execution.amountShannons)+1_000_000n<=2_000_000_000n);
+    else assert.equal(BigInt(execution.quantity),resumeMarket?1n:125n);
     const [points,custodyVersion]=JSON.parse(combined.executionVersion);
     assert.deepEqual(points,combined.executionPoints);
     assert.deepEqual(points,Array.from({length:4},(_,index)=>({tx_hash:trade.hash,index:'0x'+index.toString(16)})));
@@ -149,7 +156,7 @@ export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,co
   for(const path of ['/portfolio','/activity']){
     await page.goto(app.base+path,{waitUntil:'commit'});await connectBrowserWallet(page,join(out,'atomic-wallet.js'));
     await page.getByLabel(path==='/portfolio'?'Portfolio market':'Activity market').selectOption(market.market);
-    if(path==='/portfolio')await page.waitForFunction(expected=>document.querySelector('.portfolio-rvk-total dd span')?.textContent===expected,priorTrades?'7':'8',{timeout:120000});
+    if(path==='/portfolio'){const latest=await app.request('/api/v2/pudge-proof',{manifest:data.manifest,owner:market.owner,side:'balance'});await page.waitForFunction(expected=>document.querySelector('.portfolio-rvk-total dd span')?.textContent===expected,formatTokenAmount(BigInt(latest.balance),data.token.decimals??0),{timeout:120000});}
     else await page.locator(`a[href$="${trades[1].hash}"]`).waitFor({state:'attached'});
     await page.screenshot({path:join(out,'atomic-'+path.slice(1)+'.png'),fullPage:true});
   }
@@ -158,6 +165,8 @@ export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,co
   await page.getByText('Token launched and metadata published',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.atomicApprovals||0),0);
   await app.restart({BRANT_LAUNCH_WRITES:'0'});
   const readOnlyCatalog=await app.request('/api/markets/catalog');assert(readOnlyCatalog.markets.some(m=>m.market===market.market));
+  assert.equal(readOnlyCatalog.markets.find(m=>m.market===market.market).metadata.decimals??0,resumeMarket?0:2);
+  const recovered=await app.request('/api/markets/'+market.market);assert.equal(recovered.token.decimals??0,resumeMarket?0:2);
   await app.browserAcceptance([market]);
   assert.deepEqual(errors,[]);writeFileSync(join(out,'atomic-browser-acceptance.json'),JSON.stringify({acceptanceVersion:4,creatorLifecycle:resumeMarket?'retained recovery only':{unsignedCancellation:true,editAndReprepare:true,repeatLaunch:true,mixedCompletedPendingReload:true,walletRejectionRetry:true,publicationFailureRetry:true,bilingual:true,creationDisabledRead:true},resumedMarket:resumeMarket,retainedTrades:Boolean(priorTrades),retainedEvidence,quoteDiagnostics,trades,portfolio:true,activity:true,wallet:'SIMULATED disposable fixture',chain:'REAL isolated',oneApproval:resumeMarket?'verified in retained Launch checkpoint':true,noMetadataApproval:true,interruptedSubmissionRecovery:true,proofBalanceVerified:true,market,catalog,requests,timings:app.timings,processes:app.processes,restart:true,errors},null,2));
  }catch(e){if(page)await page.screenshot({path:join(out,'atomic-browser-failure.png'),fullPage:true}).catch(()=>{});writeFileSync(join(out,'atomic-browser-failure.json'),JSON.stringify({error:String(e),errors,requests,quoteDiagnostics,trades},null,2));throw e;}

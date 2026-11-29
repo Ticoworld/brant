@@ -1,3 +1,4 @@
+import {tokenScale} from '../../lib/v2-engine/denomination.ts';
 import {quote} from '../../lib/v2-engine/curve.ts';
 import {PUDGE_GATE2_INITIALIZATION, PUDGE_GATE2_REGISTRY_ID} from '../../lib/v2-engine/pudge-public-registry.ts';
 import type {MarketData, TradeEvent} from './types';
@@ -36,6 +37,7 @@ export function buildVerifiedPriceSeries(market: MarketData, timeframe: Timefram
     let sold = history.reduce((position, event) => position + (event.side === 'buy' ? -1n : 1n) * BigInt(event.quantity), finalSold);
     if (sold !== 0n) return null;
 
+    const scale=tokenScale(market.token?.decimals??0);
     const bars: PriceBar[] = [];
     const seen = new Set<string>();
     let previousTime = -1n;
@@ -57,9 +59,9 @@ export function buildVerifiedPriceSeries(market: MarketData, timeframe: Timefram
         timestamp !== previousTime || block !== previousBlock)) return null;
       if (quote({base, step, supply, inventory: supply - sold}, event.side, quantity) !== amount) return null;
 
-      const open = base + step * sold;
+      const open = (base + step * sold)*scale;
       sold += event.side === 'buy' ? quantity : -quantity;
-      const close = base + step * sold;
+      const close = (base + step * sold)*scale;
       const high = open > close ? open : close;
       const low = open < close ? open : close;
       const time = Number(timestamp / (interval * 1000n) * interval);
@@ -85,7 +87,7 @@ export function buildVerifiedPriceSeries(market: MarketData, timeframe: Timefram
 
     const latest = sold < supply ? base + step * sold : null;
     if (sold !== finalSold || (latest !== null && latest !== BigInt(market.buyOneShannons))) return null;
-    return {bars, latest, executions: history};
+    return {bars, latest: latest===null?null:latest*scale, executions: history};
   } catch {
     return null;
   }

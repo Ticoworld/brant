@@ -1,6 +1,12 @@
 // Arithmetic mirrors the single-owner continuation in gate2/market_smt.c.
 const U64 = (1n << 64n) - 1n;
 export type Curve = { base: bigint; step: bigint; supply: bigint; inventory: bigint };
+export function boundaryQuotes(curve:Curve) {
+  return {
+    buyOneShannons: (curve.inventory > 0n ? quote(curve,'buy',1n) : 0n).toString(),
+    sellOneShannons: (curve.inventory < curve.supply ? quote(curve,'sell',1n) : 0n).toString(),
+  };
+}
 export function quote(curve: Curve, side: "buy" | "sell", quantity: bigint): bigint {
   const { base, step, supply, inventory } = curve;
   if (base <= 0n || step <= 0n || base > U64 || step > U64 || supply <= 0n || supply > 0xffffffffn || inventory < 0n || inventory > supply || quantity <= 0n) throw Error("Invalid curve or quantity");

@@ -15,5 +15,5 @@ export type VerifiedMarketRecord={
   stages:Record<'purchase',{txHash:string;blockHash:string}>&Partial<Record<'setup'|'issuance',{txHash:string;blockHash:string}>>;
   initial:[Point,Point,Point,Point];
   issuanceCapacityFloor:string;
-  metadata:{name:string;symbol:string;description:string;metadata:string;typeHash:string;logo?:string};
+  metadata:{name:string;symbol:string;description:string;metadata:string;typeHash:string;logo?:string;decimals?:number};
 };

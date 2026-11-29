@@ -4,7 +4,7 @@ import {mkdir,readFile,rename,rm,stat,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
-import {quote,decodeCurve} from './v2-engine/curve.ts';
+import {quote,decodeCurve,boundaryQuotes} from './v2-engine/curve.ts';
 import {discoverMarketPair,recoverMarketHistory,recoverMarketSuccessors,type Point} from './v2-engine/lineage.ts';
 import {deriveMarketIdentity} from './v2-engine/initialization.ts';
 import {loadPudgeManifest} from './v2-engine/pudge-manifest.ts';
@@ -201,7 +201,7 @@ async function recoverCachedMarketSuccessors(saved:Checkpoint,identity:ReturnTyp
     ['get_block_hash',[previous.tip.number]],
   ]);
   if(stable!==tip.hash||anchor!==previous.tip.hash)throw Error('Pudge chain changed during successor recovery');
-  const data:MarketData={...previous,supply:supply.toString(),inventory:inventory.toString(),circulating:(supply-inventory).toString(),custody:custody.toString(),custodyRoot:root,...marketLiquidity(current.outputs[marketIndex].capacity,previous.marketCapacityFloorShannons),buyOneShannons:quote(curve,'buy',1n).toString(),sellOneShannons:quote(curve,'sell',1n).toString(),curve:{base:curve.base.toString(),step:curve.step.toString(),supply:supply.toString(),sold:(supply-inventory).toString()},tip:{number:tip.number,hash:tip.hash},refreshedAt:Date.now(),history,historyState:'verified'};
+  const data:MarketData={...previous,supply:supply.toString(),inventory:inventory.toString(),circulating:(supply-inventory).toString(),custody:custody.toString(),custodyRoot:root,...marketLiquidity(current.outputs[marketIndex].capacity,previous.marketCapacityFloorShannons),...boundaryQuotes(curve),curve:{base:curve.base.toString(),step:curve.step.toString(),supply:supply.toString(),sold:(supply-inventory).toString()},tip:{number:tip.number,hash:tip.hash},refreshedAt:Date.now(),history,historyState:'verified'};
   await checkpoint(data,points,cells.map(cell=>({output:cell.output,data:cell.data.content})),saved.deps,saved.hashes,saved.manifestRaw);
   return data;
 }
@@ -587,7 +587,7 @@ async function recoverVerifiedMarket(client:Rpc,manifest:RecoveryManifest,rawMan
     id:identity.market.hash().toLowerCase(),identity:identity.market.hash(),genesis:manifest.genesis,
     token:{...token,typeHash:identity.token.hash()},pair:`${token.symbol} / CKB`,supply:supply.toString(),inventory:inventory.toString(),circulating:(supply-inventory).toString(),custody:custody.toString(),custodyRoot:root,
     ...liquidity,
-    buyOneShannons:quote(curve,'buy',1n).toString(),sellOneShannons:quote(curve,'sell',1n).toString(),curve:{base:curve.base.toString(),step:curve.step.toString(),supply:supply.toString(),sold:(supply-inventory).toString()},tip:{number:tip.number,hash:tip.hash},refreshedAt:Date.now(),history,historyState,manifest,
+    ...boundaryQuotes(curve),curve:{base:curve.base.toString(),step:curve.step.toString(),supply:supply.toString(),sold:(supply-inventory).toString()},tip:{number:tip.number,hash:tip.hash},refreshedAt:Date.now(),history,historyState,manifest,
   };
   if(historyState==='verified')await checkpoint(data,[...recovered.pair,...custodyPair],cells.map(cell=>({output:cell.cell!.output,data:cell.cell!.data.content})),codeCells,codeHashes,rawManifest||JSON.stringify(manifest));
   return data;
@@ -617,7 +617,7 @@ async function refreshPublishedPudgeMarketData(id:string,committedHash?:string):
   const provenance=JSON.stringify({manifest,metadata:record.metadata});
   const cached=await cachedMarket(id,provenance,committedHash);if(cached)return cached;
   return recoverVerifiedMarket(requestRpc(),manifest,provenance,{
-    name:record.metadata.name,symbol:record.metadata.ticker,description:record.metadata.description,
+    name:record.metadata.name,symbol:record.metadata.ticker,description:record.metadata.description,decimals:record.metadata.decimals,
     ...(catalog.logo?{logo:catalog.logo}:{}),
     metadata:'Authenticated creator metadata',typeHash:record.tokenTypeHash,
   });
@@ -736,7 +736,7 @@ async function refreshRegisteredMarket():Promise<MarketData>{
     id:'pudge-xudt',identity:identity.market.hash(),genesis:PUDGE_GATE2_GENESIS,
     token:{...token,typeHash:identity.token.hash()},pair:`${token.symbol} / CKB`,supply:supply.toString(),inventory:inventory.toString(),circulating:(supply-inventory).toString(),custody:custody.toString(),custodyRoot:root,
     ...marketLiquidity(marketTransaction.outputs[marketIndex].capacity,issuance.transaction.outputs[0].capacity),
-    buyOneShannons:quote(curve,'buy',1n).toString(),sellOneShannons:quote(curve,'sell',1n).toString(),curve:{base:curve.base.toString(),step:curve.step.toString(),supply:supply.toString(),sold:(supply-inventory).toString()},tip:{number:tip.number,hash:tip.hash},refreshedAt:Date.now(),history,historyState,
+    ...boundaryQuotes(curve),curve:{base:curve.base.toString(),step:curve.step.toString(),supply:supply.toString(),sold:(supply-inventory).toString()},tip:{number:tip.number,hash:tip.hash},refreshedAt:Date.now(),history,historyState,
     manifest:{format:'roveko-pudge-market-v1',genesis:PUDGE_GATE2_GENESIS,attempt:PUDGE_GATE2_ATTEMPT,journal:PUDGE_GATE2_JOURNAL,initializationTransactionHash:PUDGE_GATE2_INITIALIZATION,codeDeploymentTransactionHash:PUDGE_GATE2_STAGE_TXS.code,initial:[0,1,2,3].map(index=>expectedPoint(PUDGE_GATE2_INITIALIZATION,index)),funding:{txHash:PUDGE_GATE2_INITIALIZATION,index:'0x4'},scripts:identity,deps:{custody_smt:{outPoint:{txHash:PUDGE_GATE2_STAGE_TXS.code,index:'0x0'},depType:'code'},market_smt:{outPoint:{txHash:PUDGE_GATE2_STAGE_TXS.code,index:'0x1'},depType:'code'},custody_marker:{outPoint:{txHash:PUDGE_GATE2_STAGE_TXS.code,index:'0x2'},depType:'code'},marker_candidate:{outPoint:{txHash:PUDGE_GATE2_STAGE_TXS.code,index:'0x3'},depType:'code'},owner_lineage_candidate:{outPoint:{txHash:PUDGE_GATE2_STAGE_TXS.code,index:'0x4'},depType:'code'},xudt:PUDGE_GATE2_XUDT_DEP}},
   };
   const codeDeps=[...Array.from({length:5},(_,index)=>({outPoint:{txHash:PUDGE_GATE2_STAGE_TXS.code,index:`0x${index.toString(16)}`},depType:'code'})),PUDGE_GATE2_XUDT_DEP];

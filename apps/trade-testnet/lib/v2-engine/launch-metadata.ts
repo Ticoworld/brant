@@ -24,7 +24,9 @@ export function normalizeLaunchMetadata(input: unknown) {
   }
   const logoHash = fields.logoHash;
   if (logoHash !== undefined && (typeof logoHash !== 'string' || !hash.test(logoHash))) throw Error('Invalid logo hash');
-  return {name, ticker, description, link, ...(logoHash ? {logoHash} : {})};
+  const decimals = fields.decimals;
+  if (decimals !== undefined && (!Number.isInteger(decimals) || (decimals as number) < 0 || (decimals as number) > 8)) throw Error('Invalid token precision');
+  return {name, ticker, description, link, ...(logoHash ? {logoHash} : {}), ...(decimals !== undefined ? {decimals: decimals as number} : {})};
 }
 
 export function launchMetadataMessage(
