@@ -2,6 +2,17 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 
 export async function verifyTradeNavigation(browser, base) {
+  const unselected = await browser.newPage();
+  try {
+    await unselected.goto(base);
+    const trade = unselected.getByRole('navigation').getByRole('link', {name:'Trade', exact:true});
+    await trade.waitFor();
+    assert.equal(await trade.getAttribute('href'), '/');
+    await trade.click();
+    assert.equal(new URL(unselected.url()).pathname, '/');
+    await unselected.getByRole('heading', {name:'Markets', exact:true}).waitFor();
+    console.log('PASS Trade without a selected market returns to Markets');
+  } finally { await unselected.close(); }
   for (const scenario of ['cached', 'in-flight', 'canonical-response']) {
     const page = await browser.newPage({
       viewport: scenario === 'cached' ? {width: 1440, height: 900} : {width: 390, height: 844},
@@ -44,6 +55,7 @@ export async function verifyTradeNavigation(browser, base) {
         canonicalRequests++;
         await route.fulfill({json: market});
       });
+      await page.addInitScript(() => localStorage.setItem('roveko-active-market-id-v1', 'pudge-xudt'));
       const display = page.waitForRequest('**/api/markets?display=1');
       await page.goto(base);
       await display;

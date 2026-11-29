@@ -882,7 +882,7 @@ export default function Experience(p: ExperienceProps) {
           <CellMark />
           trade<span className="ml-1 border-l border-[#4b5666] px-1.5 py-1 font-sans text-[7px] font-normal tracking-[0.04em] text-[#a6b1c1] sm:text-[8px]">CKB TESTNET</span>
         </a>
-        <nav className="order-3 flex h-11 w-full flex-1 items-stretch gap-3 overflow-x-auto sm:order-none sm:h-[70px] sm:w-auto sm:gap-[27px]" aria-label={text("discover")}>
+        <nav tabIndex={0} className="order-3 flex h-11 w-full flex-1 items-stretch gap-3 overflow-x-auto sm:order-none sm:h-[70px] sm:w-auto sm:gap-[27px]" aria-label={text("discover")}>
           {(
             ["Markets", "My Positions", "Activity", "Create Market"] as const
           ).map((v) => (

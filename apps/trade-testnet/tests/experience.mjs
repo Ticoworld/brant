@@ -79,25 +79,36 @@ const check = (name) => {
   evidence.checks.push(name);
   save();
 };
-async function scan(p, label, scope = ".app-shell") {
+async function scan(p, label) {
+  const route = new URL(p.url());
+  assert.equal(route.origin, base, label + ' unexpected origin');
+  assert.equal(await p.locator('main').count(), 1, label + ' requires one main landmark');
+  assert((await p.locator('main').innerText()).trim().length > 0, label + ' main is empty');
+  if (route.pathname === '/experience-fixture') {
+    await p.getByText('LOCAL UI DEMO · sample values only, not live markets · no wallet or Pudge execution', {exact:false}).waitFor();
+  }
   await p.addScriptTag({ content: axe });
   const a = await p.evaluate(
-    async (selector) =>
-      await window.axe.run(document.querySelector(selector), {
+    async () =>
+      await window.axe.run(document, {
         runOnly: {
           type: "tag",
           values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
         },
       }),
-    scope,
   );
   evidence.accessibility.push({
     label,
+    kind: route.pathname === '/experience-fixture' ? 'historical WO13 fixture' : 'Brant production',
+    route: route.pathname + route.search,
+    viewport: p.viewportSize(),
+    scanContext: 'document',
     violations: a.violations,
-    incomplete: a.incomplete.map((x) => ({ id: x.id, impact: x.impact })),
+    incomplete: a.incomplete,
     passes: a.passes.length,
   });
   save();
+  assert(a.passes.length > 0, label + ' did not execute meaningful accessibility checks');
   assert.equal(
     a.violations.length,
     0,
@@ -142,17 +153,20 @@ try {
   await verifyTradeNavigation(browser, base);
   for (const width of [1440, 768, 375]) {
     await p.setViewportSize({width, height: width === 375 ? 812 : 1000});
-    for (const [route, label, scope] of [
-      ["/", "Markets", "main"],
-      ["/market/pudge-xudt", "Trade", ".trade-preview"],
-      ["/portfolio", "Portfolio", "main"],
-      ["/launch", "Launch", "main"],
-      ["/activity", "Activity", "main"],
+    for (const [route, label, heading] of [
+      ["/", "Markets", "Markets"],
+      ["/market/pudge-xudt", "Trade", null],
+      ["/portfolio", "Portfolio", "Portfolio"],
+      ["/launch", "Launch", "Launch a token"],
+      ["/activity", "Activity", "Activity"],
     ]) {
       await p.goto(base + route);
+      assert.equal(new URL(p.url()).pathname, route, label + ' route mismatch');
       await p.getByRole("main").first().waitFor();
+      if (heading) await p.getByRole('heading', {name: heading, exact: true}).first().waitFor();
+      else await p.locator('.trade-preview').waitFor();
       await reflow(p, label + width);
-      await scan(p, label + width, scope);
+      await scan(p, label + width);
     }
   }
   await p.goto(base + "/market/unknown?claim=0");
@@ -405,7 +419,7 @@ try {
   });
   assert(
     await p
-      .getByRole("button", { name: "Close transaction review" })
+      .getByRole("button", { name: "Close Review transaction" })
       .evaluate((el) => el === document.activeElement),
   );
   await p.keyboard.press("Escape");
