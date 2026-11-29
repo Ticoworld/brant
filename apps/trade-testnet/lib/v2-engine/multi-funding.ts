@@ -4,9 +4,9 @@ import {PUDGE_GATE2_ANCHOR,PUDGE_GATE2_GENESIS} from './pudge-public-registry.ts
 
 export type FundingHint={txHash:string;index:string;owner:string;genesis:string};
 
-export async function selectTradeFunding(rpc:Rpc,script:ccc.Script,minimum:bigint,hint?:FundingHint){
+export async function selectTradeFunding(rpc:Rpc,script:ccc.Script,minimum:bigint,hint?:FundingHint,protectedPoints:Set<string>=new Set()){
   const owner=script.hash();
-  const reserved=(point:{txHash:string;index:string})=>point.txHash.toLowerCase()===PUDGE_GATE2_ANCHOR.txHash.toLowerCase()&&BigInt(point.index)===BigInt(PUDGE_GATE2_ANCHOR.index);
+  const reserved=(point:{txHash:string;index:string})=>point.txHash.toLowerCase()===PUDGE_GATE2_ANCHOR.txHash.toLowerCase()&&BigInt(point.index)===BigInt(PUDGE_GATE2_ANCHOR.index)||protectedPoints.has(`${point.txHash.toLowerCase()}:${BigInt(point.index)}`);
   const check=async(point:{txHash:string;index:string})=>{
     try{
       if(reserved(point))return null;
@@ -31,7 +31,7 @@ export async function selectTradeFunding(rpc:Rpc,script:ccc.Script,minimum:bigin
     script:{code_hash:script.codeHash,hash_type:script.hashType,args:script.args},script_type:'lock',script_search_mode:'exact',with_data:true,
     filter:{output_data:'0x',output_data_filter_mode:'exact',script_len_range:['0x0','0x1'],output_capacity_range:[ccc.numToHex(minimum),'0xffffffffffffffff']},
   },'desc','0x64']) as {objects:{out_point:{tx_hash:string;index:string};output:{capacity:string;type?:unknown};output_data:string}[]};
-  const candidates=page.objects.filter(row=>!row.output.type&&row.output_data==='0x'&&BigInt(row.output.capacity)>=minimum)
+  const candidates=page.objects.filter(row=>!row.output.type&&row.output_data==='0x'&&BigInt(row.output.capacity)>=minimum&&!reserved({txHash:row.out_point.tx_hash,index:row.out_point.index}))
     .sort((a,b)=>BigInt(a.output.capacity)<BigInt(b.output.capacity)?1:BigInt(a.output.capacity)>BigInt(b.output.capacity)?-1:0).slice(0,8);
   let funding:Awaited<ReturnType<typeof check>>=null;
   for(const row of candidates){

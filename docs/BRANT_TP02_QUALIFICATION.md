@@ -1,0 +1,17 @@
+# TP02 funding qualification
+
+Baseline: `c239d76496b12f8a0dec2b43f40f023bf2d5a4d5`. All native transactions below used a disposable wallet and a privately controlled isolated CKB chain. They are not public-chain transactions.
+
+## Verified
+
+- Wallet funding distinguishes total capacity, eligible plain live capacity and the single-Cell trade limit. Launch reservations, protected anchors and locally pending wallet transactions are excluded or cause the balance to fail closed.
+- The explicit preparation flow reviews a bounded set of inputs, one same-owner output and the serialized transaction fee before a separate signing approval. Its owner/network journal retains the signed transaction for hash-based reconciliation; canonical commitment and the resulting live Cell are checked before refreshing the balance.
+- `npm run typecheck` and `node node_modules/next/dist/bin/next build --webpack` passed after the final source changes.
+- `node --experimental-strip-types` with each of `tests/tp02-consolidation.mts`, `tests/tp02-reservations.mts`, `tests/pudge-accounting.mts`, `tests/v2-multi-funding.mts`, and `tests/tp01-arithmetic.mts` passed. These cover input ownership and eligibility, reservation scope and expiry, retained submitted reservations, unavailable reservation data, wrong genesis, stale inputs, signature and transaction changes, pending funding, fee calculation and TP01 arithmetic.
+- `node tests/tp02-wallet-session.mjs`, against the local production build with fixture RPC and an injected wallet, passed. It verified 420 CKB total, 250 CKB eligible and an 89 CKB maximum single-Cell budget, excluding a typed Cell and a reserved Cell. Switching accounts during a held balance request removed the old review and disabled Max; after reconnect, the new account showed 200 CKB total and eligible and a 139 CKB maximum. The test also checked a lagging indexer, stale input, unavailable reservations, pending consolidation, wrong network and disconnect. The retained native browser journey separately verifies wallet rejection and retry.
+- The retained private-chain browser run `labs/trade-v2-token/gate2/evidence/native-1795989305256/atomic-browser-acceptance.json` passed Launch, fragmentation, review, wallet rejection and retry, interrupted submission reconciliation, Buy Max, five subsequent Buy/Sell transactions, balance refresh, Portfolio, Activity and restart recovery. Three 100 CKB eligible Cells were combined into 299.99999082 CKB, with a fee of 918 shannons. The consolidation transaction was `0x3630602e6c3d4ec4fa8358f511bf12a417664c2a219199d4b68999717b1a4907`, committed in block `0xfe656d5c58891992e65cdcbc408b380fad12d8901585624d90a2e0f13982385f`. Full native receipts remain in the retained local evidence.
+- Railway's production service source settings displayed **Auto deploy is disabled** before the push. No Railway setting was changed.
+
+## Limits
+
+The wallet lock and pending journal are browser-local; they do not coordinate independent devices. Chain liveness and server reservations are rechecked, but another device can race a transaction. An uncertain or rejected consolidation remains protected for reconciliation and may require manual investigation if its output cannot be verified. This qualification uses a simulated disposable signer with a real isolated node; it does not demonstrate an external wallet or public-chain transaction. The existing single-input trading layout and contract deployments are unchanged. Historical evidence and unrelated local files remain outside this commit.

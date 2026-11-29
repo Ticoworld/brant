@@ -29,6 +29,7 @@ export function atomicLaunchOperations(rpc:Rpc,network:ReturnType<typeof marketN
   const store=open(counted);try{
    if(network.atomicReceipt&&['prepare','submit','resubmit'].includes(action))await verifyAtomicPudgeDeployment(counted,network.atomicReceipt);
    if(action==='sessions'){if(typeof input.owner!=='string'||!hash.test(input.owner))throw Error('Invalid owner');return store.sessions(network.genesis,input.owner).map(s=>({...status(s),market:s.market}));}
+   if(action==='funding-reservations'){if(typeof input.owner!=='string'||!hash.test(input.owner)||input.genesis!==network.genesis)throw Error('Invalid funding reservation identity');return {genesis:network.genesis,owner:input.owner,points:store.fundingReservations(network.genesis,input.owner)};}
    if(action==='prepare'){
     const creator=ccc.Script.from(input.creator as ccc.ScriptLike);
     if(!send||!authorize(creator.hash()))throw Error('Creation is disabled');

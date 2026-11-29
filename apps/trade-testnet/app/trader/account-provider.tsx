@@ -7,11 +7,13 @@ import {supportedLock,PUDGE_GENESIS,pudgeRpc,type RpcCell} from './rpc';
 import {deriveTradeFunding,PUDGE_TRADE_CHANGE_CAPACITY,PUDGE_TRADE_FEE} from '../../lib/v2-engine/market-capacity.ts';
 import {PUDGE_GATE2_ANCHOR} from '../../lib/v2-engine/pudge-public-registry.ts';
 import type {FundingHint} from '../../lib/v2-engine/multi-funding.ts';
+import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending.ts';
+import {fundingReservations} from '../../lib/v2-engine/funding-reservations-client.ts';
 
 type State='disconnected'|'connecting'|'connection-timeout'|'connection-rejected'|'checking'|'ready'|'wrong-network'|'unsupported'|'error';
 type BalanceState='idle'|'refreshing'|'ready'|'indexer-lag'|'error';
-type AccountValue={state:State;balanceState:BalanceState;address:string;owner:string;totalCapacity:string;availableToTrade:string;fundingHint?:FundingHint;hasFundingCell:boolean;error:string;connect:()=>void;refresh:(minimumHeight?:bigint)=>Promise<void>};
-const emptyBalance={totalCapacity:'',availableToTrade:'',hasFundingCell:false,fundingHint:undefined as FundingHint|undefined};
+type AccountValue={state:State;balanceState:BalanceState;address:string;owner:string;totalCapacity:string;eligibleCapacity:string;availableToTrade:string;fundingHint?:FundingHint;hasFundingCell:boolean;error:string;connect:()=>void;refresh:(minimumHeight?:bigint)=>Promise<void>};
+const emptyBalance={totalCapacity:'',eligibleCapacity:'',availableToTrade:'',hasFundingCell:false,fundingHint:undefined as FundingHint|undefined};
 const AccountContext=createContext<AccountValue>({state:'disconnected',balanceState:'idle',address:'',owner:'',...emptyBalance,error:'',connect:()=>{},refresh:async()=>{}});
 const RESERVED_OUTPOINT=`${PUDGE_GATE2_ANCHOR.txHash.toLowerCase()}:${BigInt(PUDGE_GATE2_ANCHOR.index)}`;
 const REFRESH_MS=30_000;
@@ -19,6 +21,9 @@ const MAX_INDEXER_LAG=6n;
 class IndexerAdvanced extends Error {}
 
 async function readBalance(script:{codeHash:string;hashType:string;args:string},minimumHeight:bigint){
+  const owner=ccc.Script.from(script as ccc.ScriptLike).hash();
+  assertWalletFundingAvailable(localStorage,PUDGE_GENESIS,owner);
+  const reservations=await fundingReservations(PUDGE_GENESIS,owner);
   const [nodeTip,indexerTip]=await Promise.all([pudgeRpc<{number:string;hash:string}>('get_tip_header'),pudgeRpc<{block_number:string;block_hash:string}>('get_indexer_tip')]);
   const indexedHeight=BigInt(indexerTip.block_number),nodeHeight=BigInt(nodeTip.number);
   if(indexedHeight<minimumHeight||indexedHeight>nodeHeight||nodeHeight-indexedHeight>MAX_INDEXER_LAG)throw Error('Wallet balance index is catching up');
@@ -27,6 +32,7 @@ async function readBalance(script:{codeHash:string;hashType:string;args:string},
   const matchesLock=(value:RpcCell['output']['lock'])=>value?.code_hash.toLowerCase()===lock.code_hash.toLowerCase()&&value.hash_type===lock.hash_type&&value.args.toLowerCase()===lock.args.toLowerCase();
   let cursor:string|undefined,total=0n,pages=0;
   let candidate:RpcCell|undefined;
+  const eligible:RpcCell[]=[];
   const seen=new Set<string>();
   for(;;){
     const params:unknown[]=[{script:lock,script_type:'lock',script_search_mode:'exact',with_data:true},'asc','0x64'];if(cursor)params.push(cursor);
@@ -37,20 +43,32 @@ async function readBalance(script:{codeHash:string;hashType:string;args:string},
       if(seen.has(point)||!matchesLock(cell.output?.lock)||!/^0x[0-9a-f]+$/i.test(cell.output.capacity))throw Error('Wallet balance response is inconsistent');
       seen.add(point);
       const capacity=BigInt(cell.output.capacity);total+=capacity;
-      if(!cell.output.type&&cell.output_data==='0x'&&point!==RESERVED_OUTPOINT&&(!candidate||BigInt(candidate.output.capacity)<capacity))candidate=cell;
+      if(!cell.output.type&&cell.output_data==='0x'&&point!==RESERVED_OUTPOINT&&!reservations.has(point))eligible.push(cell);
     }
     pages++;if(page.objects.length<100)break;if(!page.last_cursor||page.last_cursor===cursor||pages>=1000)throw Error('Wallet has too many Cells to verify in one refresh');cursor=page.last_cursor;
   }
+  let eligibleCapacity=0n;
+  for(let offset=0;offset<eligible.length;offset+=8){
+    const batch=eligible.slice(offset,offset+8);
+    const checked=await Promise.all(batch.map(cell=>pudgeRpc<{status:string;cell?:{output:RpcCell['output'];data:{content:string}}}>('get_live_cell',[cell.out_point,true])));
+    for(let i=0;i<batch.length;i++){
+      const proposal=batch[i],live=checked[i];
+      if(live?.status!=='live'||!live.cell||!matchesLock(live.cell.output.lock)||live.cell.output.type||live.cell.data.content!=='0x'||BigInt(live.cell.output.capacity)!==BigInt(proposal.output.capacity))throw Error('Wallet funding Cell changed during balance refresh');
+      const capacity=BigInt(proposal.output.capacity);eligibleCapacity+=capacity;
+      if(!candidate||BigInt(candidate.output.capacity)<capacity)candidate=proposal;
+    }
+  }
   const proposal=candidate;
-  const live=proposal?await pudgeRpc<{status:string;cell?:{output:RpcCell['output'];data:{content:string}}}>('get_live_cell',[proposal.out_point,true]):null;
   const [nodeAfter,indexerAfter,anchor]=await Promise.all([pudgeRpc<{number:string}>('get_tip_header'),pudgeRpc<{block_number:string;block_hash:string}>('get_indexer_tip'),pudgeRpc<string|null>('get_block_hash',[indexerTip.block_number])]);
   const nodeHeightAfter=BigInt(nodeAfter.number);
   if(anchor?.toLowerCase()!==indexedHash||nodeHeightAfter<indexedHeight||nodeHeightAfter-indexedHeight>MAX_INDEXER_LAG)throw Error('Wallet balance index is catching up');
   if(BigInt(indexerAfter.block_number)>indexedHeight)throw new IndexerAdvanced('Wallet balance index advanced during refresh');
   if(BigInt(indexerAfter.block_number)!==indexedHeight||indexerAfter.block_hash.toLowerCase()!==indexedHash)throw Error('Wallet balance index changed during refresh');
-  if(proposal&&(live?.status!=='live'||!live.cell||!matchesLock(live.cell.output.lock)||live.cell.output.type||live.cell.data.content!=='0x'||BigInt(live.cell.output.capacity)!==BigInt(proposal.output.capacity)))throw Error('Wallet funding Cell changed during balance refresh');
+  assertWalletFundingAvailable(localStorage,PUDGE_GENESIS,owner);
+  const afterReservations=await fundingReservations(PUDGE_GENESIS,owner);
+  if(eligible.some(cell=>afterReservations.has(`${cell.out_point.tx_hash.toLowerCase()}:${BigInt(cell.out_point.index)}`)))throw Error('Funding reservations changed during balance refresh');
   const funding=deriveTradeFunding(proposal?BigInt(proposal.output.capacity):0n,PUDGE_TRADE_CHANGE_CAPACITY,PUDGE_TRADE_FEE);
-  return {totalCapacity:total.toString(),availableToTrade:funding.availableToTrade.toString(),hasFundingCell:funding.hasFundingCell,fundingHint:proposal?{txHash:proposal.out_point.tx_hash,index:proposal.out_point.index,owner:ccc.Script.from(script as ccc.ScriptLike).hash(),genesis:PUDGE_GENESIS}:undefined};
+  return {totalCapacity:total.toString(),eligibleCapacity:eligibleCapacity.toString(),availableToTrade:funding.availableToTrade.toString(),hasFundingCell:funding.hasFundingCell,fundingHint:proposal?{txHash:proposal.out_point.tx_hash,index:proposal.out_point.index,owner:ccc.Script.from(script as ccc.ScriptLike).hash(),genesis:PUDGE_GENESIS}:undefined};
 }
 
 export default function AccountProvider({children}:{children:React.ReactNode}){
@@ -190,7 +208,7 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
     };
   },[signer,client,finishConnection]);
   const value=useMemo(()=>({
-    ...identity,availableToTrade:balance.availableToTrade,totalCapacity:balance.totalCapacity,
+    ...identity,availableToTrade:balance.availableToTrade,eligibleCapacity:balance.eligibleCapacity,totalCapacity:balance.totalCapacity,
     fundingHint:balance.state==='error'||balance.state==='indexer-lag'?undefined:balance.fundingHint,
     hasFundingCell:balance.hasFundingCell,balanceState:balance.state,error:identity.error||balance.error,connect,refresh,
   }),[identity,balance,connect,refresh]);

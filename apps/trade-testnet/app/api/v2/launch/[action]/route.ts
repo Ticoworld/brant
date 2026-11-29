@@ -7,6 +7,7 @@ import {openConfiguredSharedLaunchStore} from '../../../../../lib/v2-engine/shar
 import {PUDGE_GATE2_ANCHOR, PUDGE_GATE2_GENESIS} from '../../../../../lib/v2-engine/pudge-public-registry';
 import {marketNetwork} from '../../../../../lib/v2-engine/market-network-server';
 import {LaunchPublicationError,publicationRecovery} from '../../../../../lib/v2-engine/launch-publication-errors';
+import {openAtomicLaunchDelivery} from '../../../../../lib/v2-engine/atomic-launch-delivery';
 
 export const runtime = 'nodejs';
 
@@ -33,6 +34,11 @@ const legacyOperate = launchOperations({rpc, genesis: network.genesis, fixture:n
 const atomicWritesEnabled = process.env.BRANT_LAUNCH_WRITES === '1' && Boolean(network.fixture || process.env.BRANT_ATOMIC_PUDGE_QUALIFICATION==='1');
 const atomicOperate=(network.atomic||network.fixture?.market.dataHash===atomicV2Codes.market)?atomicLaunchOperations(rpc,network,atomicWritesEnabled?async transaction=>rpc('send_transaction',[cccA.JsonRpcTransformers.transactionFrom(transaction),'passthrough']):undefined,owner=>/^0x[0-9a-f]{64}$/.test(owner)):undefined;
 const operate=async(action:string,input:Record<string,unknown>,timing?:(name:string,ms:number)=>void):Promise<unknown>=>{
+ if(action==='funding-reservations'){
+  if(input.genesis!==network.genesis||typeof input.owner!=='string'||!/^0x[0-9a-f]{64}$/.test(input.owner)||!process.env.BRANT_LAUNCH_SQLITE_PATH)throw Error('Funding reservations unavailable');
+  const store=openAtomicLaunchDelivery(process.env.BRANT_LAUNCH_SQLITE_PATH,rpc);
+  try{return {genesis:network.genesis,owner:input.owner,points:store.fundingReservations(network.genesis,input.owner)};}finally{store.close();}
+ }
  if(action==='prepare'){
   if(!atomicWritesEnabled)throw Error('New atomic creation is disabled');
   if(!atomicOperate||(!network.fixture&&process.env.BRANT_ATOMIC_PUDGE_QUALIFICATION!=='1'))throw Error('New atomic creation is disabled');
@@ -88,7 +94,7 @@ export async function POST(request: Request, context: {params: Promise<{action: 
     return new Response(null, {status: 403});
   }
   const {action} = await context.params;
-  if (!['status','cancel','prepare','submit','resubmit','pending-review','session','sessions','publish','retry-publication','normalize-logo','next-stage','reconcile'].includes(action)) return new Response(null, {status: 404});
+  if (!['status','cancel','prepare','submit','resubmit','pending-review','session','sessions','publish','retry-publication','normalize-logo','next-stage','reconcile','funding-reservations'].includes(action)) return new Response(null, {status: 404});
   if (['submit','resubmit'].includes(action) && !launchWritesEnabled && !atomicWritesEnabled) return Response.json({error: 'Launch execution is disabled'}, {status: 403});
   if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') return new Response(null, {status: 415});
   if (active >= 2) return new Response(null, {status: 429});

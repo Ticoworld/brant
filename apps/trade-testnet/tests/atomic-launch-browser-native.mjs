@@ -8,9 +8,10 @@ import {chromium} from 'playwright-core';
 import {ccc} from '@ckb-ccc/core';
 import {launchBudgetTerms} from '../lib/v2-engine/launch-terms.ts';
 import {formatTokenAmount} from '../lib/v2-engine/denomination.ts';
+import {formatCkb} from '../app/trader/rpc.ts';
 import {discoverLaunchFunding} from '../lib/v2-engine/multi-funding.ts';
 import {startSharedMarketApp} from './shared-market-app-runner.mjs';
-export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,connectBrowserWallet,resumeMarket,priorTrades,retainedEvidence,wallets,cell,tx,sign,commit}){
+export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,connectBrowserWallet,resumeMarket,priorTrades,retainedEvidence,wallets,cell,tx,sign,commit,camel}){
  if(process.env.BRANT_WO4_FUNDING_ONLY==='1'){
   assert.notEqual(genesis,'0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606');
   const measure=async(walletCells)=>{const counts={},start=performance.now();const counted=async(method,params)=>{counts[method]=(counts[method]||0)+1;return rpc(method,params);};const selected=await discoverLaunchFunding(counted,ccc.Script.from(locks[2]),145201000000n);assert.equal(selected.length,1);assert.equal(counts.get_live_cell,1);return {walletCells,selectedInputs:selected.length,rpc:counts,ms:performance.now()-start,scope:'real isolated CKB; not public latency'};};
@@ -28,14 +29,14 @@ export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,co
  const app=await startSharedMarketApp({genesis,fixture,out,dbPath:join(out,'atomic-browser.sqlite'),approvedCreator:ccc.Script.from(locks[2]).hash(),startupTimeoutMs:600_000});
  let pauseMining=false;let mining=!resumeMarket;const mine=(async()=>{while(mining){await delay(500);if(mining&&!pauseMining)await rpc('generate_block');}})();
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_BIN||'/home/timot/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome',args:['--no-sandbox']});
- let page,launchedMarket;const errors=[],requests=[],trades=priorTrades?[...priorTrades]:[],quoteDiagnostics=[];
+ let page,launchedMarket,consolidation;const errors=[],requests=[],trades=priorTrades?[...priorTrades]:[],quoteDiagnostics=[];
  try{
   page=await browser.newPage();page.setDefaultTimeout(120000);page.setDefaultNavigationTimeout(360000);
   page.on('console',m=>{if(m.text().includes('Brant quote')){quoteDiagnostics.push(m.text());writeFileSync(join(out,'quote-diagnostics.json'),JSON.stringify(quoteDiagnostics,null,2));}});
   page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.url().includes('/api/v2/launch/'))requests.push({url:r.url(),status:r.status(),serverTiming:r.headers()['server-timing']});});
-  await page.route('**/fixture-wallet-rpc',async route=>{const p=route.request().postDataJSON();try{if(p.method==='send_transaction'){assert(launchedMarket,'Unexpected wallet broadcast during Launch');const signed=ccc.Transaction.from((await import('@ckb-ccc/core/advanced')).cccA.JsonRpcTransformers.transactionTo(p.params[0]));assert.equal(signed.outputs[0].lock.hash(),launchedMarket);await rpc('estimate_cycles',[p.params[0]]);}
+  await page.route('**/fixture-wallet-rpc',async route=>{const p=route.request().postDataJSON();try{let funding=false;if(p.method==='send_transaction'){assert(launchedMarket,'Unexpected wallet broadcast during Launch');const signed=ccc.Transaction.from((await import('@ckb-ccc/core/advanced')).cccA.JsonRpcTransformers.transactionTo(p.params[0]));funding=signed.outputs.length===1&&signed.outputs[0].lock.hash()===ccc.Script.from(locks[2]).hash();assert(funding||signed.outputs[0].lock.hash()===launchedMarket);await rpc('estimate_cycles',[p.params[0]]);}
  const result=await rpc(p.method,p.params);
- if(p.method==='send_transaction'){for(let i=0;i<30;i++){await rpc('generate_block');const receipt=await rpc('get_transaction',[result]);if(receipt.tx_status.status==='committed'){assert.equal(await rpc('get_block_hash',[receipt.tx_status.block_number]),receipt.tx_status.block_hash);for(let j=0;j<100;j++){const indexed=await rpc('get_indexer_tip');if(BigInt(indexed.block_number)>=BigInt(receipt.tx_status.block_number))break;await delay(100);}trades.push({hash:result,receipt});break;}await delay(500);}assert(trades.some(t=>t.hash===result),'Trade did not commit');} await route.fulfill({json:{jsonrpc:'2.0',id:p.id,result}});}catch(e){await route.fulfill({json:{jsonrpc:'2.0',id:p.id,error:{code:-32603,message:String(e)}}});}});
+ if(p.method==='send_transaction'){let committed=false;for(let i=0;i<30;i++){await rpc('generate_block');const receipt=await rpc('get_transaction',[result]);if(receipt.tx_status.status==='committed'){assert.equal(await rpc('get_block_hash',[receipt.tx_status.block_number]),receipt.tx_status.block_hash);for(let j=0;j<100;j++){const indexed=await rpc('get_indexer_tip');if(BigInt(indexed.block_number)>=BigInt(receipt.tx_status.block_number))break;await delay(100);}if(funding)consolidation={hash:result,receipt};else trades.push({hash:result,receipt});committed=true;break;}await delay(500);}assert(committed,'Transaction did not commit');if(funding&&process.env.BRANT_TP02_FRAGMENT==='1'){await route.abort('failed');return;}} await route.fulfill({json:{jsonrpc:'2.0',id:p.id,result}});}catch(e){await route.fulfill({json:{jsonrpc:'2.0',id:p.id,error:{code:-32603,message:String(e)}}});}});
   let market,catalog;
   if(!resumeMarket){
   await app.request('/api/v2/launch/sessions',{owner:ccc.Script.from(locks[2]).hash()});
@@ -103,8 +104,33 @@ export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,co
   mining=false;await mine;
   const data=await app.request('/api/markets/'+market.market);assert.equal(data.supply,resumeMarket?'2000':'1000000');
   const proof=await app.request('/api/v2/pudge-proof',{manifest:data.manifest,owner:market.owner,side:'balance'});assert.equal(proof.balance,resumeMarket?'7':String(launchBudgetTerms('92').quantity));assert.equal(data.token.decimals??0,resumeMarket?0:2);assert.equal(proof.root,data.custodyRoot);
+  if(process.env.BRANT_TP02_FRAGMENT==='1'){
+   const lock=locks[2],pageCells=await rpc('get_cells',[{script:{code_hash:lock.codeHash,hash_type:lock.hashType,args:lock.args},script_type:'lock',script_search_mode:'exact',with_data:true},'desc','0x64']);
+   const plain=pageCells.objects.filter(c=>!c.output.type&&c.output_data==='0x').sort((a,b)=>BigInt(a.output.capacity)>BigInt(b.output.capacity)?-1:1)[0];assert(plain);
+   const input={...camel(plain.output),capacity:BigInt(plain.output.capacity),data:'0x',outPoint:{txHash:plain.out_point.tx_hash,index:plain.out_point.index}};
+   const fee=1_000_000n,part=100n*100_000_000n;assert(input.capacity>3n*part+fee+61n*100_000_000n);
+   await commit('tp02-fragment',sign(tx([input],[cell(part,lock),cell(part,lock),cell(part,lock),cell(input.capacity-fee-3n*part,locks[1])]),[input],[2]));
+   const tip=await rpc('get_tip_header');for(let i=0;i<100;i++){if(BigInt((await rpc('get_indexer_tip')).block_number)>=BigInt(tip.number))break;await delay(100);}
+  }
   await page.goto(app.base+'/market/'+market.market,{waitUntil:'commit'});await connectBrowserWallet(page,join(out,'atomic-wallet.js'));
   await page.locator('.brant-wallet[title^=ckt]').waitFor();
+  if(process.env.BRANT_TP02_FRAGMENT==='1'){
+   await page.locator('.preview-editable input').fill('80');
+   await page.getByText('Funding is split across Cells; this trade needs one larger funding Cell.').waitFor();
+   await page.getByRole('button',{name:'Review funding preparation'}).click();
+   await page.getByText('Combined capacity',{exact:true}).waitFor();
+   await page.getByRole('region',{name:'Trade'}).getByText('300 CKB',{exact:true}).waitFor();
+   const approvals=await page.evaluate(()=>window.atomicApprovals||0);
+   await page.evaluate(()=>{window.rejectAtomicOnce=true;});await page.getByRole('button',{name:'Approve funding preparation'}).click();
+   await page.getByText('Wallet approval was cancelled. Review the funding transaction and try again.').waitFor();assert(!consolidation);
+   await page.getByRole('button',{name:'Approve funding preparation'}).click();
+   await page.getByText('Funding confirmed. Refreshing wallet balance.').waitFor({timeout:120000});assert(consolidation);
+   assert.equal(await page.evaluate(()=>window.atomicApprovals||0),approvals+1);
+   const max=page.getByRole('button',{name:'Max',exact:true});await max.waitFor();await page.waitForFunction(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent==='Max');return b&&!b.disabled;});await max.click();assert.notEqual(await page.locator('.preview-editable input').inputValue(),'');
+   const output=BigInt(consolidation.receipt.transaction.outputs[0].capacity);
+   const actual=await page.locator('.preview-editable input').inputValue();
+   const [whole,fraction='']=actual.split('.');assert.equal(BigInt(whole)*100_000_000n+BigInt(fraction.padEnd(8,'0')),output-61n*100_000_000n);
+  }
   let unavailableResponses=0;
   await page.route(url=>url.pathname==='/api/markets/'+market.market&&url.searchParams.has('committed'),async route=>{
     unavailableResponses++;
@@ -147,6 +173,11 @@ export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,co
     assert.deepEqual(points,combined.executionPoints);
     assert.deepEqual(points,Array.from({length:4},(_,index)=>({tx_hash:trade.hash,index:'0x'+index.toString(16)})));
     assert.equal(custodyVersion,[combined.identity,trade.hash,'0x2',combined.custodyRoot.slice(2)].join(':'));
+    if(process.env.BRANT_TP02_FRAGMENT==='1'){
+      const walletCapacity=BigInt(trade.receipt.transaction.outputs[4].capacity);
+      const expectedBudget=formatCkb(walletCapacity-61n*100_000_000n)+' CKB';
+      await page.locator('.preview-ticket-details p').filter({hasText:'Maximum single-Cell budget'}).getByText(expectedBudget,{exact:true}).waitFor({timeout:120000});
+    }
 
   }
   if(!priorTrades)assert.equal(unavailableResponses,3);
@@ -168,7 +199,7 @@ export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,co
   assert.equal(readOnlyCatalog.markets.find(m=>m.market===market.market).metadata.decimals??0,resumeMarket?0:2);
   const recovered=await app.request('/api/markets/'+market.market);assert.equal(recovered.token.decimals??0,resumeMarket?0:2);
   await app.browserAcceptance([market]);
-  assert.deepEqual(errors,[]);writeFileSync(join(out,'atomic-browser-acceptance.json'),JSON.stringify({acceptanceVersion:4,creatorLifecycle:resumeMarket?'retained recovery only':{unsignedCancellation:true,editAndReprepare:true,repeatLaunch:true,mixedCompletedPendingReload:true,walletRejectionRetry:true,publicationFailureRetry:true,bilingual:true,creationDisabledRead:true},resumedMarket:resumeMarket,retainedTrades:Boolean(priorTrades),retainedEvidence,quoteDiagnostics,trades,portfolio:true,activity:true,wallet:'SIMULATED disposable fixture',chain:'REAL isolated',oneApproval:resumeMarket?'verified in retained Launch checkpoint':true,noMetadataApproval:true,interruptedSubmissionRecovery:true,proofBalanceVerified:true,market,catalog,requests,timings:app.timings,processes:app.processes,restart:true,errors},null,2));
+  assert.deepEqual(errors,[]);writeFileSync(join(out,'atomic-browser-acceptance.json'),JSON.stringify({acceptanceVersion:4,creatorLifecycle:resumeMarket?'retained recovery only':{unsignedCancellation:true,editAndReprepare:true,repeatLaunch:true,mixedCompletedPendingReload:true,walletRejectionRetry:true,publicationFailureRetry:true,bilingual:true,creationDisabledRead:true},resumedMarket:resumeMarket,retainedTrades:Boolean(priorTrades),retainedEvidence,quoteDiagnostics,trades,consolidation,portfolio:true,activity:true,wallet:'SIMULATED disposable fixture',chain:'REAL isolated',oneApproval:resumeMarket?'verified in retained Launch checkpoint':true,noMetadataApproval:true,interruptedSubmissionRecovery:true,proofBalanceVerified:true,market,catalog,requests,timings:app.timings,processes:app.processes,restart:true,errors},null,2));
  }catch(e){if(page)await page.screenshot({path:join(out,'atomic-browser-failure.png'),fullPage:true}).catch(()=>{});writeFileSync(join(out,'atomic-browser-failure.json'),JSON.stringify({error:String(e),errors,requests,quoteDiagnostics,trades},null,2));throw e;}
  finally{await browser.close();mining=false;await mine;await app.stop();}
 }

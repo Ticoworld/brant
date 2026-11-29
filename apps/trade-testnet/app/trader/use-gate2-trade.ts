@@ -13,6 +13,7 @@ import {verifyInitializationSignature} from '../../lib/v2-engine/initialization-
 import {makeTradeAttempt,parseTradeAttempt,recheckTradeSettlement,saveTradeSettlement,submitJournaledTrade,tradeKey,verifySettlementAnchor,verifyTradeInclusion} from '../../lib/v2-engine/pudge-trade-journal.ts';
 import {PUDGE_GENESIS,pudgeRpc,pudgeReadBatch} from './rpc';
 import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending.ts';
+import {fundingReservations,assertUnreserved} from '../../lib/v2-engine/funding-reservations-client.ts';
 import {useAccount} from './account-provider';
 import {useLocale} from '../i18n-provider';
 import {copy} from './copy';
@@ -75,10 +76,11 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
     const review=(async()=>{
       const address=await signer.getRecommendedAddressObj();
       if(active.current!==signer||address.script.hash()!==account.owner)throw Error('Wallet changed during preparation');
+      const protectedPoints=await fundingReservations(market.genesis,account.owner);
       const signal=controller.signal;
       for(let attempt=0;;attempt++){
         try{return await prepareLocalReview(rpc,market.manifest,account.owner,side,quantity,address.script,
-          (stage,ms)=>{lastStage=stage;console.info('Brant quote stage',id,stage,Math.round(ms));},fundingHint,amount,signal);}
+          (stage,ms)=>{lastStage=stage;console.info('Brant quote stage',id,stage,Math.round(ms));},fundingHint,amount,signal,protectedPoints);}
         catch(error){
           const retry=error instanceof TradeProofError&&(error.status===429||(error.status===503&&error.retryAfterMs>0));
           if(signal.aborted||attempt||!retry||error.retryAfterMs>60000)throw error;
@@ -255,6 +257,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         void settlementCheck.catch(()=>{});
         const cacheKey=quoteKey(side,quantity,quotedAmount);
         const review=await preparation(side,quantity,quotedAmount,cacheKey);
+        assertUnreserved(await fundingReservations(market.genesis,owner),review.inputs[4].outPoint);
         const validationStarted=performance.now();
         try{
           const [genesis]=await Promise.all([walletGenesis,validateReviewedInputs(review,side,quantity,quotedAmount),settlementCheck]);
@@ -294,6 +297,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         if(!await current.isConnected()||(await current.getRecommendedAddressObj()).script.hash().toLowerCase()!==owner.toLowerCase()||active.current!==current||againGenesis?.hash?.toLowerCase()!==PUDGE_GENESIS||againRpcGenesis.toLowerCase()!==PUDGE_GENESIS)throw Error('Wallet or network changed after approval');
         if(currentKey.current!==key)throw Error('Market changed after approval');
         assertWalletFundingAvailable(localStorage,market.genesis,owner);
+        assertUnreserved(await fundingReservations(market.genesis,owner),review.inputs[4].outPoint);
         const record=makeTradeAttempt(PUDGE_GENESIS,owner,signed,market.id==='pudge-xudt'?undefined:market.identity);
         broadcasting.current=true;
         await submitJournaledTrade(localStorage,record,()=>current.client.sendTransaction(signed),raw=>{

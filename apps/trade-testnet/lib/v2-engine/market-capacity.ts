@@ -14,3 +14,9 @@ export function deriveTradeFunding(maxPlainCellCapacity:bigint,changeCapacity:bi
   const minimum=changeCapacity+fee,hasFundingCell=maxPlainCellCapacity>=minimum;
   return {hasFundingCell,availableToTrade:hasFundingCell?maxPlainCellCapacity-minimum:0n};
 }
+
+/** The fee-inclusive budget consumes the selected Cell except for returned change. */
+export function maximumTradeBudget(maxPlainCellCapacity:bigint,changeCapacity:bigint,fee:bigint){
+  const funding=deriveTradeFunding(maxPlainCellCapacity,changeCapacity,fee);
+  return funding.hasFundingCell ? funding.availableToTrade+fee : 0n;
+}

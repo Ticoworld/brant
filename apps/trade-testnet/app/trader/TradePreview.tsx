@@ -13,6 +13,7 @@ import {formatCkb,parseCkb} from './rpc';
 import {formatTokenAmount,parseTokenAmount,tokenScale} from '../../lib/v2-engine/denomination';
 import type {MarketData, Side} from './types';
 import PreviewChart, {RecentTrades} from './PreviewChart';
+import PrepareTradingFunds from './PrepareTradingFunds';
 
 export default function TradePreview({marketId='pudge-xudt'}:{marketId?:string}) {
   const account=useAccount();
@@ -71,14 +72,14 @@ export function TradeV2({session, side, setSide}: {
   const walletReady = account.state === 'ready';
   const shared=market?.manifest.format==='brant-shared-pudge-market-v1';
   const balanceCurrent=account.balanceState==='ready';
-  const balance = walletReady && account.availableToTrade !== ''
+  const balance = walletReady && account.hasFundingCell && account.availableToTrade !== ''
     ? BigInt(account.availableToTrade) : null;
   const holdings = walletReady && position.state === 'ready' ? BigInt(position.balance) : null;
   const count = amount === null ? 0n : BigInt(quantity);
-  const fundingInsufficient = balanceCurrent && balance !== null && (!account.hasFundingCell || (buying && amount !== null && amount > balance));
+  const fundingInsufficient = balanceCurrent && (!account.hasFundingCell || (buying && amount !== null && balance !== null && amount > balance));
   const ownershipInsufficient = !buying && holdings !== null && count > holdings;
   const blocked = !market || !!marketQuery.pendingIncorporation;
-  const canPrepare = walletReady && !blocked && !trade.busy && !trade.pending &&
+  const canPrepare = walletReady && balanceCurrent && !blocked && !trade.busy && !trade.pending &&
     (shared||trade.readiness === 'ready') && amount !== null && !fundingInsufficient &&
     (buying || (holdings !== null && !ownershipInsufficient));
   const review = canPrepare && amount !== null ? trade.quoteStatus(side, count, amount) : '';
@@ -160,8 +161,9 @@ export function TradeV2({session, side, setSide}: {
                 : stale ? (zh ? '正在更新市场数据' : 'Updating market data.')
                 : copy(locale, loading ? 'loading' : 'unavailable')}
             </p>}
-            {walletReady && fundingInsufficient && <p role="alert" className="preview-note">{copy(locale, 'insufficientCkb')}</p>}
-            {walletReady && balance === null && <p className="preview-note">{copy(locale, 'balanceUnavailable')} <button type="button" onClick={() => void account.refresh()}>{copy(locale, 'retry')}</button></p>}
+            {walletReady && fundingInsufficient && <p role="alert" className="preview-note">{account.eligibleCapacity!=='' && amount!==null && BigInt(account.eligibleCapacity)>=amount+PUDGE_TRADE_CHANGE_CAPACITY+PUDGE_TRADE_FEE ? (zh?'资金分散在多个 Cell 中，需要一个更大的资金 Cell。':'Funding is split across Cells; this trade needs one larger funding Cell.') : copy(locale, 'insufficientCkb')}</p>}
+            {walletReady&&<PrepareTradingFunds/>}
+            {walletReady && !balanceCurrent && <p className="preview-note">{account.error||copy(locale, 'balanceUnavailable')} <button type="button" onClick={() => void account.refresh()}>{copy(locale, 'retry')}</button></p>}
             {walletReady && !buying && holdings === null && <p className="preview-note">
               {copy(locale, position.state === 'unavailable' ? 'holdingsUnavailable' : 'checkingHoldings')}
               {position.state === 'unavailable' && <> <button type="button" onClick={position.retry}>{copy(locale, 'retry')}</button></>}
@@ -276,11 +278,12 @@ function TradeTicket({market, balance, balanceCurrent, holdings, zh, side, setSi
             const selected=buying?BigInt(value):(holdings??0n)*BigInt(value)/100n;
             return <button type="button" key={value} disabled={selected===0n} onClick={()=>setInput(buying?String(selected):formatTokenAmount(selected,decimals))}>{value}{buying?' CKB':'%'}</button>;
           })}
+          {buying&&<button type="button" disabled={!balanceCurrent||balance===null||balance<=0n} onClick={()=>{if(balance!==null)setInput(formatCkb(balance+PUDGE_TRADE_FEE).replace(/,/g,''));}}>{zh?'最大':'Max'}</button>}
         </div>
         {ckbWell}
       </div>
       <div className="preview-ticket-details">
-        {balance !== null && <p>{balanceCurrent ? (zh ? '可用 CKB' : 'Available CKB') : (zh ? '上次确认的可用 CKB' : 'Last verified available CKB')} <strong>{formatCkb(balance)} CKB</strong></p>}
+        {balance !== null && <p>{balanceCurrent ? (zh ? '最大单笔预算' : 'Maximum single-Cell budget') : (zh ? '上次验证的最大预算' : 'Last verified maximum budget')} <strong>{formatCkb(balance+PUDGE_TRADE_FEE)} CKB</strong></p>}
         {holdings !== null && <p>{zh ? '已验证托管余额' : 'Available token balance'} <strong>{formatTokenAmount(holdings,decimals)} {symbol}</strong></p>}
         <p>{zh ? '当前单价' : 'Price'} <strong>{unitPrice === null ? '—' : formatCkb(unitPrice*scale) + unit}</strong></p>
         <p>{zh ? '平均成交价' : 'Average price'} <strong>{amount === null || count === null ? '—' : formatCkb((amount*scale + count / 2n) / count) + unit}</strong></p>
@@ -303,6 +306,7 @@ function TradeTicket({market, balance, balanceCurrent, holdings, zh, side, setSi
         <p>{zh ? '交易数量越大，成交价格沿曲线变化越多。此笔交易的平均成交价与当前单价相差至少 10%。' : 'This trade size moves along the curve. Its average execution price differs from the current unit price by at least 10%.'}</p>
       </div>}
       {market && input && amount === null && <p role="status" className="preview-note">{zh ? '该数量无法报价。请检查数量和可用流动性。' : buying&&unitPrice!==null?'Minimum budget: '+formatCkb(unitPrice+PUDGE_TRADE_FEE)+' CKB':'Enter a valid quantity within available liquidity.'}</p>}
+      {!buying&&amount!==null&&amount<=PUDGE_TRADE_FEE&&<p role="status" className="preview-note">{zh?'手续费等于或超过卖出所得；差额由钱包支付。':'The network fee equals or exceeds the sale proceeds; any shortfall comes from your wallet.'}</p>}
       <button type="button" className="preview-action" data-sell={sellAction} disabled={disabled} onClick={submit} aria-busy={progressing}>{progressing && <span className="preview-action-spinner" aria-hidden="true"/>}{action}</button>
       {children}
     </section>

@@ -2,6 +2,7 @@
 
 import {ccc} from '@ckb-ccc/core';
 import {formatTokenAmount,tokenScale} from '../../lib/v2-engine/denomination';
+import {PUDGE_TRADE_FEE} from '../../lib/v2-engine/market-capacity';
 import Link from 'next/link';
 import localFont from 'next/font/local';
 import {useEffect,useState} from 'react';
@@ -144,8 +145,10 @@ export function PortfolioOverview({account, market, position, walletBalance, cur
           <div className="portfolio-asset-heading"><span aria-hidden="true" className="portfolio-mark">C</span><h2>CKB</h2></div>
           <div className="portfolio-balances">
             <Balance label={zh?'钱包 CKB 总容量':'Total wallet CKB capacity'} value={account.totalCapacity===''?null:formatCkb(account.totalCapacity)} unit="CKB" state={account.balanceState==='error'?unavailable:status(ckbCurrent,account.totalCapacity!=='')}/>
-            <Balance label={zh?'可用于 Brant 交易':'Available for Brant trading'} value={ckbCurrent&&account.availableToTrade!==''?formatCkb(account.availableToTrade):null} unit="CKB"
+            <Balance label={zh?'合格的纯 CKB 容量':'Eligible plain CKB capacity'} value={ckbCurrent&&account.eligibleCapacity!==''?formatCkb(account.eligibleCapacity):null} unit="CKB" state={ckbCurrent?verified:checking}/>
+            <Balance label={zh?'最大单笔购买预算（含手续费）':'Maximum single-Cell Buy budget (including fee)'} value={ckbCurrent&&account.availableToTrade!==''&&account.hasFundingCell?formatCkb(BigInt(account.availableToTrade)+PUDGE_TRADE_FEE):null} unit="CKB"
               state={account.balanceState==='indexer-lag'?copy(locale,'walletIndexing'):ckbCurrent?(account.hasFundingCell?verified:(zh?'没有合格的资金 Cell':'No eligible funding Cell')):account.balanceState==='error'?unavailable:checking}/>
+            <p>{zh?'交易使用一个合格 Cell，并保留找零容量；其他 Cell 和代币占用的 CKB 不计入单笔预算。':'A trade uses one eligible Cell and reserves returned change. Other Cells and CKB held in token Cells cannot fund that single trade.'}</p>
           </div>
           {account.error&&<p role="status">{account.error} <button type="button" onClick={()=>void account.refresh()}>{copy(locale,'retry')}</button></p>}
         </div>

@@ -59,6 +59,15 @@ export function openAtomicLaunchDelivery(path:string,rpc:Rpc){
    if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shared_launch'").get())return [];
    return db.prepare('SELECT anchor_key FROM shared_launch WHERE anchor_key LIKE ?').all(genesis+':%').map(row=>String(row.anchor_key).slice(genesis.length+1));
   },
+  fundingReservations(genesis:string,owner:string){
+   if(!/^0x[0-9a-f]{64}$/.test(genesis)||!/^0x[0-9a-f]{64}$/.test(owner))throw Error('Invalid funding reservation identity');
+   const rows=db.prepare("SELECT f.point FROM atomic_launch_funding f JOIN atomic_launch_delivery d ON f.market=d.market WHERE json_extract(d.snapshot,'$.genesis')=? AND json_extract(d.snapshot,'$.owner')=? AND json_extract(d.snapshot,'$.state') IN ('reviewed','submitted')").all(genesis,owner);
+   const points=rows.map(row=>String(row.point).slice(genesis.length+1));
+   if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shared_launch'").get()){
+    points.push(...db.prepare("SELECT anchor_key FROM shared_launch WHERE anchor_key LIKE ? AND json_extract(journal,'$.owner')=?").all(genesis+':%',owner).map(row=>String(row.anchor_key).slice(genesis.length+1)));
+   }
+   return [...new Set(points)];
+  },
   cancel(market:string,owner:string,expectedReviewId:unknown){
    db.exec('BEGIN IMMEDIATE');try{
     const {raw,value}=load(market);
