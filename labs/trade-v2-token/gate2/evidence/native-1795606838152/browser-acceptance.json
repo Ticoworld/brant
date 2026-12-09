@@ -1,0 +1,10 @@
+{
+  "freshContext": true,
+  "savedManifests": false,
+  "markets": [
+    "0xd716997a2b1ab63cb9c23d694a7608cff210df4852c0b410f26bdbe23a9dfe98",
+    "0xf8a258dcb190cc991319eab659863904410f5df5455a5e0fd500e8fc55a00273"
+  ],
+  "errors": [],
+  "walletInteroperability": "NOT TESTED"
+}

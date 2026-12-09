@@ -1,0 +1,14 @@
+{
+  "orphanedReceipt": {
+    "hash": "0x04c2a6704639c2dc48a7f5a9165b632e0861b46fb1e52e4fe1f565d39854ba0f",
+    "blockHash": "0xd16e4f51f968dbdcee006f63c0f3b2f67fc563a7adf6da7f625a6a764e9af3dc",
+    "blockNumber": "0x47"
+  },
+  "reconciledBalance": "1",
+  "renewedIdenticalHash": "0x04c2a6704639c2dc48a7f5a9165b632e0861b46fb1e52e4fe1f565d39854ba0f",
+  "restoredReceipt": {
+    "hash": "0x04c2a6704639c2dc48a7f5a9165b632e0861b46fb1e52e4fe1f565d39854ba0f",
+    "blockHash": "0x8bfda08b26d1f48e3b27ea65b85c623afb9d5c34bf092e8aa0e0006a222e7c0d",
+    "blockNumber": "0x4a"
+  }
+}

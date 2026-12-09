@@ -1,5 +1,13 @@
 # Current state update — 2026-11-17
 
+## Repository consolidation — 2026-12-09
+
+- **VERIFIED (repository):** All local branch tips and the two recorded detached worktree commits were already reachable from `main`. The three commits on the remote-only price-chart and Activity branch predate the current Trade and Activity implementations and remain on that branch.
+- **VERIFIED (Railway settings, read-only):** The production service for `Ticoworld/brant` on `main` displayed **Auto deploy is disabled** before push.
+- **VERIFIED (retained records):** The added browser and native CKB reports record earlier isolated runs. The baseline, TP01 and TP02 documents define their scope. The historical WO4 lifecycle report records both failed attempts and an extended successful fixture run. The full WO4 scenario matrix remains unqualified in that record. No qualification was rerun during consolidation.
+- **OPEN:** Independent public exit signing and reconciliation, broad external-wallet compatibility, public atomic launch qualification and production security acceptance. The WO04-E1 proof component verifies account and storage proofs against a controller-selected execution root. Canonical Ethereum finality on CKB remains **UNIMPLEMENTED**. WO04 funded-session cross-chain exits remain unestablished.
+- Raw traces, checkpoints, signed transaction and wallet evidence, local configuration, generated artifacts and both stashes remain local. The stashed private-node initialization panel is superseded by the current local initialization flow. The canonical CKBM evidence is already retained at `releases/atomic-pudge-rc1/ckbm-canonical-retained.json`.
+
 ## WO2A progress — 2026-11-18
 
 - **VERIFIED:** Error 22 came from the custody lock at input 2. The three-owner fixture supplied one update to operation 2, which requires between two and sixteen. A four-owner run produced a valid two-update batch. The normal consumer Buy and Sell use single-owner operations.
