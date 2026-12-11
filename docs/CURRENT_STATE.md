@@ -4,6 +4,11 @@ Phase 1 / P1.2 (TP03) is active. P1.1 / WO2 is closed with PASS in `9168353`. P1
 
 ## P1.2 / TP03 qualification — PARTIAL
 
+### Connector and registered-market browser run
+
+- **VERIFIED:** The browser bundle included Lit's Node React wrapper. The connector had no client or React event binding, even as the disposable signer emitted a connection event. Webpack now resolves Lit's browser wrapper for the browser bundle. Both disposable wallets then reached quote review on the retained registered market at `/market/[id]`, using a cloned isolated chain and catalog. TypeScript passed. The normal dev script now uses the same Webpack configuration as the production build.
+- **VERIFIED:** The two browser reviews became ready in 19.79 s each in the isolated dev server. Both attempted direct submission. One canonical fill was recorded in the browser settlement journal and the node rejected the competing transaction under its replacement-fee rule. A stale review was refused after the curve changed. The queued follow-up timed out waiting for a fresh enabled Buy. Browser batching, partial approval and cancellation, larger browser cohorts, and separate end-to-end latency measurements remain open. Logs and receipts are under `labs/trade-v2-token/gate2/evidence/native-1795837587863/browser-continuation-1797028599773`.
+
 ### Native batching and browser qualification
 
 - **VERIFIED:** Fresh isolated runs filled cohorts of 2, 5, 10, 25 and 50 distinct funded buyer locks in 1, 1, 1, 2 and 4 committed batch transactions, respectively. The 50-buyer run used batches of 16, 16, 16 and 2. Each buyer signed once with a disposable fixture key. The runner checked token conservation in every cohort. After the 50-buyer run and its subsequent order and withdrawal checks, 1,940 tokens remained in inventory, 59 in custody and one in an external token Cell. Evidence is retained under `labs/trade-v2-token/gate2/evidence/` in `native-1797025886500`, `native-1797025934050`, `native-1797025965643`, `native-1797025999142` and `native-1797025647981`.
