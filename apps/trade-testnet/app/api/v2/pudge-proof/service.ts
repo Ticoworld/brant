@@ -317,8 +317,8 @@ export async function getProofStatus(request:Request){
 }
 
 export async function prepareProof(request:Request){
-  // The verified checkpoint refresh is shared with readiness and has its own
-  // bounded RPC and collector budgets. Keep the request attached to that work.
+  // Readiness is a display hint. Each request joins bounded recovery and
+  // validates the custody state before generating an executable proof.
   return handleProof(request);
 }
 
@@ -353,8 +353,6 @@ async function handleProof(request:Request,synchronize=false, suppliedAnchor?:Aw
     const tools=await resolveGate2NativeTools(),binary=tools.recovery;
     if(!binary||!tools.smt)return new Response('Proof tool unavailable',{status:503});
     const endpoint=rpcEndpoint();let rpcCalls=0;
-    const readyOnly=!shared&&!synchronize&&!balanceOnly&&marketNetwork().genesis===PUDGE_GATE2_GENESIS;
-    if(readyOnly&&readiness!=='ready')return new Response('Trading state is synchronizing. Your quote has been kept.',{status:503,headers:{'Retry-After':'3'}});
     const rpc=async(method:string,params:unknown[]=[] )=>{
       if(++rpcCalls>MAX_RPC_CALLS||Date.now()>=deadline)throw Error('Pudge RPC work limit exceeded');
       const timeout=Math.max(1000,Math.min(15000,deadline-Date.now()));
@@ -399,8 +397,16 @@ async function handleProof(request:Request,synchronize=false, suppliedAnchor?:Aw
     const replayOwner=manifest.journal.owner;
     const refresh=async()=>{
     const snapshotScope='pudge-custody-v2:'+key,snapshotFile=file&&file+'.snapshot';
-    const current=custodyStates.get(key)||await readAuthenticated<CustodyState>(snapshotFile,snapshotScope);
-    let market=anchor??await (marketNetwork().genesis===PUDGE_GATE2_GENESIS?getPudgeCustodyAnchor(requestedMarket):null);
+    const marketRead=anchor??(marketNetwork().genesis===PUDGE_GATE2_GENESIS?getPudgeCustodyAnchor(requestedMarket):null);
+    // Recovery can validate custody independently of the market read. Both
+    // results must agree before the snapshot can be reused for execution.
+    const checkpointRead=(async()=>{
+      const state=custodyStates.get(key)||await readAuthenticated<CustodyState>(snapshotFile,snapshotScope);
+      return state&&{state,live:await validateLiveCheckpoint(state.bundle,manifest,rpc).catch(()=>false)};
+    })();
+    const [checkpointValidation, verifiedMarket]=await Promise.all([checkpointRead,marketRead]);
+    const current=checkpointValidation?.state;
+    let market=verifiedMarket;
     const matchesMarket=(bundle:RecoveryBundle)=>!market||
       (market.point.tx_hash===bundle.live.tx_hash&&BigInt(market.point.index)===BigInt(bundle.live.index)&&market.data===bundle.live.data);
     const reconcile=(snapshot:Record<string,unknown>)=>{
@@ -418,7 +424,7 @@ async function handleProof(request:Request,synchronize=false, suppliedAnchor?:Aw
     if(current&&matchesMarket(current.bundle)){
       // Reuse requires both the current custody state and the saved canonical
       // collection anchor, including when another market caused a reorg.
-      if(await isLive(current.bundle)){
+      if(checkpointValidation.live){
         proofTrace.push('verified-custody-reuse');
         reconcile(current.snapshot);
         while(custodyStates.size>=16)custodyStates.delete(custodyStates.keys().next().value!);
@@ -427,10 +433,8 @@ async function handleProof(request:Request,synchronize=false, suppliedAnchor?:Aw
       }
     }
     custodyStates.delete(key);
-    if(readyOnly){
+    if(!shared&&marketNetwork().genesis===PUDGE_GATE2_GENESIS){
       readiness='updating';
-      checkedAt=0;
-      throw Error('Executable custody state changed');
     }
     await Promise.all([writeFile(custody,JSON.stringify(custodyScript),{mode:0o600}),writeFile(token,JSON.stringify(tokenScript),{mode:0o600})]);
     const canonicalCollector=path.resolve(process.cwd(),'lib/v2-engine/pudge-recover.cjs'),collector=process.env.ROVEKO_RECOVERY_COLLECTOR||canonicalCollector;
@@ -582,7 +586,13 @@ async function handleProof(request:Request,synchronize=false, suppliedAnchor?:Aw
     worker.users++;leasedWorker=worker;
     clearTimeout(worker.idle);
     await worker.native.ready;
-    if(synchronize)return Response.json({points:live?.points,identity:`${marketHash}:${selectedBundle.live.tx_hash}:${selectedBundle.live.index}:${selectedBundle.live.data.slice(34)}`});
+    const identity=`${marketHash}:${selectedBundle.live.tx_hash}:${selectedBundle.live.index}:${selectedBundle.live.data.slice(34)}`;
+    if(!shared&&live&&marketNetwork().genesis===PUDGE_GATE2_GENESIS){
+      readiness='ready';
+      verifiedIdentity=identity;
+      checkedAt=Date.now();
+    }
+    if(synchronize)return Response.json({points:live?.points,identity});
     const proofComputeStarted=performance.now();
     const result=await worker.native.proof(body.owner!,body.side!,body.quantity!),expectedRoot=`0x${selectedBundle.live.data.slice(34)}`;
     const proofComputeMs=performance.now()-proofComputeStarted;
