@@ -895,6 +895,44 @@ fn transition(result: &Value, side: &str, quantity: &str) -> Result<Value> {
     Ok(json!({"old_root":result["ownership_root"],"new_root":fmt(root.as_slice()),"witness":fmt(&witness),"quantity":quantity.to_string(),"side":side,"owner":result["owner"],"tip_outpoint":result["tip_outpoint"]}))
 }
 
+fn batch_buy(snapshot: &Value, domain: &[u8; 128], tree: &Tree, buyers: Vec<(String, String)>) -> Result<Value> {
+    ensure!((2..=16).contains(&buyers.len()), "batch requires 2 to 16 buyers");
+    let mut keys = Vec::with_capacity(buyers.len());
+    let mut leaves = Vec::with_capacity(buyers.len());
+    let mut updates = Vec::with_capacity(buyers.len() * 96);
+    for (owner_hex, quantity) in buyers {
+        let owner = bytes32(&owner_hex, "owner lock hash")?;
+        let key = derive_key(domain, &owner);
+        ensure!(!keys.contains(&key), "duplicate batch buyer");
+        let quantity: u64 = quantity.parse()?;
+        ensure!(quantity > 0, "quantity must be positive");
+        let old = parse_leaf(tree.get(&key)?)?;
+        let balance = old.balance.checked_add(quantity).context("balance overflow")?;
+        let revision = old.revision.checked_add(1).context("revision overflow")?;
+        let mut leaf = [0u8; 32];
+        leaf[..8].copy_from_slice(&balance.to_le_bytes());
+        leaf[8..16].copy_from_slice(&revision.to_le_bytes());
+        leaf[16] = 1;
+        keys.push(key);
+        leaves.push((key, H256::from(leaf)));
+        updates.extend_from_slice(&owner);
+        updates.extend_from_slice(old.value.as_slice());
+        updates.extend_from_slice(&leaf);
+    }
+    let proof = tree.merkle_proof(keys.clone())?.compile(keys)?;
+    let root = proof.compute_root::<CkbHasher>(leaves.clone())?;
+    let compiled: Vec<u8> = proof.into();
+    let mut witness = b"TMS1".to_vec();
+    witness.extend_from_slice(&[1, 2, leaves.len() as u8, 0]);
+    witness.extend_from_slice(&u32::try_from(compiled.len())?.to_le_bytes());
+    witness.extend_from_slice(&updates);
+    witness.extend_from_slice(&compiled);
+    Ok(json!({
+        "old_root":snapshot["ownership_root"], "new_root":fmt(root.as_slice()),
+        "witness":fmt(&witness), "tip_outpoint":snapshot["tip_outpoint"],
+    }))
+}
+
 fn snapshot_worker(path: &str) -> Result<()> {
     let snapshot: Value = serde_json::from_str(&read_json(Some(path))?)?;
     let (domain, tree) = snapshot_tree(&snapshot)?;
@@ -905,7 +943,11 @@ fn snapshot_worker(path: &str) -> Result<()> {
     for line in io::stdin().lock().lines() {
         let line = line?;
         let result = (|| {
-            let (owner, side, quantity): (String, String, String) = serde_json::from_str(&line)?;
+            let request: Value = serde_json::from_str(&line)?;
+            if let Some(buyers) = request.get("batch_buy") {
+                return batch_buy(&snapshot, &domain, &tree, serde_json::from_value(buyers.clone())?);
+            }
+            let (owner, side, quantity): (String, String, String) = serde_json::from_value(request)?;
             transition(&snapshot_proof(&snapshot, &domain, &tree, &owner)?, &side, &quantity)
         })();
         let reply = match result {
@@ -1202,6 +1244,30 @@ mod tests {
         snapshot["owners"][0]["balance"] = json!("42");
         assert!(proof_from_snapshot(&snapshot, &bundle.owner_lock_hash).is_err());
     }
+    #[test]
+    fn batch_buy_proves_old_and_new_roots_and_rejects_duplicate_owners() {
+        let bundle = reference_bundle();
+        let mut snapshot = replay(&bundle).unwrap();
+        snapshot["custody_args"] = bundle.custody_lock["args"].clone();
+        let (domain, tree) = snapshot_tree(&snapshot).unwrap();
+        let buyers = vec![(bundle.owner_lock_hash.clone(), "2".into()), (fmt(&[0xff; 32]), "3".into())];
+        let result = batch_buy(&snapshot, &domain, &tree, buyers.clone()).unwrap();
+        let witness = hex_bytes(result["witness"].as_str().unwrap(), "witness").unwrap();
+        assert_eq!(&witness[..8], b"TMS1\x01\x02\x02\x00");
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        for row in witness[12..204].chunks_exact(96) {
+            let owner: [u8; 32] = row[..32].try_into().unwrap();
+            let key = derive_key(&domain, &owner);
+            before.push((key, h256_slice(&row[32..64]).unwrap()));
+            after.push((key, h256_slice(&row[64..]).unwrap()));
+        }
+        csmt_verify(*tree.root(), &before, &witness[204..]).unwrap();
+        let root = bytes32(result["new_root"].as_str().unwrap(), "new root").unwrap().into();
+        csmt_verify(root, &after, &witness[204..]).unwrap();
+        assert!(batch_buy(&snapshot, &domain, &tree, vec![buyers[0].clone(), buyers[0].clone()]).is_err());
+    }
+
     #[test]
     fn replay_rejects_stale_old_leaf_even_when_chain_bundle_is_otherwise_valid() {
         let mut b = reference_bundle();
