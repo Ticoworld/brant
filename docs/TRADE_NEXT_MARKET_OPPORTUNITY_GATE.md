@@ -1,3 +1,5 @@
+> **HISTORICAL / NON-AUTHORITATIVE:** Superseded as a product plan by [Brant Direction Lock](../BRANT_DIRECTION_LOCK.md). Retained only for research evidence and provenance. Do not execute old tasks, branch instructions or strategic recommendations. The current task is [Phase 1](NEXT_CODEX_TASK.md).
+
 # Trade: next market opportunity gate
 
 **Decision: EVIDENCE NEEDED.** The most useful next validation is a buyer-and-writer pricing test for **bounded, fixed-term CKB downside protection for operators holding already-mined CKB**. This is a customer hypothesis, not selection of a derivative product or permission to implement it. No candidate currently demonstrates a commercially superior business. Generic exchange/launch replication and the stopped iCKB maker/adapter remain rejected on present evidence; Trade's broader mission remains open.

@@ -1,3 +1,5 @@
+> **HISTORICAL / NON-AUTHORITATIVE:** Superseded as a product plan by [Brant Direction Lock](../BRANT_DIRECTION_LOCK.md). Retained only for research evidence and provenance. Do not execute old tasks, branch instructions or strategic recommendations. The current task is [Phase 1](NEXT_CODEX_TASK.md).
+
 # WORK ORDER 009-E2: INVENT CAPACITY-EFFICIENT, INDEPENDENTLY ENFORCEABLE CKB FINANCIAL MARKETS
 
 ## Mission: Break out of per-user Cell assumptions and discover what is actually possible

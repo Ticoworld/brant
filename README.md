@@ -1,6 +1,6 @@
 # Brant
 
-Brant is a native CKB token launch and trading platform on CKB Pudge Testnet. It was previously developed as Roveko and carries forward the existing RVK market and testnet evidence.
+Brant is an open, non-custodial spot DEX on CKB, intended to generate and aggregate liquidity through Trade, Liquidity, Launch and Community. Users first. Current implementation is a testnet token launch/trading foundation, not a production exchange. The sole active [direction lock](BRANT_DIRECTION_LOCK.md) and [milestones](docs/BRANT_MILESTONES.md) replace earlier product plans.
 
 **VERIFIED:** Public Pudge acceptance includes Buy/Sell, two external xUDT withdrawals, and independent chain reconstruction with unsigned withdrawal preparation.
 
@@ -21,10 +21,11 @@ The comprehensive WO05–WO08 reconstruction is tracked in [the capability regis
 ## Read first
 
 1. `docs/CURRENT_STATE.md` — verified narrow findings, missing proof, and architecture candidates.
-2. `docs/NEXT_CODEX_TASK.md` — controlled public Pudge alpha.
-3. `AGENTS.md` — engineering discipline, privacy, and preservation rules.
-4. `labs/wo04-e1/07_E1_DECISION.md` and `labs/wo04-e1/README.md` — most recent working baseline.
-5. `docs/PROVENANCE.md` — original artifact links and migration boundaries.
+2. `BRANT_DIRECTION_LOCK.md` and `docs/BRANT_MILESTONES.md` — sole active product direction and phase gates.
+3. `docs/NEXT_CODEX_TASK.md` — Phase 1 / WO2 only.
+4. `AGENTS.md` — engineering discipline, privacy, and preservation rules.
+5. `labs/wo04-e1/07_E1_DECISION.md` and `labs/wo04-e1/README.md` — historical research only.
+6. `docs/PROVENANCE.md` — original artifact links and migration boundaries.
 
 ## Layout
 

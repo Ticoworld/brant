@@ -1,3 +1,5 @@
+> **HISTORICAL / NON-AUTHORITATIVE:** Superseded as a product plan by [Brant Direction Lock](../BRANT_DIRECTION_LOCK.md). Retained only for research evidence and provenance. Do not execute old tasks, branch instructions or strategic recommendations. The current task is [Phase 1](NEXT_CODEX_TASK.md).
+
 # WO09 preservation and strategic handoff
 
 Preserved 2026-11-03 at the user’s request. The text below is the supplied reference note, retained verbatim. It records strategic recommendations rather than new independently verified market evidence or authorization to contact participants. No new implementation, outreach, trading or funding is started by preserving it.

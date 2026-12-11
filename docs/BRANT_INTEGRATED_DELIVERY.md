@@ -1,3 +1,5 @@
+> **HISTORICAL / NON-AUTHORITATIVE:** Superseded as a product plan by [Brant Direction Lock](../BRANT_DIRECTION_LOCK.md). Retained only for research evidence and provenance. Do not execute old tasks, branch instructions or strategic recommendations. The current task is [Phase 1](NEXT_CODEX_TASK.md).
+
 # Brant integrated delivery
 
 Release-candidate closure (2026-11-24): VERIFIED evidence, independent atomic chain-only exit, legacy regression compatibility, exact binary/dependency deployment package, dormant restricted Pudge configuration, and Node 24.19 production build/runtime. See `releases/atomic-pudge-rc1/README.md` and `release-closure.json`. Prepared for separately owner-authorized Pudge qualification; not deployed/activated, and real-wallet/public atomic acceptance remains unverified. This supersedes prior isolated-only configuration limitations while retaining their historical results.

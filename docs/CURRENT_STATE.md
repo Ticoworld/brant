@@ -1,4 +1,9 @@
-# Current state update — 2026-11-17
+# Current state — evidence record
+
+## Product direction update — 2026-12-11
+
+The founder-approved [root direction lock](../BRANT_DIRECTION_LOCK.md), [milestones](BRANT_MILESTONES.md) and [active task](NEXT_CODEX_TASK.md) supersede every earlier recommendation or next-action statement below. Phase 1 is open; WO2 is the immediate scoped task, TP03 queued. No qualification rerun, implementation, deployment, funding or market-demand proof is implied by this documentation update. The remaining text is retained as historical evidence, including limitations and failed attempts.
+
 
 ## Repository consolidation — 2026-12-09
 
