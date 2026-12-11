@@ -337,15 +337,20 @@ async function collectIncremental(args) {
   const additions = history.slice(start + tail.length);
   if (additions.length > 256 || previous.history.length + additions.length > maxTransactions) fail('checkpoint successor history exceeds its bounds');
   const appended = [];
-  for (const entry of additions) {
-    const response = await rpc(args.node, 'get_transaction', [entry.tx_hash]);
-    if (response?.tx_status?.status !== 'committed' || !response.transaction) fail(`full node cannot retrieve committed transaction ${entry.tx_hash}`);
-    if (qhex(response.tx_status.block_number, 'committed block number') !== qhex(entry.block_number, 'indexer block number')) fail(`indexer/full-node block mismatch for ${entry.tx_hash}`);
-    const block = await rpc(args.node, 'get_block_by_number', [entry.block_number]);
-    if (!block?.header?.hash || block.header.hash.toLowerCase() !== response.tx_status.block_hash.toLowerCase()) fail(`transaction ${entry.tx_hash} is not canonical at indexed height`);
-    const txIndex = Number(qhex(entry.tx_index, 'transaction index'));
-    if (!Number.isSafeInteger(txIndex) || fullTransactionHash(block.transactions?.[txIndex]) !== entry.tx_hash.toLowerCase() || !sameRawTransaction(block.transactions[txIndex], response.transaction)) fail(`indexed transaction ${entry.tx_hash} is absent or differs in its canonical block`);
-    appended.push({ ...entry, transaction: response.transaction });
+  for (let offset = 0; offset < additions.length; offset += 4) {
+    const rows = await Promise.all(additions.slice(offset, offset + 4).map(async entry => {
+      const [response, block] = await Promise.all([
+        rpc(args.node, 'get_transaction', [entry.tx_hash]),
+        rpc(args.node, 'get_block_by_number', [entry.block_number]),
+      ]);
+      if (response?.tx_status?.status !== 'committed' || !response.transaction) fail(`full node cannot retrieve committed transaction ${entry.tx_hash}`);
+      if (qhex(response.tx_status.block_number, 'committed block number') !== qhex(entry.block_number, 'indexer block number')) fail(`indexer/full-node block mismatch for ${entry.tx_hash}`);
+      if (!block?.header?.hash || block.header.hash.toLowerCase() !== response.tx_status.block_hash.toLowerCase()) fail(`transaction ${entry.tx_hash} is not canonical at indexed height`);
+      const txIndex = Number(qhex(entry.tx_index, 'transaction index'));
+      if (!Number.isSafeInteger(txIndex) || fullTransactionHash(block.transactions?.[txIndex]) !== entry.tx_hash.toLowerCase() || !sameRawTransaction(block.transactions[txIndex], response.transaction)) fail(`indexed transaction ${entry.tx_hash} is absent or differs in its canonical block`);
+      return { ...entry, transaction: response.transaction };
+    }));
+    appended.push(...rows);
   }
   const cellPage = await rpc(args.indexer, 'get_cells', [scriptKey(custodyLock, 'lock', { script: xudtType }, true), 'asc', '0x64']);
   if (!Array.isArray(cellPage?.objects) || cellPage.objects.length !== 1) fail(`expected one live custody xUDT cell, found ${cellPage?.objects?.length ?? 'no response'}`);

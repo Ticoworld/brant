@@ -33,7 +33,7 @@ export async function prepareLocalReview(rpc:Rpc, config:Config, owner:string, s
   const pudge=(config.format==='roveko-pudge-market-v1'||config.format==='brant-shared-pudge-market-v1');
   if(pudge&&(!ownerScript||ownerScript.hash()!==owner))throw Error('Connected wallet changed');
   const minimum=(amount:bigint)=>(side==='buy'?amount:0n)+PUDGE_TRADE_CHANGE_CAPACITY+PUDGE_TRADE_FEE;
-  const earlyFunding=pudge&&quotedAmount!==undefined?selectTradeFunding(rpc,ownerScript!,minimum(quotedAmount),hint,protectedPoints):undefined;
+  const earlyFunding=pudge&&quotedAmount!==undefined?selectTradeFunding(rpc,ownerScript!,minimum(quotedAmount),hint,protectedPoints,config.genesis):undefined;
   void earlyFunding?.catch(()=>{});
   // Fee policy is independent of the proof and singleton reads.
   const poolInfo = pudge ? rpc('tx_pool_info', []) : undefined;
@@ -85,7 +85,7 @@ export async function prepareLocalReview(rpc:Rpc, config:Config, owner:string, s
   });
   const amount = quote(live.curve,side,quantity);
   if(quotedAmount!==undefined&&amount!==quotedAmount)throw Error('The curve quote changed. Review the updated quote and try again.');
-  const funding=pudge?await (earlyFunding||selectTradeFunding(rpc,ownerScript!,minimum(amount),hint,protectedPoints)):await readFundingCell(rpc,config.funding,owner);
+  const funding=pudge?await (earlyFunding||selectTradeFunding(rpc,ownerScript!,minimum(amount),hint,protectedPoints,config.genesis)):await readFundingCell(rpc,config.funding,owner);
   mark('fundingMs');
   const witness=p.witness+(side==='sell'?le64(quantity)+le64(amount):'');
   // The Pudge snapshot is network-bound. Its secp dep group

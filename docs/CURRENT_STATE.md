@@ -4,6 +4,13 @@ Phase 1 / P1.2 (TP03) is active. P1.1 / WO2 is closed with PASS in `9168353`. P1
 
 ## P1.2 / TP03 qualification — PARTIAL
 
+### Native batching and browser qualification
+
+- **VERIFIED:** Fresh isolated runs filled cohorts of 2, 5, 10, 25 and 50 distinct funded buyer locks in 1, 1, 1, 2 and 4 committed batch transactions, respectively. The 50-buyer run used batches of 16, 16, 16 and 2. Each buyer signed once with a disposable fixture key. The runner checked token conservation in every cohort. After the 50-buyer run and its subsequent order and withdrawal checks, 1,940 tokens remained in inventory, 59 in custody and one in an external token Cell. Evidence is retained under `labs/trade-v2-token/gate2/evidence/` in `native-1797025886500`, `native-1797025934050`, `native-1797025965643`, `native-1797025999142` and `native-1797025647981`.
+- **DERIVED:** Batching has the strongest measured native throughput. The fixture charged 0.01 CKB per batch, assigned to the first buyer, and required a funded Cell and a distinct signature for every buyer. Browser approval latency, cancellation before a batch is signed, recovery of a partially approved batch, and fairness of fee allocation remain open. Direct submission remains the verified fallback. The review queue has no measured fill or waiting-time result.
+- **VERIFIED:** The current isolated browser harness reached Launch. The wallet dialog stayed hidden on the first attempt. Injecting the disposable signer through the connector on retry did not reach the connected-wallet state. Both attempts stopped before market publication. Browser execution, queue comparison and browser load qualification remain open. See `native-1797024509137` and `native-1797025278495`.
+- **VERIFIED:** Funding hints are scoped to the configured genesis and revalidated with a live Cell read. The funding regression verifies one live read for an eligible same-chain hint and rejection of a cross-chain hint on the fast path. Incremental recovery uses bounded groups of four to verify independent successor rows concurrently, preserving canonical order and checks. The collector regression passed with stale-anchor rejection. No new end-to-end latency figures are available for these changes.
+
 ### Continued qualification
 
 - **VERIFIED:** A quote POST returned HTTP 503 even after the readiness endpoint reported ready. The POST previously depended on process-local readiness as a prerequisite to accessing verified state. It now joins the bounded checkpoint recovery directly and verifies canonical custody and market state before preparing the proof. The readiness endpoint continues to synchronize in the background. Authentication, live input checks, proof-root checks, exact quote review and wallet validation remain enforced.
