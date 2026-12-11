@@ -1,5 +1,11 @@
 # Current state — evidence record
 
+## P1.1 / WO2 independent public exit — PASS (2026-12-11)
+
+- **VERIFIED (CKB Pudge):** With the local Brant backend stopped, the owner signed the standalone review in UTXO Global and separately approved submission. Local verification matched the reviewed transaction and preserved the TMS1 witness. Signed VM validation returned 2,130,480 cycles. The exact approved transaction `0x48bb81baabc25d61dc4a85c0b9fd67154536f973a7dbdf0f6ec39a1408e5eb5f` committed at height 23,355,038 in canonical block `0xc767470a0f472c56f7a2ff1e727f8207d1232a41b5d8c9b230fe55717687485a`.
+- **VERIFIED (independent replay):** The standalone CLI replayed 14 custody-history transactions from the registered initialization using public Pudge node and indexer RPC and the local native verifier. The live output at index 2 held 3 RVK under the owner's standard CKB lock. Shared custody decreased from 10 to 7 RVK, matching the reconstructed total entitlement. The owner's entitlement fell from 3 to 0 RVK, and replay produced no further withdrawal template. The replayed ownership root matched the live successor at index 0.
+- The qualification covers one registered RVK market and one standard-lock UTXO Global owner on Pudge. It depended on the public RPC and indexer, the pinned deployment, and the native replay verifier. The signed review, raw canonical receipt and full block, RPC traces, replay bundles, and reconciliation summary are retained locally under `%LOCALAPPDATA%/Brant-WO2/20261211-200532`. TP03 awaits separate authorization.
+
 ## Product direction update — 2026-12-11
 
 The founder-approved [root direction lock](../BRANT_DIRECTION_LOCK.md), [milestones](BRANT_MILESTONES.md) and [active task](NEXT_CODEX_TASK.md) supersede every earlier recommendation or next-action statement below. Phase 1 is open; WO2 is the immediate scoped task, TP03 queued. No qualification rerun, implementation, deployment, funding or market-demand proof is implied by this documentation update. The remaining text is retained as historical evidence, including limitations and failed attempts.

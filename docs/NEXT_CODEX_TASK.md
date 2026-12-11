@@ -1,4 +1,8 @@
-# Active work order — Phase 1 / WO2 independent exit
+# Phase 1 / WO2 independent exit — PASS
+
+P1.1 / WO2 passed on 2026-12-11. The owner-approved Pudge withdrawal committed with the local Brant backend stopped, and independent canonical replay reconciled 3 RVK withdrawn, 0 RVK remaining owner entitlement, and 7 RVK remaining shared custody. See [the qualification record](CURRENT_STATE.md#p11--wo2-independent-public-exit--pass-2026-12-11). TP03 awaits separate review and authorization.
+
+## Historical WO2 work order
 
 Authority: [direction lock](../BRANT_DIRECTION_LOCK.md), [milestones](BRANT_MILESTONES.md), AGENTS.md. Only WO2 is the immediate implementation work order. TP03 is next, after separate review and authorization. No Phase 2–5 feature work.
 
