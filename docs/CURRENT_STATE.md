@@ -2,6 +2,11 @@
 
 Phase 1 / P1.2 (TP03) is active. P1.1 / WO2 is closed with PASS in `9168353`. P1.3 remains queued.
 
+## P1.2 / TP03 qualification — PARTIAL
+
+- **VERIFIED (read-only Pudge samples):** The market benchmark reported 81,897 ms cold, 1,287 ms warm and 1,420 ms for two concurrent reads before the change. After independent market and custody recovery were started concurrently, one completed run reported 34,357 ms cold, 1,047 ms warm and 1,097 ms for two concurrent reads. The respective RPC counts stayed at 203, 2 and 2. Another run stopped at a Pudge dependency-read timeout. These single samples leave percentile latency and the size of the improvement unqualified. Both completed market runs reached HTTP 503 at quote proof because the direct benchmark starts the trade POST before registered-market readiness.
+- **VERIFIED (isolated native chain):** Two disposable wallets funded separate competing buys from the same four market and custody inputs. Both candidates passed signed VM estimation. At 17 CKB, the pool accepted one and rejected the other for its replacement-fee rule. The accepted attempt was pending before mining and verified as committed afterward. The rejected attempt failed canonical reconciliation, and preparing again at the old 17 CKB amount failed the exact-quote check. A fresh 18 CKB review committed. Canonical recovery verified 1,991 inventory plus 9 in custody, with owner entitlements of 8 and 1 RVK. The test exercised app review and journal functions with a local proof adapter. The browser journey and cold/warm quote p50 and p95 remain open. Raw evidence is retained under `labs/trade-v2-token/gate2/evidence/native-1797018977513`.
+
 ## P1.1 / WO2 independent public exit — PASS (2026-12-11)
 
 - **VERIFIED (CKB Pudge):** With the local Brant backend stopped, the owner signed the standalone review in UTXO Global and separately approved submission. Local verification matched the reviewed transaction and preserved the TMS1 witness. Signed VM validation returned 2,130,480 cycles. The exact approved transaction `0x48bb81baabc25d61dc4a85c0b9fd67154536f973a7dbdf0f6ec39a1408e5eb5f` committed at height 23,355,038 in canonical block `0xc767470a0f472c56f7a2ff1e727f8207d1232a41b5d8c9b230fe55717687485a`.

@@ -681,19 +681,23 @@ async function refreshRegisteredMarket():Promise<MarketData>{
   const initPair=[expectedPoint(initialization.transaction.hash,0),expectedPoint(initialization.transaction.hash,1)] as [Point,Point];
   const registeredSellPoints=[expectedPoint(sell.transaction.hash,0),expectedPoint(sell.transaction.hash,1)] as [Point,Point];
   const registeredLive=await Promise.all([0,1,2,3].map(index=>client('get_live_cell',[{tx_hash:sell.transaction.hash,index:`0x${index.toString(16)}`},true]) as Promise<{status?:string}>));
-  let recovered:Awaited<ReturnType<typeof recoverMarketHistory>>|null=null,marketPair:[Point,Point];
-  if(registeredLive.every(cell=>cell.status==='live'))marketPair=registeredSellPoints;
-  else{
+  const registeredSellLive=registeredLive.every(cell=>cell.status==='live');
+  const recoverRegisteredMarketPair=async()=>{
+    if(registeredSellLive)return {pair:registeredSellPoints,history:null};
     try{
-      recovered=await recoverMarketHistory(client,initPair,{maxIndexedDepth:256});
+      const history=await recoverMarketHistory(client,initPair,{maxIndexedDepth:256});
+      return {pair:history.pair,history};
     }catch(error){
       logRegisteredRecoveryFailure('lineage',error);
     }
-    marketPair=recovered?.pair||await discoverMarketPair(client,initPair,{indexedOnly:true,maxIndexedDepth:256});
-  }
-  const custodyPair=registeredLive.every(cell=>cell.status==='live')
-    ?[expectedPoint(sell.transaction.hash,2),expectedPoint(sell.transaction.hash,3)] as [Point,Point]
-    :await currentCustodyPair([expectedPoint(initialization.transaction.hash,2),expectedPoint(initialization.transaction.hash,3)],client);
+    return {pair:await discoverMarketPair(client,initPair,{indexedOnly:true,maxIndexedDepth:256}),history:null};
+  };
+  const [{pair:marketPair,history:recovered},custodyPair]=await Promise.all([
+    recoverRegisteredMarketPair(),
+    registeredSellLive
+      ? [expectedPoint(sell.transaction.hash,2),expectedPoint(sell.transaction.hash,3)] as [Point,Point]
+      : currentCustodyPair([expectedPoint(initialization.transaction.hash,2),expectedPoint(initialization.transaction.hash,3)],client),
+  ]);
   const current=await canonical(marketPair[0].tx_hash,undefined,client);
   const custodyTransaction=custodyPair[0].tx_hash===current.transaction.hash?current.transaction:(await canonical(custodyPair[0].tx_hash,undefined,client)).transaction;
   const [marketCell,markerCell,custodyCell,custodyMarkerCell]=await Promise.all([...marketPair,...custodyPair].map(point=>client('get_live_cell',[{tx_hash:point.tx_hash,index:point.index},true]) as Promise<{status?:string;cell?:{output:Output;data:{content:string}}}>));
