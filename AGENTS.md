@@ -4,7 +4,7 @@
 Develop Brant from the authoritative `main` branch while preserving the independent CKB protocol research labs. Security, accurate product claims, and maker economics matter more than feature count.
 
 ## Active product authority
-- Read root `BRANT_DIRECTION_LOCK.md`, `docs/BRANT_MILESTONES.md` and `docs/NEXT_CODEX_TASK.md` before source changes. These supersede all older product plans and research work orders. Phase 1 only; WO2 is immediate, TP03 queued. Earlier evidence remains intact; no historical report authorizes work. Verify Railway auto-deploy is disabled before any push.
+- Read root `BRANT_DIRECTION_LOCK.md`, `docs/BRANT_MILESTONES.md` and `docs/NEXT_CODEX_TASK.md` before source changes. These supersede all older product plans and research work orders. Phase 1 only. WO2 is closed with PASS and TP03 is active. Preserve earlier evidence and follow the active work order. Verify Railway auto-deploy is disabled before any push.
 
 ## Current canonical state
 - `C:\Users\timot\Desktop\2026\CKB\trade` is the authoritative checkout on `main`, tracking `origin/main`. Keep Brant in this folder and repository.

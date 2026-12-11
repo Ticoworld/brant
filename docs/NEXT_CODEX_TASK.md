@@ -1,6 +1,8 @@
-# Phase 1 / WO2 independent exit — PASS
+# Active work order — Phase 1 / P1.2 (TP03)
 
-P1.1 / WO2 passed on 2026-12-11. The owner-approved Pudge withdrawal committed with the local Brant backend stopped, and independent canonical replay reconciled 3 RVK withdrawn, 0 RVK remaining owner entitlement, and 7 RVK remaining shared custody. See [the qualification record](CURRENT_STATE.md#p11--wo2-independent-public-exit--pass-2026-12-11). TP03 awaits separate review and authorization.
+P1.1 / WO2 is closed with PASS in `9168353`. See [the qualification record](CURRENT_STATE.md#p11--wo2-independent-public-exit--pass-2026-12-11).
+
+TP03 is active. Benchmark cold and warm quote preparation and qualify independent wallets competing for the same market on an isolated native chain. Verify fresh quotes, slippage, balance conservation, and transaction reconciliation. P1.3 remains queued.
 
 ## Historical WO2 work order
 

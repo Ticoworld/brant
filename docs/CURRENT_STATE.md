@@ -1,5 +1,7 @@
 # Current state — evidence record
 
+Phase 1 / P1.2 (TP03) is active. P1.1 / WO2 is closed with PASS in `9168353`. P1.3 remains queued.
+
 ## P1.1 / WO2 independent public exit — PASS (2026-12-11)
 
 - **VERIFIED (CKB Pudge):** With the local Brant backend stopped, the owner signed the standalone review in UTXO Global and separately approved submission. Local verification matched the reviewed transaction and preserved the TMS1 witness. Signed VM validation returned 2,130,480 cycles. The exact approved transaction `0x48bb81baabc25d61dc4a85c0b9fd67154536f973a7dbdf0f6ec39a1408e5eb5f` committed at height 23,355,038 in canonical block `0xc767470a0f472c56f7a2ff1e727f8207d1232a41b5d8c9b230fe55717687485a`.
