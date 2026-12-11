@@ -107,13 +107,15 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         console.warn('Brant quote preparation unavailable',safeSigningError(error).message);
         prepared.current=null;
         const detail=error instanceof Error?error.message:'';
-        const code=error instanceof TradeProofError&&error.status===429?'busy':error instanceof Error&&error.name==='TimeoutError'?'timeout':/funding|eligible live/i.test(detail)?'funding':/price|stale custody/i.test(detail)?'changed':'proof';
+        const changed=/curve quote changed|price|stale custody/i.test(detail);
+        const code=error instanceof TradeProofError&&error.status===429?'busy':error instanceof Error&&error.name==='TimeoutError'?'timeout':/funding|eligible live/i.test(detail)?'funding':changed?'changed':'proof';
         console.info('Brant quote failed after',id,lastStage,Math.round(performance.now()-started));
         setFailedQuote({key,code});
+        if(code==='changed')void refreshMarket().catch(()=>{});
       }
     });
     return review;
-  },[account.owner,account.fundingHint,market,signer]);
+  },[account.owner,account.fundingHint,market,signer,refreshMarket]);
   const prepareQuote=(side:Side,quantity:bigint,amount:bigint)=>{
     if(!market||!signer||account.state!=='ready'||pending||busy||document.hidden||localStorage.getItem(key))return;
     void preparation(side,quantity,amount,quoteKey(side,quantity,amount)).catch(()=>{});

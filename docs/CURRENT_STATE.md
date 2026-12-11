@@ -4,6 +4,13 @@ Phase 1 / P1.2 (TP03) is active. P1.1 / WO2 is closed with PASS in `9168353`. P1
 
 ## P1.2 / TP03 qualification — PARTIAL
 
+### TP03-A direct trading reliability
+
+- **VERIFIED:** Two independent disposable browser wallets traded on the cloned registered market. After the node rejected one competing spend, that wallet prepared a fresh quote and approved a second transaction. Both exact transaction hashes settled in the browser journal and were found in their canonical blocks. Each wallet bought one RVK. The first fill cost 17 CKB at height 1054 and the second cost 18 CKB at height 1057. Independent replay of the three custody transitions verified owner balances of 8 and 1 RVK and total custody of 9 RVK.
+- **VERIFIED:** The isolated dev browser prepared the initial reviews in 14.59 and 14.60 seconds and the fresh retry in 2.06 seconds. The browser harness's last parallel balance request returned HTTP 429 after both settlements. Independent replay completed that reconciliation. Evidence is in `labs/trade-v2-token/gate2/evidence/native-1795837587863/browser-continuation-1797029383514/tp03-a-canonical.json`. Production timings remain open.
+- **UNIMPLEMENTED (TP03-B):** Product batch coordination, participant approval and cancellation workflow. Existing native batch execution and direct trading remain available at their documented scopes.
+- **OPEN (TP03-C):** Browser batch settlement, larger browser cohorts and warmed production timing by stage.
+
 ### Connector and registered-market browser run
 
 - **VERIFIED:** The browser bundle included Lit's Node React wrapper. The connector had no client or React event binding, even as the disposable signer emitted a connection event. Webpack now resolves Lit's browser wrapper for the browser bundle. Both disposable wallets then reached quote review on the retained registered market at `/market/[id]`, using a cloned isolated chain and catalog. TypeScript passed. The normal dev script now uses the same Webpack configuration as the production build.
