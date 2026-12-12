@@ -77,13 +77,14 @@ export async function runBatchBrowser({app,browser,genesis,market,locks,out,rpc,
     assert(await button(host,'Submit batch').isDisabled());
     timings.approvalMs.push(performance.now()-firstApprovalStart);
     if(process.env.BRANT_BATCH_RESTART==='1'){
-      await app.restart();
+      if(app.restart)await app.restart();
       for(const [index,page] of pages.entries()){
         await page.goto('about:blank');
         await page.goto(app.base+marketPath,{waitUntil:'commit'});
         await ensureWallet(page,roles[index]);
       }
       await host.getByText('Your approval is recorded. Waiting for the other wallets.',{exact:true}).waitFor();
+      timings.recoveredApprovalAfterReload=true;
     }
     await Promise.all(pages.slice(1).map(async page=>{
       const start=performance.now();
@@ -116,7 +117,19 @@ export async function runBatchBrowser({app,browser,genesis,market,locks,out,rpc,
     const confirmationStart=performance.now();
     await Promise.all(pages.map(page=>page.getByText('Batch confirmed',{exact:true}).waitFor()));
     timings.confirmationMs=performance.now()-confirmationStart;
-    const result=await app.request('/api/markets/'+market.market+'?committed='+hash);
+    timings.hash=hash;
+    timings.block=receipt.tx_status.block_hash;
+    let result;
+    for(let attempt=0;attempt<5;attempt++){
+      try{
+        result=await app.request('/api/markets/'+market.market+'?committed='+hash);
+        break;
+      }catch(error){
+        if(!String(error).includes(' 503 ')||attempt===4)throw error;
+        timings.historyRetries=(timings.historyRetries||0)+1;
+        await delay(1000);
+      }
+    }
     const fills=result.history.filter(row=>row.hash===hash);
     const owners=roles.map(role=>ccc.Script.from(locks[role]).hash());
     assert.deepEqual(fills.map(fill=>fill.owner).sort(),[...owners].sort());
@@ -133,8 +146,6 @@ export async function runBatchBrowser({app,browser,genesis,market,locks,out,rpc,
       const fee=1_000_000n/BigInt(roles.length)+(BigInt(fill.executionIndex)<1_000_000n%BigInt(roles.length)?1n:0n);
       assert.equal(BigInt(before[index].capacity)-BigInt(tx.outputs[index].capacity),BigInt(fill.amountShannons)+fee);
     }
-    timings.hash=hash;
-    timings.block=receipt.tx_status.block_hash;
     timings.fills=fills;
   }catch(error){
     await Promise.all(pages.map((page,index)=>page.screenshot({path:join(out,`tp03-batch-error-${index}.png`)}).catch(()=>{})));
