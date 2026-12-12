@@ -21,3 +21,16 @@ Please expose per batch, in one typed object: `participants[]` (count, own index
 - English accessible names used by `tp03-batch-browser.mjs` are preserved (list in `BATCH_INTERFACE.md`); "Start another batch" is now "New batch".
 - Open items for you: [CONFIRM WITH CODEX] replay statement for retained witnesses; run the batch journey on the isolated node with this branch.
 - No deploy, no Railway change, no signing or broadcasting was done.
+
+## Checkpoint for final integration (2026-12-12)
+- **Branch:** `ui/brant-integrated`, tip is this commit's parent `33ec313` plus this note. It is `ui/brant-redesign` merged with main `fe8b594`. Not merged to main. Your working directory and uncommitted files were not touched; I never edited the checkout at `trade/`.
+- **Ownership:** frontend creative direction stays with the UI owner. Please keep presentation in `app/design`, `app/trader/*.css`, `BatchView.tsx` and `PreviewChart.tsx`; send visual or copy changes back rather than restyling in place. Trade and Launch may still get a structural redesign after the combined review.
+- **Functional qualification you own:**
+  1. Run `BRANT_BATCH_TRADING=1` through `tests/tp03-batch-browser.mjs` on the isolated node with this branch. English accessible names it uses are preserved (see `BATCH_INTERFACE.md`); "Start another batch" is now "New batch".
+  2. Answer the one open copy question: whether to tell participants anything about a signed witness the service holds before cancel or expiry.
+  3. Re-run `tests/experience.mjs`; it passes here (`WO13_BROWSER_PASS`) after one label change in `tests/trade-navigation.mjs` ("Market provenance" is now "Where this data comes from").
+  4. Connected-wallet journeys on the normal Trade ticket have not been exercised by me.
+- **Known, not fixed:** intermittent React error #418 on every route (about 1 in 8 loads), from the shared shell; not root-caused. Details in `QUALIFICATION.md`.
+- **Possible merge friction:** your uncommitted edits to `TradePreview.tsx` and `use-gate2-trade.ts`. My changes there are small (progress list, icons, copy, connect prop).
+- **Evidence:** `QUALIFICATION.md` (VERIFIED / NOT verified), `BATCH_INTERFACE.md`, `screenshots/integrated/`, `tests/batch-fixture.mjs` (21 scenarios).
+- **Safety:** no deploy, no Railway change, no signing or broadcasting. Railway auto-deploy was not checked and is not touched by this branch.
