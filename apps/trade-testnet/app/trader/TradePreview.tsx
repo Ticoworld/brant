@@ -15,6 +15,7 @@ import type {MarketData, Side} from './types';
 import PreviewChart, {RecentTrades} from './PreviewChart';
 import PrepareTradingFunds from './PrepareTradingFunds';
 import {BatchBuyPanel} from './BatchBuyPanel';
+import {RefreshIcon} from '../design/icons';
 
 export default function TradePreview({marketId='pudge-xudt'}:{marketId?:string}) {
   const account=useAccount();
@@ -188,13 +189,13 @@ export function TradeV2({session, side, setSide}: {
             <section className="preview-card preview-state" aria-labelledby="preview-state-title">
               <div className="preview-card-heading">
                 <h2 id="preview-state-title">{zh ? '市场详情' : 'Market details'}</h2>
-                <button type="button" onClick={() => void refresh()}>{zh ? '刷新' : 'Refresh'} ↻</button>
+                <button type="button" onClick={() => void refresh()}><RefreshIcon/>{zh ? '刷新' : 'Refresh'}</button>
               </div>
               <dl>
-                <Metric label={zh ? '可用曲线储备' : 'Spendable curve reserve'} detail={zh ? '不含 Cell 占用容量' : 'Excludes occupied Cell capacity'} value={market ? formatCkb(market.reserveShannons) : '—'} unit="CKB" />
-                <Metric label={zh ? '市场可用库存' : 'Market inventory'} detail={market && (zh ? '已验证供应量 ' : 'Verified supply ') + formatTokenAmount(BigInt(market.supply),market.token.decimals??0) + ' ' + symbol} value={market ? formatTokenAmount(BigInt(market.inventory),market.token.decimals??0) : '—'} unit={symbol} />
-                <Metric label={zh ? '共享默克尔托管' : 'Shared Merkle custody'} detail={zh ? '不含外部 L1 持有量' : 'Excludes external L1 holdings'} value={market ? formatTokenAmount(BigInt(market.custody),market.token.decimals??0) : '—'} unit={symbol} />
-                <Metric label={zh ? '链上验证' : 'Canonical verification'} detail={market && <><span title={market.tip.hash}>{zh ? '区块' : 'Block'} {BigInt(market.tip.number).toLocaleString(locale)}</span><br/><time dateTime={new Date(market.refreshedAt).toISOString()}>{new Date(market.refreshedAt).toLocaleString(locale)}</time></>} value={market ? (blocked ? (zh ? '上次验证' : 'Last verified') : (zh ? '已验证' : 'Verified')) : '—'} tone={market && !blocked ? 'mint' : undefined} />
+                <Metric label={zh ? '可用曲线储备' : 'CKB reserve'} detail={zh ? '不含 Cell 占用容量' : 'Available to pay sellers'} value={market ? formatCkb(market.reserveShannons) : '—'} unit="CKB" />
+                <Metric label={zh ? '市场可用库存' : 'Tokens for sale'} detail={market && (zh ? '已验证供应量 ' : 'Total supply ') + formatTokenAmount(BigInt(market.supply),market.token.decimals??0) + ' ' + symbol} value={market ? formatTokenAmount(BigInt(market.inventory),market.token.decimals??0) : '—'} unit={symbol} />
+                <Metric label={zh ? '共享默克尔托管' : 'Held by Brant'} detail={zh ? '不含外部 L1 持有量' : 'Not counting tokens in your wallet'} value={market ? formatTokenAmount(BigInt(market.custody),market.token.decimals??0) : '—'} unit={symbol} />
+                <Metric label={zh ? '链上验证' : 'Chain check'} detail={market && <><span title={market.tip.hash}>{zh ? '区块' : 'Block'} {BigInt(market.tip.number).toLocaleString(locale)}</span><br/><time dateTime={new Date(market.refreshedAt).toISOString()}>{new Date(market.refreshedAt).toLocaleString(locale)}</time></>} value={market ? (blocked ? (zh ? '上次验证' : 'Last verified') : (zh ? '已验证' : 'Verified')) : '—'} tone={market && !blocked ? 'mint' : undefined} />
               </dl>
               <p role="status">
                 {error && <span>{market ? ' · ' : ''}{zh ? '市场刷新失败' : 'Market refresh failed'}</span>}
@@ -308,7 +309,7 @@ function TradeTicket({connect=false, market, balance, balanceCurrent, holdings, 
           <p>{zh ? '网络费用' : 'Network fee'} <strong>{formatCkb(PUDGE_TRADE_FEE)} CKB</strong></p>
           {buying && <p className="preview-total">{zh ? '应付总额' : 'Total to pay'} <strong>{formatCkb(amount + PUDGE_TRADE_FEE)} CKB</strong></p>}
           <details className="preview-funding">
-            <summary>{zh ? '钱包资金要求' : 'Wallet funding requirements'}</summary>
+            <summary>{zh ? '钱包资金要求' : 'What funds do I need?'}</summary>
             <p>{zh ? '最低合格资金 Cell 容量' : 'Minimum eligible funding Cell capacity'} <strong>{formatCkb((buying ? amount : 0n) + PUDGE_TRADE_CHANGE_CAPACITY + PUDGE_TRADE_FEE)} CKB</strong></p>
             <p>{zh ? '返还给钱包的找零容量' : 'Change capacity returned to wallet'} <strong>{formatCkb(PUDGE_TRADE_CHANGE_CAPACITY)} CKB</strong></p>
             <p>{zh ? '需要一个合格的 CKB Cell。' : 'One eligible CKB Cell is required.'}</p>

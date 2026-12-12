@@ -713,9 +713,9 @@ export default function LaunchScreen() {
           <section className="launch-explain" aria-label={t('How a launch works','发行如何运作')}>
             <h3>{t('How a launch works','发行如何运作')}</h3>
             <ol>
-              <li><strong>{t('You make the first purchase.','由你完成首次购买。')}</strong> {t('Your initial purchase funds the market price curve. Nobody else supplies the liquidity.','你的首次购买为市场价格曲线提供资金，没有其他人提供流动性。')}</li>
-              <li><strong>{t('Some CKB is locked as storage.','部分 CKB 会被锁定为存储容量。')}</strong> {t('CKB stores data in Cells, and every Cell must hold CKB capacity. Review shows this separately from the purchase and from network fees.','CKB 把数据存放在 Cell 中，每个 Cell 都必须持有 CKB 容量。审核页会把它与购买费用、网络费用分开显示。')}</li>
-              <li><strong>{t('You approve in your wallet.','在钱包中批准。')}</strong> {t('Brant verifies the signed transaction before it shows progress. An interrupted launch can be resumed from this page.','Brant 会先验证已签名交易，再显示进度。被中断的发行可以在本页继续。')}</li>
+              <li><strong>{t('You buy first.','由你完成首次购买。')}</strong> {t('Your purchase funds the price curve. Nobody else adds liquidity.','你的首次购买为市场价格曲线提供资金，没有其他人提供流动性。')}</li>
+              <li><strong>{t('Some CKB is locked.','部分 CKB 会被锁定为存储容量。')}</strong> {t('Every Cell on CKB must hold some CKB. Review lists this apart from the price and fees.','CKB 把数据存放在 Cell 中，每个 Cell 都必须持有 CKB 容量。审核页会把它与购买费用、网络费用分开显示。')}</li>
+              <li><strong>{t('You approve in your wallet.','在钱包中批准。')}</strong> {t('Brant checks the signed transaction first. If a launch is interrupted, resume it here.','Brant 会先验证已签名交易，再显示进度。被中断的发行可以在本页继续。')}</li>
             </ol>
           </section>
 

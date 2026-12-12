@@ -18,3 +18,20 @@ Date 2026-12-12. Branch `ui/brant-redesign` from `e66fcc4`. Evidence status word
 - `SwapKlinePanel` (classic fallback chart) and legacy fixture/R7/deploy pages keep their old dark styling; legacy pages are pinned to dark.
 - Screens were driven with the real API response captured on 2026-12-12 and served through Playwright route stubs; no stub is in app code.
 - Broad wallet compatibility, recovery qualification and Phase 1 gates are unchanged by this work.
+
+---
+
+## Integrated pass (branch `ui/brant-integrated`, merged with main `fe8b594`, 2026-12-12)
+
+### VERIFIED
+- `tsc --noEmit` clean; `next build --webpack` compiles (with and without the design-lab flag as before).
+- `node tests/batch-fixture.mjs` against the production build: `BATCH_FIXTURE_PASS 21/21` (axe zero violations, no overflow, controls at least 32 px, in dark/light, English/Chinese, 1440/390). Run it with `CHROMIUM_PATH`, `AXE_PATH`, `BASE` (default `http://127.0.0.1:3200`) and optionally `SHOTS`.
+- The batch fixture found one real defect, fixed: hovering a buy or sell button replaced its fill with the neutral hover colour, failing contrast. `.b-btn--buy/--sell` now keep their fill on hover.
+- Light and Chinese reviews with screenshots of all five screens at 1440 and 390 (`screenshots/integrated/pages`: `-light`, `-zh`, `-light-zh` suffixes), plus every batch state (`screenshots/integrated/batch`).
+- Removed every native disclosure caret and glyph arrow (`⌄ ↗ ↺ ↻`); disclosures use a square plus/minus, links use the bespoke icon set, trade-type filter is a segmented control.
+
+### NOT verified
+- `BatchBuyPanel` against a real chain: no isolated node binary here. See `BATCH_INTERFACE.md`.
+- Connected-wallet journeys on the normal Trade ticket remain specified in `/design-lab` and unexercised live.
+- Intermittent React error #418 (hydration text mismatch) appears in roughly 1 of 8 loads of every route including `/portfolio`. It is in the shared shell (providers, connector or locale), not the batch panel, and the page recovers by client rendering. Not yet root-caused. The batch test tolerates only this code.
+- `node tests/experience.mjs` on this branch: `WO13_BROWSER_PASS`. (It needed one test label update: "Market provenance" is now "Where this data comes from" in `tests/trade-navigation.mjs`; its first cold run timed out compiling the fixture page, the rerun passed.)

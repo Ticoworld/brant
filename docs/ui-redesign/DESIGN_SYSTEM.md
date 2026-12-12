@@ -41,3 +41,8 @@ Layout breakpoints: 640, 900/1023, 1180. Tested at 360, 390, 768, 1024, 1440, 19
 
 ## Isolated design lab
 `/design-lab` renders tokens, controls, all wallet and transaction states, the batch journey prototype, and Liquidity/Community prototypes. It returns 404 unless `NEXT_PUBLIC_BRANT_DESIGN_LAB=1` at build/dev time, so it is not part of the public product.
+
+## Rules added in the integrated pass
+- No native carets or glyph arrows. Disclosures (`details/summary`) get a square plus/minus from `base.css`; links and quiet buttons use icons from `design/icons.tsx`; selects with three or fewer options become segmented controls.
+- Copy is short and in plain trader language: no more than one sentence of helper text per control, and no protocol vocabulary (Cell, Merkle, canonical, provenance) unless the user must act on it.
+- Coloured buttons keep their fill on hover (`.b-btn--buy/--sell/--brand`).

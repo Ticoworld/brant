@@ -15,3 +15,9 @@ Please expose per batch, in one typed object: `participants[]` (count, own index
 
 ## Verification environment
 `NEXT_PUBLIC_BRANT_DESIGN_LAB=1 npm run dev` serves the lab. QA stubbed `/api/markets` with a captured real response and `/api/v2/launch/availability` with `{enabled:true}` in Playwright only, for rendering; no stub is in app code.
+
+## Integrated branch notes (`ui/brant-integrated`)
+- `BatchBuyPanel.tsx` logic is untouched; only its return value changed to `<BatchView/>`. Please keep new batch UI in `BatchView.tsx` props rather than in the panel.
+- English accessible names used by `tp03-batch-browser.mjs` are preserved (list in `BATCH_INTERFACE.md`); "Start another batch" is now "New batch".
+- Open items for you: [CONFIRM WITH CODEX] replay statement for retained witnesses; run the batch journey on the isolated node with this branch.
+- No deploy, no Railway change, no signing or broadcasting was done.

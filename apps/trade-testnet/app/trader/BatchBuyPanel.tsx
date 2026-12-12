@@ -13,13 +13,13 @@ import type {Cell} from '../../lib/v2-engine/transaction.ts';
 import {formatCkb,parseCkb,pudgeReadBatch,type RpcCell,type PudgeRead} from './rpc';
 import {useAccount} from './account-provider';
 import type {MarketData} from './types';
+import BatchView from './BatchView';
 
 const transforms=cccA.JsonRpcTransformers;
 type Terms={owner:string;index:number;quantity:string;amount:string;feeShare:string;change:string};
 type Review={transaction:ReturnType<typeof transforms.transactionFrom>;terms:Terms[]};
 type Session={id:string;status:'forming'|'review'|'cancelled'|'expired'|'submitting'|'submitted'|'confirmed'|'rejected';count:number;approvals:number;approved:boolean;coordinator:boolean;expires:number;hash?:string;block?:string;review?:Review};
 type Saved={id:string;credential:string;quantity:string;maximum:string;funding:{txHash:string;index:string}};
-const terminal=new Set<Session['status']>(['cancelled','expired','rejected']);
 
 async function checkReview(market:MarketData,session:Session,saved:Saved,owner:string){
   const review=session.review!;
@@ -129,39 +129,15 @@ export function BatchBuyPanel({market,onConfirmed}:{market:MarketData;onConfirme
   }
   if(!enabled||account.state!=='ready'||market.manifest.format!=='brant-shared-pudge-market-v1')return null;
   const term=session?.review?.terms.find(row=>row.owner===account.owner);
-  const status=session?.status;
-  return <section className="preview-note" aria-label="Batch buy">
-    <h3>Batch buy</h3>
-    {!saved&&<>
-      <label>Batch quantity <input inputMode="decimal" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
-      <label>Maximum purchase price in CKB <input inputMode="decimal" value={maximum} onChange={e=>setMaximum(e.target.value)}/></label>
-      <p>The review shows your share of the network fee.</p>
-      <button disabled={!!busy||!account.fundingHint} onClick={()=>void update('create')}>Create batch</button>
-      <label>Batch code <input value={code} onChange={e=>setCode(e.target.value)}/></label>
-      <button disabled={!!busy||!account.fundingHint||!code.trim()} onClick={()=>void update('join')}>Join batch</button>
-    </>}
-    {saved&&!session&&<p role="status">Restoring batch session…</p>}
-    {session&&<>
-      <p role="status">{status==='forming'?`${session.count} participants joined`:status==='review'?`${session.approvals} of ${session.count} approvals`:
-        status==='submitting'?'Checking submission with the chain':status==='submitted'?'Submitted. Waiting for canonical confirmation.':
-        status==='confirmed'?'Batch confirmed':status==='cancelled'?'Batch cancelled':status==='rejected'?'Batch rejected':'Batch expired'}</p>
-      {status==='forming'&&<p>Invite code <output aria-label="Batch invite code">{session.id}</output></p>}
-      {(status==='forming'||status==='review')&&<p>Expires at {new Date(session.expires).toLocaleTimeString()}</p>}
-      {term&&status==='review'&&<dl>
-        <dt>You receive</dt><dd>{formatTokenAmount(BigInt(term.quantity),market.token.decimals??0)} {market.token.symbol}</dd>
-        <dt>Purchase price</dt><dd>{formatCkb(term.amount)} CKB</dd>
-        <dt>Your network fee</dt><dd>{formatCkb(term.feeShare)} CKB</dd>
-        <dt>Wallet change</dt><dd>{formatCkb(term.change)} CKB</dd>
-      </dl>}
-      {session.hash&&<p>Transaction <output aria-label="Batch transaction hash">{session.hash}</output></p>}
-      {status==='forming'&&session.coordinator&&<button disabled={!!busy||session.count<2} onClick={()=>void update('freeze')}>Prepare batch review</button>}
-      {status==='review'&&!session.approved&&<button disabled={!!busy||!term} onClick={()=>void update('approve')}>Approve batch</button>}
-      {status==='review'&&session.approved&&session.approvals<session.count&&<p>Your approval is recorded. Waiting for the other wallets.</p>}
-      {status==='review'&&session.coordinator&&<button disabled={!!busy||session.approvals!==session.count} onClick={()=>void update('submit')}>Submit batch</button>}
-      {(status==='forming'||status==='review')&&<button disabled={!!busy} onClick={()=>void update('cancel')}>Cancel batch</button>}
-      {(status==='confirmed'||(status&&terminal.has(status)))&&<button disabled={!!busy} onClick={()=>{localStorage.removeItem(key);setSaved(undefined);setSession(undefined);}}>Start another batch</button>}
-    </>}
-    {busy&&<p role="status">{busy==='approve'?'Verifying the review and waiting for wallet approval…':'Updating batch…'}</p>}
-    {error&&<p role="alert">{error}</p>}
-  </section>;
+  const decimals=market.token.decimals??0;
+  return <BatchView symbol={market.token.symbol} status={session?.status} restoring={!!saved&&!session}
+    count={session?.count} approvals={session?.approvals} approved={session?.approved} coordinator={session?.coordinator}
+    expires={session?.expires} code={session?.id} hash={session?.hash}
+    terms={term&&{receive:formatTokenAmount(BigInt(term.quantity),decimals),price:formatCkb(term.amount),fee:formatCkb(term.feeShare),change:formatCkb(term.change),
+      maximum:saved?formatCkb(saved.maximum):undefined}}
+    busy={busy} error={error} quantity={quantity} maximum={maximum} join={code}
+    onQuantity={setQuantity} onMaximum={setMaximum} onJoin={setCode}
+    canCreate={!!account.fundingHint} canJoin={!!account.fundingHint}
+    onAction={action=>void update(action)}
+    onReset={()=>{localStorage.removeItem(key);setSaved(undefined);setSession(undefined);}}/>;
 }
