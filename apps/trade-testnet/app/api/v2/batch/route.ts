@@ -29,7 +29,10 @@ type State={market:string;genesis:string;expires:number;status:'forming'|'review
 let active=0;
 
 function participantView(state:State,member:Member):BatchView{
-  const participants=state.members.map((row,index)=>({index,own:row===member,approved:!!row.witness}));
+  const participants=state.members.map((row,index)=>{
+    const term=state.review?.terms.find(term=>term.owner===row.owner);
+    return {index:term?term.index-4:index,own:row===member,approved:!!row.witness};
+  }).sort((a,b)=>a.index-b.index);
   const ownTerms=state.review?.terms.find(row=>row.owner===member.owner);
   const reviewState:BatchState=!member.witness?'awaiting-own-approval':
     participants.every(row=>row.approved)?'ready-to-submit':'awaiting-others';
@@ -40,7 +43,7 @@ function participantView(state:State,member:Member):BatchView{
   const batch:BatchView={
     participants,
     participantCount:participants.length,
-    ownIndex:state.members.indexOf(member),
+    ownIndex:participants.find(row=>row.own)!.index,
     expiresAt:new Date(state.expires).toISOString(),
     state:states[state.status],
     cancellation:state.status==='forming'||state.status==='review'?'coordinator-only':'closed',
@@ -152,9 +155,15 @@ export async function POST(request:Request){
       if(state.status!=='forming'||member!==state.members[0]||state.members.length<2)throw Error('Batch needs at least two participants and its coordinator');
       const anchor=await getPudgeCustodyAnchor(state.market);
       if(anchor.market.genesis!==state.genesis)throw Error('Batch market genesis changed');
-      const members=state.members;
+      const domain=ccc.Script.from(anchor.market.manifest.scripts.custody).args;
+      const keyPrefix=ccc.hexFrom(new TextEncoder().encode('TRADE-V2-XUDT-OWNER-KEY-v1'));
+      // The custody lock compares derived keys as little-endian integers.
+      const members=state.members.map(member=>{
+        const key=ccc.hashCkb(`${keyPrefix}${domain.slice(2)}${member.owner.slice(2)}`);
+        return {member,order:Buffer.from(key.slice(2),'hex').reverse()};
+      }).sort((a,b)=>Buffer.compare(a.order,b.order)).map(row=>row.member);
       const proofRequest=new Request(request.url,{method:'POST',headers:{origin:expectedOrigin,'content-type':'application/json','x-real-ip':request.headers.get('x-real-ip')||''},
-        body:JSON.stringify({manifest:anchor.market.manifest,owner:members[0].owner,side:'buy',quantity:'1'})});
+        body:JSON.stringify({manifest:anchor.market.manifest,owner:state.members[0].owner,side:'buy',quantity:'1'})});
       const result=await prepareBatchProof(proofRequest,members.map(row=>[row.owner,row.quantity]));
       if(!result.ok)return result;
       const {proof,cells,points}=await result.json();
@@ -189,10 +198,10 @@ export async function POST(request:Request){
     }
     if(body.action==='submit'){
       if(state.status!=='review'||!transaction||!inputLocks||member!==state.members[0]||body.hash!==state.hash||state.members.some(row=>!row.witness))throw Error('Batch needs every approval for this review');
-      const approvals=new Map(state.members.map((row,index)=>{
+      const approvals=new Map(state.review!.terms.map(({owner,index})=>{
         const approved=transaction.clone();
-        approved.witnesses[index+4]=row.witness!;
-        return [row.owner,approved];
+        approved.witnesses[index]=state.members.find(row=>row.owner===owner)!.witness!;
+        return [owner,approved];
       }));
       const signed=assembleBatchApprovals({transaction,inputLocks,participants:state.review!.terms},approvals);
       const singletonInputs=transaction.inputs.slice(0,4);
@@ -225,7 +234,7 @@ export async function POST(request:Request){
         const block=await rpc('get_block_by_number',[block_number]);
         const exact=block?.header?.hash===block_hash&&block.transactions.some((tx:typeof receipt.transaction)=>
           tx.hash===state.hash&&ccc.Transaction.from(from(tx)).hash()===state.hash&&
-          state.members.every((row,index)=>row.witness===tx.witnesses[index+4])&&
+          state.review!.terms.every(({owner,index})=>state.members.find(row=>row.owner===owner)!.witness===tx.witnesses[index])&&
           transaction!.witnesses.every((witness,index)=>index>=4&&index<transaction!.inputs.length||witness===tx.witnesses[index]));
         if(exact&&await rpc('get_block_hash',[block_number])===block_hash){
           if(state.block!==block_hash){state.status='confirmed';state.block=block_hash;save();}
