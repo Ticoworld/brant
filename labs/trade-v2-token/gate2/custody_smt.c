@@ -133,7 +133,7 @@ static int owner_input(const uint8_t owner[32], int require_empty_data) {
   int n = count_cells(CKB_SOURCE_INPUT);
   for (int i = 0; i < n; ++i) {
     uint8_t h[32];
-    if (!standard_owner(i, CKB_SOURCE_INPUT) ||
+    if (!BRANT_OWNER(i, CKB_SOURCE_INPUT) ||
         field(h, 32, i, CKB_SOURCE_INPUT, CKB_CELL_FIELD_LOCK_HASH) ||
         memcmp(h, owner, 32)) continue;
     if (!require_empty_data || (plain(i, CKB_SOURCE_INPUT) && empty_data(i, CKB_SOURCE_INPUT))) return i;
@@ -283,7 +283,7 @@ int main(void) {
           rd(token_in) != rd(token_out)) return 33;
       {
         uint8_t buyer[32], payout[32];
-        if (!standard_owner(2, CKB_SOURCE_INPUT) || !plain(2, CKB_SOURCE_INPUT) ||
+        if (!BRANT_OWNER(2, CKB_SOURCE_INPUT) || !plain(2, CKB_SOURCE_INPUT) ||
             field(buyer, 32, 2, CKB_SOURCE_INPUT, CKB_CELL_FIELD_LOCK_HASH) ||
             !plain(2, CKB_SOURCE_OUTPUT) || !lock_is(2, CKB_SOURCE_OUTPUT, buyer) ||
             !plain(3, CKB_SOURCE_OUTPUT) ||

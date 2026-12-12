@@ -7,7 +7,7 @@ __attribute__((visibility("default")))
 int validate(int mode,size_t index,const uint8_t*a,size_t len){
 // args: anchor36, market32, supply8, issuance-floor8. One creator lock group, with up to 64 plain inputs.
  uint8_t in[44],mh[32],asset[32],creator[32],m[141],cl[181],mt[85],cm[64],d[48],iv[48],gh[32],hdr[208],id[32];uint64_t n=44,cap;
- if(mode||index||len!=84||count_cells(CKB_SOURCE_INPUT)<1||count_cells(CKB_SOURCE_INPUT)>64||count_cells(CKB_SOURCE_OUTPUT)!=5||!standard_owner(0,CKB_SOURCE_INPUT)||!plain(0,CKB_SOURCE_INPUT)||ckb_load_input(in,&n,0,0,CKB_SOURCE_INPUT)||n!=44||memcmp(in+8,a,36))return 60;
+ if(mode||index||len!=84||count_cells(CKB_SOURCE_INPUT)<1||count_cells(CKB_SOURCE_INPUT)>64||count_cells(CKB_SOURCE_OUTPUT)!=5||!BRANT_OWNER(0,CKB_SOURCE_INPUT)||!plain(0,CKB_SOURCE_INPUT)||ckb_load_input(in,&n,0,0,CKB_SOURCE_INPUT)||n!=44||memcmp(in+8,a,36))return 60;
  if(field(creator,32,0,CKB_SOURCE_INPUT,CKB_CELL_FIELD_LOCK_HASH)||!lock_is(4,CKB_SOURCE_OUTPUT,creator)||!plain(4,CKB_SOURCE_OUTPUT)||bytes(d,0,4,CKB_SOURCE_OUTPUT))return 61;
  int ni=count_cells(CKB_SOURCE_INPUT);for(int i=0;i<ni;i++)if(!plain(i,CKB_SOURCE_INPUT)||!lock_is(i,CKB_SOURCE_INPUT,creator)||bytes(d,0,i,CKB_SOURCE_INPUT))return 61;
  uint64_t supply=rd(a+68),floor=rd(a+76);if(!supply||supply>0xffffffffULL||floor!=300*U)return 62;

@@ -70,7 +70,8 @@ export function buildBatchReview({genesis,singletons,participants,dependencies,p
     if(amount>maximum||maximum>MAX_U64)throw Error('Batch price exceeds the reviewed maximum');
     const feeShare=fee/BigInt(count)+(BigInt(index)<fee%BigInt(count)?1n:0n);
     const change=funding.capacity-amount-feeShare;
-    if(change<61n*100_000_000n)throw Error('Batch funding cannot return a live change Cell');
+    const minimumChange=ccc.fixedPointFrom(ccc.CellOutput.from({lock,capacity:0n}).occupiedSize);
+    if(change<minimumChange)throw Error('Batch funding cannot return a live change Cell');
     allocated+=quantity;
     cost+=amount;
     return {owner,lock,index:index+4,quantity,amount,maximum,feeShare,change};

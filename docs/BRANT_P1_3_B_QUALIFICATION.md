@@ -1,0 +1,22 @@
+# P1.3-B candidate qualification
+
+**Status** PARTIAL. The versioned contract build is isolated. The application continues to select legacy markets.
+
+| Profile | Candidate policy | Evidence |
+| --- | --- | --- |
+| Standard CKB secp256k1 | Existing exact standard lock and full owner hash | Native disposable secp initial and subsequent Buy transactions committed on the candidate in a separate private chain. Earlier WO2 established real UTXO Global backend-independent recovery on the legacy version. |
+| JoyID P-256 main key | Exact testnet type, 22-byte args with 0001 prefix, full group witness mode 01, and pinned code dependencies | Host policy test with simulated CKB syscalls. Real passkey signing and native lifecycle remain unqualified. |
+| Modern MetaMask OmniLock | Exact testnet type and 22-byte args with identity 0x12 and flags 0x00, with pinned code dependencies | Host policy test with simulated CKB syscalls. Real extension signing and native lifecycle remain unqualified. |
+| BTC OmniLock | Excluded by the candidate's exhaustive identity check | Installed CCC Xverse adapter asks for the Payment address and ECDSA message signing. Qualification must bind the address to the exact public key and verify a recoverable compact ECDSA signature. Taproot and BIP-322 flows require a separate profile. |
+
+The candidate delegates signature validation to CKB lock execution. The policy checks every expected typed dependency against both its type hash and executable data hash. A changed binary under the same type is rejected. The pins come from retained WO11 Pudge samples. Source-to-binary equivalence and native authentication still require positive evidence. A dependency upgrade may require requalification and a new contract version. For isolated positive tests, native wallet dependencies with new local type IDs must use explicit isolated policy pins derived from the same verified executable bytes.
+
+The custody path still takes an owner-locked plain funding cell and returns change to the same full lock hash. That returned cell can authorize another operation if funded and live. The withdrawal still needs enough CKB for the xUDT output's occupied capacity, the change cell and fees. The batch builder derives occupied capacity from the actual change lock. The proposed same-market profiles share one curve and custody root. Legacy markets retain their original identities and independent exit. Any transfer to a new market requires explicit authorization and independently reconciled balances.
+
+The host test exercised the secp fallback, the first input of a JoyID lock group, the Launch issuer payload, wrong JoyID witness mode and encoding, changed dependency data, a duplicate type with different code, all alternate OmniLock flags and all alternate identities. The RISC-V candidate built with Clang 18 and Rust's bundled LLD using the historical pinned secp sources. The canonical compiler and the full atomic initializer path still need qualification.
+
+The three-owner fixture generated a single-person batch and stopped. The four-owner rerun completed with native secp signers, including initial purchase, subsequent buys, batch, sales and a custody withdrawal. The standard fixture reconciled 1,988 inventory, 11 internal and 1 withdrawn token against 2,000 issued. Withdrawal `0x9e77862e177c16f697f0833beb10d3cd3dc016f531912877e0633295a0fa61bb` consumed `0x2081ee` cycles. The local reports are under WSL `/tmp/brant-wallet-run.pCQvqQ/evidence/native-1797070272945`. A separate backend-off history replay and application integration of the candidate remain pending.
+
+## Owner-operated UTXO Global test
+
+Use the accepted Brant build in a desktop Chromium profile with the UTXO Global extension and a funded disposable standard-lock Pudge account. Record browser and extension versions. Check connection, rejection, account switch, wrong-network handling and disconnect. First review a Buy and decline it in the wallet. Verify no new transaction journal or spend. Then prepare a fresh Buy, record the amount, fee, exact hash and before balance, and request individual approval. After canonical confirmation, reconcile the wallet and internal entitlement. Prepare a fresh Sell with the resulting position and request individual approval for that exact transaction. Reconcile both sides after canonical confirmation. The prior WO2 receipt covers the owner-operated legacy exit. Public signing and submission require separate owner approval per transaction.
