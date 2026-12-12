@@ -4,7 +4,7 @@
 Develop Brant from the authoritative `main` branch while preserving the independent CKB protocol research labs. Security, accurate product claims, and maker economics matter more than feature count.
 
 ## Active product authority
-- Read root `BRANT_DIRECTION_LOCK.md`, `docs/BRANT_MILESTONES.md` and `docs/NEXT_CODEX_TASK.md` before source changes. These supersede all older product plans and research work orders. Phase 1 only. WO2 is closed with PASS and TP03 is active. Preserve earlier evidence and follow the active work order. Verify Railway auto-deploy is disabled before any push.
+- Read root `BRANT_DIRECTION_LOCK.md`, `docs/BRANT_MILESTONES.md` and `docs/NEXT_CODEX_TASK.md` before source changes. These supersede all older product plans and research work orders. Phase 1 only. WO2 and TP03 are closed. P1.3 awaits PM review and separate implementation authorization. Verify Railway auto-deploy is disabled before any push.
 
 ## Current canonical state
 - `C:\Users\timot\Desktop\2026\CKB\trade` is the authoritative checkout on `main`, tracking `origin/main`. Keep Brant in this folder and repository.
@@ -12,7 +12,7 @@ Develop Brant from the authoritative `main` branch while preserving the independ
 - **VERIFIED (owner-reported public acceptance; transaction commitment checked read-only):** one wallet-approved Buy and Sell and subsequent chain-state recovery were completed. The protected local migration archive preserves the exact public transaction records and raw receipts. The 8 saved Pudge references were reported committed by public RPC. This migration did not sign, broadcast, or redeploy.
 - **VERIFIED (local private-chain acceptance):** the single-owner Roveko journey completed Launch, Discover, Buy/Sell, Portfolio, Activity, and reload recovery against one isolated private CKB node. Evidence is in `apps/trade-testnet/evidence/v2-trade-recovery-1794764545869`; it is separate from public-chain evidence.
 - Public Pudge acceptance does not establish broad external-wallet compatibility, a security audit, production readiness, liquidity, or profitable exchange economics. Do not use mainnet, extract/import private keys, commit credentials, or sign/broadcast without the owner's individual wallet approval.
-- `docs/CURRENT_STATE.md` records evidence and limitations. `docs/NEXT_CODEX_TASK.md` points to Phase 1 / WO2 independent exit; do not restart the completed deployment/initialization/Buy/Sell acceptance milestone.
+- `docs/CURRENT_STATE.md` records evidence and limitations. `docs/NEXT_CODEX_TASK.md` points to the P1.3 work order for PM review.
 - WO04-E1 is PARTIAL MECHANISM, CRITICAL PROOF REMAINING.
 - E1's EVM account/storage proofs are checked against a controller-selected execution root; canonical Ethereum consensus/finality on CKB is **UNIMPLEMENTED**.
 - WO04 funded-session implementation exists but is incomplete; splice attempt failed due to a dependency import; cross-chain exits not established.

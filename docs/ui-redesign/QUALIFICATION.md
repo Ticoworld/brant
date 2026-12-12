@@ -46,3 +46,14 @@ Date 2026-12-12. Branch `ui/brant-redesign` from `e66fcc4`. Evidence status word
 - **VERIFIED** On the retained isolated CKB chain, two independent browser contexts used separate disposable wallets and the actual review, signing and verification path. One approval left submission disabled. After the second approval, the batch settled canonically at height 1089 in transaction `0xb4a266531697f08b83e799f89655daeec8aff39e2e4a3d90b099ffb952438e42`. Both wallets saw confirmation. Verified history attributed one ABR to each, and the funding inputs and change outputs reconciled at 38 and 39 CKB plus a 0.005 CKB fee share each. The browser recorded zero hydration or uncaught page errors.
 
 **Result:** PASS for combined release qualification on the isolated chain and local production preview. Founder acceptance is pending. Batch trading remains gated in the normal preview. Public wallet compatibility is outside this qualification.
+
+## Founder acceptance and follow-up — 2026-12-12
+
+The founder accepted `1b4c6139cd6cbdce1e0725616c01d74f33d8b138` and requested integration of Claude’s `b7a7ec1`. The follow-up production build and TypeScript check passed. Targeted Chromium checks covered the four affected areas:
+
+- **Trade navigation:** Clicking Trade from Markets opens the only listed market. A delayed catalog with multiple markets leaves the mobile visitor on the chooser. The header also reopens a saved market.
+- **Launch availability:** The actual disabled availability endpoint produces a clear explanation, a link to Markets and a wallet action for finding saved launches. The creation form is gated.
+- **Market verification wording:** Controlled market responses confirmed that the two UI states read “Trades checked on chain” and “Showing last snapshot.” The provenance disclosure still opens.
+- **Activity scope:** With one market, Activity explains why there is no selector. With multiple markets, the selector works. Market trades and personal activity have distinct pressed states, and personal activity prompts for a verified wallet when disconnected.
+
+Market and catalog responses were controlled in the browser to exercise both data states and listing counts. The real feature gates returned 404 for the design lab routes and disabled batch and Launch writes. TP03 is closed with PASS within its demonstrated scope. P1.3 awaits PM review.

@@ -1,21 +1,5 @@
-# Active work order — Phase 1 / P1.2 (TP03)
+# Next work order — Phase 1 / P1.3
 
-P1.1 / WO2 is closed with PASS in `9168353`. See [the qualification record](CURRENT_STATE.md#p11--wo2-independent-public-exit--pass-2026-12-11).
+P1.1 / WO2 and P1.2 / TP03 are closed. The founder accepted combined baseline `1b4c613` on 2026-12-12. See the [milestones](BRANT_MILESTONES.md) and [release evidence](ui-redesign/QUALIFICATION.md).
 
-The founder accepted TP03 engineering checkpoint `e6aa51a` within its demonstrated scope. The remaining work is release integration. See the [qualification and limitations](ui-redesign/INTEGRATION.md#tp03-closure-qualification).
-
-Once Claude publishes the final visual refinements, integrate that checkpoint with the qualified engineering branch. Run focused functional and visual regression checks and prepare the combined candidate for founder acceptance. After that acceptance, consolidate to `main` and prepare the P1.3 wallet compatibility work order.
-
-## Historical WO2 work order
-
-Authority: [direction lock](../BRANT_DIRECTION_LOCK.md), [milestones](BRANT_MILESTONES.md), AGENTS.md. Only WO2 is the immediate implementation work order. TP03 is next, after separate review and authorization. No Phase 2–5 feature work.
-
-**Recorded evidence:** two owner-approved browser withdrawals committed on Pudge. With Roveko stopped, standalone collection/replay recovered the recorded owner's 6 internal RVK and 13 RVK in shared custody; standalone CLI prepared an unsigned exit review and checked live inputs/dependencies. See [exit handoff](WO2_EXIT_HANDOFF.md) and current state. The public read-only cycle estimate returned standard-lock failure at funding input 2 on an unsigned transaction; diagnose its actual cause and do not assume unsigned estimation is a contract bug. Independent UTXO Global signing handoff is unimplemented. Signed validation, owner approval, public commitment and canonical post-exit reconciliation remain open.
-
-## Scoped outcome
-Using Codex Local on main, check clean status, fetched head and deployment safeguards first. Reuse the existing recovery CLI and wallet flows. Establish the actual supported external wallet handoff and validate the reviewed transaction using isolated disposable fixtures; keep existing signing and intent verification safeguards. Document dependencies, unsupported cases and current recovery/security limitations. Prepare a separate owner-operated Pudge test plan. Stop for explicit owner approval before any public signing or broadcast; no automatic writes or deployment. A public accepted exit with backend off, exact committed hash and reconciled canonical balances is required for WO2 PASS. If unavailable, record PARTIAL and the exact blocker.
-
-Keep historical tests, evidence and source intact. No general arbitrary-history security claim, unrelated protocol rewrite, new market contracts, maker integration, or next work order in this run. Update CURRENT_STATE with measured results and next-task pointer only after review. Verify Railway auto-deploy disabled before push. Stop after the scoped commit or blocker.
-
-## Parallel users-first work (non-code)
-Record early tester feedback and desired assets, talk to 3–5 communities and qualified potential wallet/rail partners, collect maker and audit requirements. Do not promise incentives, integration, capital or production safety. Invite controlled independent testers only once relevant operational and transaction safeguards are verified.
+[P1.3 wallet compatibility](BRANT_P1_3_WALLET_COMPATIBILITY.md) is ready for PM review. Implementation awaits separate authorization. The [direction lock](../BRANT_DIRECTION_LOCK.md) and [engineering rules](../AGENTS.md) continue to govern Phase 1.

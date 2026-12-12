@@ -2,9 +2,9 @@
 
 import {formatTokenAmount,tokenScale} from '../../lib/v2-engine/denomination';
 import Link from 'next/link';
-import {useRouter} from 'next/navigation';
+import {useRouter, useSearchParams} from 'next/navigation';
 import localFont from 'next/font/local';
-import {useEffect, useState} from 'react';
+import {Suspense, useEffect, useState} from 'react';
 import {useLocale} from '../i18n-provider';
 import {copy} from './copy';
 import {formatCkb} from './rpc';
@@ -21,6 +21,7 @@ export default function MarketsScreen() {
   const [catalog, setCatalog] = useState<CatalogMarket[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [catalogError, setCatalogError] = useState(false);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
 
   async function loadCatalog(after?: string, signal?: AbortSignal) {
     try {
@@ -30,6 +31,7 @@ export default function MarketsScreen() {
       setCatalog(current => after ? [...current, ...page.markets] : page.markets);
       setCursor(page.next);
       setCatalogError(false);
+      setCatalogLoaded(true);
     } catch {
       if (!signal?.aborted) setCatalogError(true);
     }
@@ -43,16 +45,29 @@ export default function MarketsScreen() {
 
   return <MarketsListing markets={query.data ? [query.data] : []} catalog={catalog} {...query}
     refresh={async () => {await Promise.all([query.refreshDisplay(), loadCatalog()]);}}
-    catalogError={catalogError} loadMore={cursor ? () => void loadCatalog(cursor) : undefined}/>;
+    catalogError={catalogError} catalogLoaded={catalogLoaded} loadMore={cursor ? () => void loadCatalog(cursor) : undefined}/>;
 }
 
 type CatalogMarket = {market: string; metadata: {name: string; ticker: string}; logo: string | null};
 
 
-export function MarketsListing({markets, loading=false, error='', displayOnly=false, refresh, catalog=[], catalogError=false, loadMore}: {
+function TradeEntry({ready, onlyMarket, hasChoices}: {ready: boolean; onlyMarket?: string; hasChoices: boolean}) {
+  const wantsTrade = useSearchParams().get('trade') === '1';
+  const router = useRouter();
+  const {locale} = useLocale();
+  useEffect(() => {
+    if (wantsTrade && ready && onlyMarket) router.replace('/market/' + onlyMarket);
+  }, [wantsTrade, ready, onlyMarket, router]);
+  return wantsTrade && hasChoices && <p className="b-banner" data-tone="info" role="status">
+    {locale === 'zh-CN' ? '请选择一个市场开始交易。' : 'Pick a market to start trading.'}
+  </p>;
+}
+
+export function MarketsListing({markets, loading=false, error='', displayOnly=false, refresh, catalog=[], catalogError=false, catalogLoaded=false, loadMore}: {
   markets: MarketData[];
   catalog?: CatalogMarket[];
   catalogError?: boolean;
+  catalogLoaded?: boolean;
   loadMore?: () => void;
   loading?: boolean;
   error?: string;
@@ -63,10 +78,6 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
   const zh = locale === 'zh-CN';
   const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const router = useRouter();
-  const [wantsTrade, setWantsTrade] = useState(false);
-  useEffect(() => { setWantsTrade(new URLSearchParams(window.location.search).get('trade') === '1'); }, []);
-  useEffect(() => { if (wantsTrade && !loading && markets.length === 1 && catalog.length === 0) router.replace('/market/' + markets[0].id); }, [wantsTrade, loading, markets, catalog.length, router]);
   const term = markets.length + catalog.length > 1 ? search.trim().toLowerCase() : '';
   const shown = markets.filter(({token, pair}) => [token.name, token.symbol, pair].some(value => value.toLowerCase().includes(term)));
   const labels = zh
@@ -94,7 +105,10 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
           </button>}
         </div>
       </header>
-      {wantsTrade && !loading && total > 1 && <p className="b-banner" data-tone="info" role="status">{zh ? '请选择一个市场开始交易。' : 'Pick a market to start trading.'}</p>}
+      <Suspense fallback={null}>
+        <TradeEntry ready={!loading && !error && catalogLoaded && !catalogError}
+          onlyMarket={total === 1 ? markets[0]?.id ?? catalog[0]?.market : undefined} hasChoices={total > 1}/>
+      </Suspense>
       <p className="discovery-how"><Formation/>{zh ? '价格来自各市场自己的曲线，不是订单簿。链确认后，交易才算完成。' : 'Prices come from each market’s own curve, not an order book. A trade counts only once the chain confirms it.'}</p>
       <section className="discovery-list" aria-label={zh ? '市场列表' : 'Market listings'} aria-busy={loading || refreshing}>
         {shown.length > 0 && <div className="discovery-columns" aria-hidden="true">

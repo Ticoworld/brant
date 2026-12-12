@@ -1,10 +1,12 @@
 # Current state — evidence record
 
-Phase 1 / P1.2 (TP03) is in release integration. P1.1 / WO2 is closed with PASS in `9168353`. P1.3 remains queued.
+P1.1 / WO2 is closed with PASS in `9168353`. P1.2 / TP03 is closed with PASS within its demonstrated scope. P1.3 is prepared for PM review.
 
-## P1.2 / TP03 engineering accepted
+## P1.2 / TP03 qualification and founder acceptance
 
-The founder accepted engineering checkpoint `e6aa51a` within its demonstrated scope on 2026-12-12. Three browser wallets settled after a verified backend restart with one approval outstanding. Five browser wallets settled on the build that shares history verification across requests. The browser recovered from an injected history HTTP 503. Five production process starts and their first display and Buy-proof measurements are recorded in the [integration qualification](ui-redesign/INTEGRATION.md#tp03-closure-qualification). The combined release awaits Claude's published visual checkpoint, focused regression checks and founder acceptance.
+The founder accepted engineering checkpoint `e6aa51a` and combined release `1b4c6139cd6cbdce1e0725616c01d74f33d8b138` on 2026-12-12. The isolated browser evidence includes a three-wallet settlement after backend restart with one approval outstanding, a five-wallet settlement with shared history verification, and recovery from a transient HTTP 503. The combined release settled a two-wallet batch with canonical confirmation and fees reconciled. Claude’s four follow-up fixes were integrated for the main baseline. See the [combined release and follow-up qualification](ui-redesign/QUALIFICATION.md#wo-release-01-combined-production-build) and the [TP03 engineering evidence and limitations](ui-redesign/INTEGRATION.md#tp03-closure-qualification).
+
+The following TP03 entries retain the status of each historical run at the time it was recorded.
 
 ### TP03-A direct trading reliability
 
