@@ -33,3 +33,4 @@
 .launch-explain li::before{content:counter(l);position:absolute;left:0;top:0;width:16px;height:16px;border:1px solid var(--line-strong);border-radius:var(--r-sm);display:grid;place-items:center;font-size:11px;color:var(--muted)}
 .launch-explain strong{color:var(--ink);font-weight:600}
 @media (max-width:560px){.launch-head h1{font-size:var(--fs-2xl)}.launch-aside{padding:var(--s4)}}
+.launch-page summary{display:flex;align-items:center;min-height:var(--hit);cursor:pointer}

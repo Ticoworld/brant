@@ -66,7 +66,7 @@ export function NavigationHeader({account}: {account: Pick<ReturnType<typeof use
         </Link>)}
       </nav>
       <div className="brant-header-meta">
-        <span className="brant-network" data-wrong-network={account.state==='wrong-network'} title={network==='Pudge'?copy(locale,'pudge'):network}><i aria-hidden="true"/>{network}<span className="brant-network-kind">{zh?'测试网':'Testnet'}</span></span>
+        <span className="brant-network" data-wrong-network={account.state==='wrong-network'} title={network==='Pudge'?copy(locale,'pudge'):network} aria-label={`${network} ${zh?'测试网':'testnet'}`}><i aria-hidden="true"/>{network}<span className="brant-network-kind">{zh?'测试网':'Testnet'}</span></span>
         <button type="button" className="brant-wallet" data-status={status} title={address||undefined} onClick={account.connect} disabled={opening} aria-busy={opening}><WalletIcon/><span>{walletLabel}</span></button>
         <ThemeToggle label={next=>zh?(next==='light'?'切换到浅色主题':'切换到深色主题'):(next==='light'?'Switch to light theme':'Switch to dark theme')}/>
         <button type="button" className="brant-icon-btn brant-locale" onClick={() => setLocale(zh?'en':'zh-CN')} aria-label={zh?'Switch to English':'切换到简体中文'}><GlobeIcon/><span>{zh?'EN':'简中'}</span></button>

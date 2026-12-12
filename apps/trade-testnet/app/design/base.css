@@ -1,6 +1,7 @@
 /* Brant base + primitives (.b-*). No gradients, no shadows on surfaces, no pill shapes. */
-html{background:var(--bg);color:var(--ink);font-family:var(--font-ui);-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font-size:var(--fs-md);line-height:1.5;font-variant-numeric:tabular-nums}
+html{background:var(--bg);color:var(--ink);font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%}
+.brant-shell,.trade-preview,.lab{font-family:var(--font-ui)}
+body{margin:0;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums}
 :where(h1,h2,h3){font-family:var(--font-display);letter-spacing:-.01em}
 :where(a,button,input,select,summary,textarea,[tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--r-sm)}
 ::selection{background:var(--brand);color:var(--on-brand)}
@@ -33,3 +34,17 @@ body{margin:0;background:var(--bg);color:var(--ink);font-size:var(--fs-md);line-
 .b-tabs{display:flex;gap:var(--s5);border-bottom:1px solid var(--line)}
 .b-tabs>*{padding:var(--s3) 0;min-height:var(--hit);color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;text-decoration:none;background:none;border-top:0;border-inline:0;font:600 var(--fs-sm) var(--font-ui);cursor:pointer}
 .b-tabs>[aria-current],.b-tabs>[aria-selected="true"],.b-tabs>[aria-pressed="true"]{color:var(--ink);border-bottom-color:var(--brand)}
+
+/* execution progress */
+.trade-progress{display:grid;gap:0;margin:var(--s4) 0 0;padding:0;list-style:none;border:1px solid var(--line);border-radius:var(--r-md);background:var(--raised)}
+.trade-progress li{display:flex;align-items:center;gap:var(--s3);padding:var(--s2) var(--s3);color:var(--muted);font-size:var(--fs-sm)}
+.trade-progress li+li{border-top:1px solid var(--line)}
+.trade-progress li span{display:inline-grid;place-items:center;width:20px;height:20px;border:1px solid var(--line-strong);border-radius:var(--r-sm);font-size:var(--fs-xs);font-weight:650}
+.trade-progress li[data-state="done"]{color:var(--ink-2)}
+.trade-progress li[data-state="done"] span{border-color:var(--buy-line);color:var(--buy)}
+.trade-progress li[data-state="active"]{color:var(--ink);font-weight:600}
+.trade-progress li[data-state="active"] span{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.trade-progress li[data-state="uncertain"]{color:var(--ink);font-weight:600}
+.trade-progress li[data-state="uncertain"] span{background:var(--warn);border-color:var(--warn);color:var(--bg)}
+
+summary{min-height:32px;padding-block:5px;box-sizing:border-box}

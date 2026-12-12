@@ -124,8 +124,8 @@
   .preview-state dl{grid-template-columns:1fr}.preview-state dl>div:nth-child(odd){padding-right:0}
   .preview-recent thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .preview-recent :is(table,tbody){display:block}
-  .preview-recent tbody tr{display:grid;grid-template-columns:auto auto minmax(0,1fr) 40px;grid-template-areas:"side quantity amount link" "time time average link";gap:3px var(--s2);align-items:center;padding-block:var(--s3)}
-  .preview-recent td{padding:0}
+  .preview-recent tbody tr{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1.3fr) 36px;grid-template-areas:"side quantity amount link" "time time average link";gap:3px var(--s2);align-items:center;padding-block:var(--s3)}
+  .preview-recent td{padding:0;min-width:0;overflow-wrap:anywhere}
   .preview-recent td:nth-child(1){grid-area:time;color:var(--muted)}
   .preview-recent td:nth-child(2){grid-area:side}
   .preview-recent td:nth-child(3){grid-area:quantity}
@@ -133,3 +133,17 @@
   .preview-recent td:nth-child(5){grid-area:average;text-align:right;color:var(--muted)}
   .preview-recent td:nth-child(6){grid-area:link}
 }
+
+.trade-preview .preview-action[data-connect="true"]{background:var(--brand);color:var(--on-brand)}
+
+/* trading funds preparation */
+section.preview-funding{margin-top:var(--s4);padding:var(--s4);border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:var(--r-md);background:var(--raised);font-size:var(--fs-sm);color:var(--ink-2)}
+section.preview-funding h3{margin:0 0 var(--s2);font:600 var(--fs-md) var(--font-ui);color:var(--ink)}
+section.preview-funding p{margin:0 0 var(--s3)}
+section.preview-funding dl{display:grid;gap:var(--s1);margin:0 0 var(--s3)}
+section.preview-funding dl>*{display:inline}
+section.preview-funding dt{color:var(--muted);font-size:var(--fs-xs)}
+section.preview-funding dd{font-size:var(--fs-sm);font-weight:550;color:var(--ink)}
+section.preview-funding button{min-height:var(--hit);padding:0 var(--s4);border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--surface);color:var(--ink);font-weight:600;margin-right:var(--s2)}
+section.preview-funding button.primary{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+section.preview-funding button:disabled{opacity:.5;cursor:not-allowed}

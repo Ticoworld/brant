@@ -5,9 +5,9 @@
   color-scheme:dark;
   /* surface ladder */
   --bg:#0c0e12;--sunken:#090b0e;--surface:#12151b;--raised:#181c24;--hover:#1e232d;
-  --line:#242a35;--line-strong:#343c4b;
+  --line:#242a35;--line-strong:#667082;
   /* text */
-  --ink:#eceff4;--ink-2:#b4bbc8;--muted:#8a93a4;--faint:#69718180;--faint:#6b7384;
+  --ink:#eceff4;--ink-2:#b4bbc8;--muted:#8a93a4;--faint:#6b7384;
   /* brand: ultramarine "collar" */
   --brand:#7b8cff;--brand-strong:#9aa7ff;--brand-line:#3a4486;--brand-soft:#1a2048;--on-brand:#0a0d26;
   /* financial semantics */
@@ -20,7 +20,7 @@
 :root[data-theme="light"]{
   color-scheme:light;
   --bg:#f4f3ef;--sunken:#ecebe6;--surface:#ffffff;--raised:#f7f6f2;--hover:#eeede8;
-  --line:#dedcd4;--line-strong:#c4c1b6;
+  --line:#dedcd4;--line-strong:#7a8192;
   --ink:#14161b;--ink-2:#3b4150;--muted:#5d6577;--faint:#7b8394;
   --brand:#3446d8;--brand-strong:#2536b8;--brand-line:#aab3f0;--brand-soft:#e6e9fc;--on-brand:#ffffff;
   --buy:#0b7a55;--buy-line:#8fd3b9;--buy-soft:#e1f4ec;--on-buy:#ffffff;
