@@ -92,7 +92,8 @@ export function PortfolioScreen(){
     walletBalance={walletBalance} currentWallet={currentWallet} walletState={walletState} retryWallet={()=>setRetryScan(value=>value+1)} marketError={query.error} refreshMarket={query.refresh}>
     <label>Market <select aria-label="Portfolio market" value={selection.id} onChange={event=>selection.select(event.target.value)}>{selection.options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
     {selection.error&&<p role="status">{selection.error}</p>}
-    {market&&owner&&<WithdrawalPanel key={owner+market.genesis+market.identity} market={market} owner={owner}
+    {market&&owner&&account.profile==='isolated-omnilock'&&<p>Use the standalone isolated OmniLock recovery signer with this same data1 owner address.</p>}
+    {market&&owner&&!account.profile&&<WithdrawalPanel key={owner+market.genesis+market.identity} market={market} owner={owner}
       balance={BigInt(position.balance||'0')} balanceReady={position.state==='ready'}
       onConfirmed={async()=>{await Promise.all([query.refresh(),account.refresh()]);position.retry();}}/>}
   </PortfolioOverview>;

@@ -1,6 +1,7 @@
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
 import {verifyInitializationSignature} from '../lib/v2-engine/initialization-signature.ts';
+import {isIsolatedOmni,isolatedOmniDep,verifyIsolatedOmniSignature} from '../lib/v2-engine/isolated-omnilock.ts';
 import {providerFailure, SigningDiagnostic} from './diagnostics.ts';
 
 const standard = '0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8';
@@ -27,7 +28,8 @@ export function readReview(raw: string, genesis: string) {
   'Unexpected withdrawal transaction or witness layout');
   const [custody, marker, destination, change] = tx.outputs;
   const owner = destination.lock;
-  requireReview(owner.codeHash === standard && owner.hashType === 'type' && /^0x[0-9a-f]{40}$/.test(owner.args) &&
+  const omni=isIsolatedOmni(owner,genesis);
+  requireReview((omni&&tx.cellDeps.some(dep=>dep.depType==='code'&&dep.outPoint.eq(isolatedOmniDep.outPoint))||owner.codeHash === standard && owner.hashType === 'type' && /^0x[0-9a-f]{40}$/.test(owner.args)) &&
     owner.hash() === file.owner_lock_hash && change.lock.hash() === owner.hash(), 'Unsupported or mismatched owner lock');
   const proof = tx.witnesses[3];
   requireReview(/^0x544d5331[0-9a-f]{2}0501/.test(proof) && proof.length >= 218 &&
@@ -44,7 +46,7 @@ export function readReview(raw: string, genesis: string) {
     changeOccupied === decimal(file.change_occupied_capacity) && change.capacity >= changeOccupied &&
     change.capacity === decimal(file.change_capacity) && fee > 0n && fee <= 1000000n &&
     funding === occupied + change.capacity + fee, 'Review amounts or output scripts differ from the transaction');
-  return {tx, owner, genesis, quantity, funding, fee, occupied};
+  return {tx, owner, genesis, quantity, funding, fee, occupied, omni};
 }
 
 type Review = ReturnType<typeof readReview>;
@@ -52,7 +54,7 @@ type Wallet = Pick<ccc.Signer,'isConnected'|'getRecommendedAddressObj'> & {
   provider: {signTransaction(tx: ccc.TransactionLike): Promise<ccc.TransactionLike>};
 };
 type Chain = Pick<ccc.Client,'getHeaderByNumber'|'getCellLive'>;
-export async function checkWallet(review: Review, wallet: Wallet, chain: Chain) {
+export async function checkWallet(review: Review, wallet: Pick<ccc.Signer,'isConnected'|'getRecommendedAddressObj'>, chain: Chain) {
   let connected, address;
   try {
     connected = await wallet.isConnected();
@@ -69,7 +71,7 @@ export async function checkWallet(review: Review, wallet: Wallet, chain: Chain) 
   }
   return address.toString();
 }
-export async function signReview(review: Review, wallet: Wallet, chain: Chain) {
+export async function signReview(review: Review, wallet: Wallet|ccc.SignerEvm, chain: Chain) {
   await checkWallet(review, wallet, chain);
   const {tx} = review;
   const inputs = await Promise.all(tx.inputs.map(input => chain.getCellLive(input.previousOutput, true, true)));
@@ -92,11 +94,17 @@ export async function signReview(review: Review, wallet: Wallet, chain: Chain) {
   });
   requireReview(![custody, marker].some(cell => cell.cellOutput.lock.eq(review.owner)),
     'Unexpected owner signing group');
-  prepared.setWitnessArgs(2, ccc.WitnessArgs.from({lock: '0x' + '00'.repeat(65)}));
+  prepared.setWitnessArgs(2, ccc.WitnessArgs.from({lock: '0x' + '00'.repeat(review.omni?85:65)}));
   await checkWallet(review, wallet, chain);
   let response;
   try {
-    response = await wallet.provider.signTransaction(prepared);
+    if(review.omni){
+      requireReview(wallet instanceof ccc.SignerEvm,'Connect MetaMask for the isolated profile');
+      response=await wallet.signOnlyTransaction(prepared);
+    }else{
+      requireReview('provider' in wallet,'Connect UTXO Global');
+      response=await wallet.provider.signTransaction(prepared);
+    }
   } catch (error) {
     throw providerFailure('Wallet approval', error);
   }
@@ -112,7 +120,10 @@ export async function signReview(review: Review, wallet: Wallet, chain: Chain) {
   }
   await checkWallet(review, wallet, chain);
   try {
-    verifyInitializationSignature(tx, signed, [custody.cellOutput, marker.cellOutput, funding.cellOutput], 2, review.owner.hash());
+    if(review.omni){
+      requireReview(wallet instanceof ccc.SignerEvm,'Connect MetaMask for the isolated profile');
+      await verifyIsolatedOmniSignature(tx,signed,review.owner,2,wallet.client);
+    }else verifyInitializationSignature(tx, signed, [custody.cellOutput, marker.cellOutput, funding.cellOutput], 2, review.owner.hash());
   } catch {
     throw new SigningDiagnostic('Local signature verification. Wallet changed reviewed fields or returned an invalid signature');
   }

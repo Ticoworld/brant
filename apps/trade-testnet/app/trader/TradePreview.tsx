@@ -47,6 +47,8 @@ export function TradeV2({session, side, setSide}: {
 
   const symbol = market?.token.symbol ?? 'Token';
   const buying = side === 'buy';
+  const omni=account.profile==='isolated-omnilock';
+  const changeCapacity=PUDGE_TRADE_CHANGE_CAPACITY+(omni?200_000_000n:0n);
   let budgetAmount=0n;
   try{budgetAmount=parseCkb(budget);}catch{}
   let sellRaw=0n;
@@ -153,10 +155,11 @@ export function TradeV2({session, side, setSide}: {
           <div className="preview-market-column preview-ticket-column">
           <TradeTicket
             side={side} setSide={setSide} quantity={quantity} input={buying?budget:sellQuantity} setInput={buying?setBudget:setSellQuantity} budget={budgetAmount}
-            amount={amount} market={market} balance={balance} balanceCurrent={balanceCurrent} holdings={holdings} zh={zh}
+            amount={amount} changeCapacity={changeCapacity} market={market} balance={balance} balanceCurrent={balanceCurrent} holdings={holdings} zh={zh}
             action={action} connect={!walletReady} progressing={walletReady && !!progress} submit={submit} sellAction={walletReady && !buying && review !== 'unavailable'}
             disabled={walletOpening || trade.busy || (walletReady && (!canPrepare || review === 'updating'))}
           >
+            {omni&&<p className="preview-note break-all">Isolated MetaMask OmniLock (data1). Fund this address only on the isolated CKB chain. Standard CCC MetaMask uses a different CKB address. <strong>{account.address}</strong></p>}
             {walletReady&&(trade.busy||trade.pending)&&<TradeProgress status={trade.status} zh={zh} uncertain={trade.uncertain}/>}
             {issue && <p role="alert" className="preview-note">{copy(locale, issue)}</p>}
             {blocked && !progress && <p role="status" className="preview-note">
@@ -164,8 +167,8 @@ export function TradeV2({session, side, setSide}: {
                 : stale ? (zh ? '正在更新市场数据' : 'Updating market data.')
                 : copy(locale, loading ? 'loading' : 'unavailable')}
             </p>}
-            {walletReady && fundingInsufficient && <p role="alert" className="preview-note">{account.eligibleCapacity!=='' && amount!==null && BigInt(account.eligibleCapacity)>=amount+PUDGE_TRADE_CHANGE_CAPACITY+PUDGE_TRADE_FEE ? (zh?'资金分散在多个 Cell 中，需要一个更大的资金 Cell。':'Funding is split across Cells; this trade needs one larger funding Cell.') : copy(locale, 'insufficientCkb')}</p>}
-            {walletReady&&<PrepareTradingFunds/>}
+            {walletReady && fundingInsufficient && <p role="alert" className="preview-note">{account.eligibleCapacity!=='' && amount!==null && BigInt(account.eligibleCapacity)>=amount+changeCapacity+PUDGE_TRADE_FEE ? (zh?'资金分散在多个 Cell 中，需要一个更大的资金 Cell。':'Funding is split across Cells; this trade needs one larger funding Cell.') : copy(locale, 'insufficientCkb')}</p>}
+            {walletReady&&!omni&&<PrepareTradingFunds/>}
             {walletReady && !balanceCurrent && <p className="preview-note">{account.error||copy(locale, 'balanceUnavailable')} <button type="button" onClick={() => void account.refresh()}>{copy(locale, 'retry')}</button></p>}
             {walletReady && !buying && holdings === null && <p className="preview-note">
               {copy(locale, position.state === 'unavailable' ? 'holdingsUnavailable' : 'checkingHoldings')}
@@ -224,7 +227,7 @@ function TokenMark({symbol,logo}: {symbol: string;logo?:string}) {
   return <span aria-hidden="true" className="preview-token-mark" data-ckb={symbol === 'CKB'}>{logo?<img src={logo} alt="" width={32} height={32}/>:symbol.charAt(0)}</span>;
 }
 
-function TradeTicket({connect=false, market, balance, balanceCurrent, holdings, zh, side, setSide, quantity, input, setInput, budget, amount, action, progressing, submit, sellAction, disabled, children}: {
+function TradeTicket({connect=false, market, balance, balanceCurrent, holdings, zh, side, setSide, quantity, input, setInput, budget, amount, changeCapacity, action, progressing, submit, sellAction, disabled, children}: {
   connect?: boolean;
   market: MarketData | null;
   balance: bigint | null;
@@ -238,6 +241,7 @@ function TradeTicket({connect=false, market, balance, balanceCurrent, holdings, 
   setInput:(value:string)=>void;
   budget:bigint;
   amount: bigint | null;
+  changeCapacity: bigint;
   action: string; progressing: boolean;
   submit: () => void;
   sellAction: boolean;
@@ -310,8 +314,8 @@ function TradeTicket({connect=false, market, balance, balanceCurrent, holdings, 
           {buying && <p className="preview-total">{zh ? '应付总额' : 'Total to pay'} <strong>{formatCkb(amount + PUDGE_TRADE_FEE)} CKB</strong></p>}
           <details className="preview-funding">
             <summary>{zh ? '钱包资金要求' : 'What funds do I need?'}</summary>
-            <p>{zh ? '最低合格资金 Cell 容量' : 'Minimum eligible funding Cell capacity'} <strong>{formatCkb((buying ? amount : 0n) + PUDGE_TRADE_CHANGE_CAPACITY + PUDGE_TRADE_FEE)} CKB</strong></p>
-            <p>{zh ? '返还给钱包的找零容量' : 'Change capacity returned to wallet'} <strong>{formatCkb(PUDGE_TRADE_CHANGE_CAPACITY)} CKB</strong></p>
+            <p>{zh ? '最低合格资金 Cell 容量' : 'Minimum eligible funding Cell capacity'} <strong>{formatCkb((buying ? amount : 0n) + changeCapacity + PUDGE_TRADE_FEE)} CKB</strong></p>
+            <p>{zh ? '返还给钱包的找零容量' : 'Change capacity returned to wallet'} <strong>{formatCkb(changeCapacity)} CKB</strong></p>
             <p>{zh ? '需要一个合格的 CKB Cell。' : 'One eligible CKB Cell is required.'}</p>
           </details>
         </>}

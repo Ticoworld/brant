@@ -1,3 +1,5 @@
+import {Eip6963} from '@ckb-ccc/eip6963';
+import {isolatedOmni,IsolatedOmniClient} from '../lib/v2-engine/isolated-omnilock.ts';
 import {ccc} from '@ckb-ccc/core';
 import {UtxoGlobal} from '@ckb-ccc/utxo-global';
 import {PUDGE_GATE2_GENESIS} from '../lib/v2-engine/pudge-public-registry.ts';
@@ -5,14 +7,46 @@ import {checkWallet, readReview, signReview} from './review.ts';
 import {checkRegisteredTransaction, verifyRegisteredMarket} from './registered-market.ts';
 import {providerFailure, SigningDiagnostic} from './diagnostics.ts';
 
-const rpc = new ccc.ClientPublicTestnet({url: 'https://testnet.ckb.dev/', fallbacks: []});
+const isolated=location.origin==='http://127.0.0.1:3153'&&new URLSearchParams(location.search).get('isolated-omnilock')==='1';
+const rpc = isolated?new IsolatedOmniClient():new ccc.ClientPublicTestnet({url: 'https://testnet.ckb.dev/', fallbacks: []});
 const file = document.querySelector<HTMLInputElement>('#file')!;
 const connect = document.querySelector<HTMLButtonElement>('#connect')!;
 const sign = document.querySelector<HTMLButtonElement>('#sign')!;
 const status = document.querySelector('#status')!;
 const details = document.querySelector('#details')!;
 let review: ReturnType<typeof readReview> | undefined;
-let wallet: UtxoGlobal.SignerCkb | undefined;
+let wallet: UtxoGlobal.SignerCkb | Eip6963.Signer | undefined;
+if(isolated){
+  document.querySelector('#intro')!.textContent='Sign an isolated OmniLock (data1) withdrawal and export it for independent verification. Standard CCC MetaMask uses a different CKB address.';
+  connect.textContent='Connect MetaMask';
+}
+async function checkMarket(review:ReturnType<typeof readReview>){
+  if(!isolated){
+    checkRegisteredTransaction(review.tx);
+    await verifyRegisteredMarket(rpc);
+    return;
+  }
+  const init=await rpc.getTransaction('0xe4980356eadc4de3fe6f42cea44e91c8fbaa4270a87b065b92fa078ddedc28af');
+  const custody=init?.transaction.outputs[2],marker=init?.transaction.outputs[3];
+  if(!review.omni||!custody||!marker||init.status!=='committed'||!init.blockHash||
+     (await rpc.getHeaderByNumber(0))?.hash!==isolatedOmni.genesis||
+     (await rpc.getHeaderByNumber(20))?.hash!==init.blockHash||
+     !custody.lock.eq(review.tx.outputs[0].lock)||!custody.type?.eq(review.tx.outputs[0].type!)||
+     !marker.type?.eq(review.tx.outputs[1].type!))throw Error('Isolated withdrawal market identity changed');
+  await rpc.getKnownScript(ccc.KnownScript.OmniLock);
+}
+function findMetaMask(){
+  return new Promise<Eip6963.Signer>((resolve,reject)=>{
+    let unsubscribe=()=>{};
+    const timeout=setTimeout(()=>{unsubscribe();reject(new SigningDiagnostic('MetaMask EIP-6963 provider unavailable'));},2500);
+    unsubscribe=new Eip6963.SignerFactory(rpc).subscribeSigners((signer,detail)=>{
+      if(detail?.info.rdns!=='io.metamask')return;
+      clearTimeout(timeout);
+      queueMicrotask(()=>unsubscribe());
+      resolve(signer);
+    });
+  });
+}
 let stopWatching: (() => void) | undefined;
 let generation = 0;
 let busy = false;
@@ -38,17 +72,16 @@ file.onchange = () => run('Review import', async () => {
   details.replaceChildren();
   const selected = file.files?.[0];
   if (!selected || selected.size > 65536) throw Error('Choose a withdrawal review JSON file under 64 KiB');
-  const imported = readReview(await selected.text(), PUDGE_GATE2_GENESIS);
-  checkRegisteredTransaction(imported.tx);
-  status.textContent = 'Checking registered market on Pudge…';
-  await verifyRegisteredMarket(rpc);
+  const imported = readReview(await selected.text(), isolated?isolatedOmni.genesis:PUDGE_GATE2_GENESIS);
+  status.textContent = 'Checking withdrawal market…';
+  await checkMarket(imported);
   const funding = imported.tx.inputs[2].previousOutput;
   for (const [label, value] of [
-    ['Network', 'CKB Pudge'], ['Verified market', 'Roveko Genesis · RVK/CKB'],
-    ['Verified RVK type script hash', imported.tx.outputs[2].type!.hash()],
+    ['Network', isolated?'Isolated CKB '+isolatedOmni.genesis:'CKB Pudge'], ['Verified market', isolated?'Atomic fixture · ATM/CKB':'Roveko Genesis · RVK/CKB'],
+    ['Verified token type script hash', imported.tx.outputs[2].type!.hash()],
     ['Transaction hash', imported.tx.hash()],
     ['Destination', new ccc.Address(imported.owner, rpc.addressPrefix).toString()],
-    ['Quantity', imported.quantity + ' RVK'], ['Funding Cell', funding.txHash + ':' + funding.index],
+    ['Quantity', imported.quantity + (isolated?' ATM':' RVK')], ['Funding Cell', funding.txHash + ':' + funding.index],
     ['Funding capacity', ccc.fixedPointToString(imported.funding) + ' CKB'],
     ['Returned change', ccc.fixedPointToString(imported.tx.outputs[3].capacity) + ' CKB'],
     ['Token Cell occupied capacity', ccc.fixedPointToString(imported.occupied) + ' CKB'],
@@ -68,18 +101,25 @@ connect.onclick = () => run('Wallet connection', async () => {
   stopWatching?.();
   stopWatching = undefined;
   wallet = undefined;
-  const candidate = UtxoGlobal.getUtxoGlobalSigners(rpc).find(item => item.signer instanceof UtxoGlobal.SignerCkb)?.signer;
-  if (!(candidate instanceof UtxoGlobal.SignerCkb) || typeof candidate.provider?.signTransaction !== 'function') {
+  let candidate:UtxoGlobal.SignerCkb|Eip6963.Signer;
+  if(isolated){
+    candidate=await findMetaMask();
+    await candidate.connect();
+  }else{
+  const legacy = UtxoGlobal.getUtxoGlobalSigners(rpc).find(item => item.signer instanceof UtxoGlobal.SignerCkb)?.signer;
+  if (!(legacy instanceof UtxoGlobal.SignerCkb) || typeof legacy.provider?.signTransaction !== 'function') {
     throw new SigningDiagnostic('Wallet connection. Compatible UTXO Global CKB extension unavailable');
   }
   let network;
   try {
-    await candidate.provider.connect();
-    network = await candidate.provider.getNetwork();
+    await legacy.provider.connect();
+    network = await legacy.provider.getNetwork();
   } catch (error) {
     throw providerFailure('Wallet connection', error);
   }
   if (network !== 'nervos_testnet') throw new SigningDiagnostic('Wallet connection. Switch UTXO Global to CKB testnet');
+    candidate=legacy;
+  }
   const address = await checkWallet(review!, candidate, rpc);
   generation++;
   const connectedGeneration = generation;
@@ -100,7 +140,7 @@ sign.onclick = () => run('Signing or export', async () => {
   const session = generation;
   const selectedWallet = wallet!;
   try {
-    await verifyRegisteredMarket(rpc);
+    await checkMarket(approved);
   } catch {
     throw new SigningDiagnostic('Registered market verification failed');
   }

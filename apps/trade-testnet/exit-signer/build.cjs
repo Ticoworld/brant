@@ -16,7 +16,11 @@ webpack({
     process.exitCode = 1;
     return;
   }
-  fs.copyFileSync(path.join(__dirname, 'index.html'), path.join(out, 'index.html'));
+  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const isolated = process.argv.includes('--isolated-omnilock');
+  fs.writeFileSync(path.join(out, 'index.html'), isolated
+    ? html.replace('connect-src https://testnet.ckb.dev', 'connect-src http://127.0.0.1:19234')
+    : html);
   const hashes = ['index.html', 'signer.js'].map(file =>
     createHash('sha256').update(fs.readFileSync(path.join(out, file))).digest('hex') + '  ' + file);
   fs.writeFileSync(path.join(out, 'SHA256SUMS'), hashes.join('\n') + '\n');

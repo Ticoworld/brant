@@ -9,9 +9,10 @@ import {safeSigningError} from '../../lib/v2-engine/wallet-signing.ts';
 import {TradeProofError,prepareLocalReview} from '../../lib/v2-engine/local-review.ts';
 import {validateLiveSingletons} from '../../lib/v2-engine/live.ts';
 import {quote} from '../../lib/v2-engine/curve.ts';
+import {isIsolatedOmni,isolatedOmni,verifyIsolatedOmniSignature} from '../../lib/v2-engine/isolated-omnilock.ts';
 import {verifyInitializationSignature} from '../../lib/v2-engine/initialization-signature.ts';
 import {makeTradeAttempt,parseTradeAttempt,recheckTradeSettlement,saveTradeSettlement,submitJournaledTrade,tradeKey,verifySettlementAnchor,verifyTradeInclusion} from '../../lib/v2-engine/pudge-trade-journal.ts';
-import {PUDGE_GENESIS,pudgeRpc,pudgeReadBatch} from './rpc';
+import {formatCkb,PUDGE_GENESIS,pudgeRpc,pudgeReadBatch} from './rpc';
 import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending.ts';
 import {fundingReservations,assertUnreserved} from '../../lib/v2-engine/funding-reservations-client.ts';
 import {useAccount} from './account-provider';
@@ -273,8 +274,17 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         console.info('Brant trade validation',Math.round(performance.now()-validationStarted));
         if(active.current!==current||!await current.isConnected()||(await current.getRecommendedAddressObj()).script.hash().toLowerCase()!==owner.toLowerCase())throw Error('Wallet changed during preparation');
         if(currentKey.current!==key)throw Error('Market changed before signing');
-        setStatus('awaiting-wallet');
         const reviewedHash=review.transaction.hash();
+        if(isIsolatedOmni(address.script,market.genesis)){
+          const accepted=window.confirm([
+            'Isolated MetaMask OmniLock (data1)',
+            `${side==='buy'?'Buy':'Sell'} ${quantity} ${market.token.symbol} for ${formatCkb(review.amount)} CKB`,
+            `Fee ${formatCkb(review.fee)} CKB · returned capacity ${formatCkb(review.transaction.outputs[4].capacity)} CKB`,
+            `Owner address ${address}`, `CKB transaction ${reviewedHash}`,
+          ].join('\n'));
+          if(!accepted)return;
+        }
+        setStatus('awaiting-wallet');
         tradeTiming(reviewedHash,'click',clickedAt);
         tradeTiming(reviewedHash,'wallet-handoff');
         let signed:ccc.Transaction;
@@ -290,7 +300,9 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         prepared.current=null;
         setStatus('broadcasting');
         tradeTiming(reviewedHash,'signature-received');
-        verifyInitializationSignature(review.transaction,signed,review.inputs.map(cell=>({lock:ccc.Script.from(cell.lock as ccc.ScriptLike)})),4,owner);
+        const ownerLock=address.script;
+        if(isIsolatedOmni(ownerLock,market.genesis))await verifyIsolatedOmniSignature(review.transaction,signed,ownerLock,4,current.client);
+        else verifyInitializationSignature(review.transaction,signed,review.inputs.map(cell=>({lock:ccc.Script.from(cell.lock as ccc.ScriptLike)})),4,owner);
         const [againGenesis,againRpcGenesis]=await Promise.all([
           current.client.getHeaderByNumber(0),
           pudgeRpc<string>('get_block_hash',['0x0']),
@@ -310,7 +322,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         });
         setStatus('submitted');setUncertain(false);
         tradeTiming(record.txHash,'node-acknowledged');
-        toast(locale==='zh-CN'?'交易已提交':'Trade submitted',{id:record.txHash,action:{label:copy(locale,'explorer'),onClick:()=>window.open('https://pudge.explorer.nervos.org/transaction/'+record.txHash,'_blank','noopener,noreferrer')}});
+        toast(locale==='zh-CN'?'交易已提交':'Trade submitted',{id:record.txHash,action:market.genesis===isolatedOmni.genesis?undefined:{label:copy(locale,'explorer'),onClick:()=>window.open('https://pudge.explorer.nervos.org/transaction/'+record.txHash,'_blank','noopener,noreferrer')}});
       });
     }catch(error){
       const message=error instanceof Error?error.message:'Trade preparation or approval failed';
@@ -351,7 +363,7 @@ async function validateReviewedInputs(review:Awaited<ReturnType<typeof prepareLo
   }
   if(pool){
     const tx=clone(review.transaction);
-    tx.witnesses[4]=ccc.WitnessArgs.from({lock:'0x'+'00'.repeat(65)}).toHex();
+    tx.witnesses[4]=ccc.WitnessArgs.from({lock:'0x'+'00'.repeat(isIsolatedOmni(ccc.Script.from(funding.lock as ccc.ScriptLike),PUDGE_GENESIS)?85:65)}).toHex();
     const rate=BigInt(pool.min_fee_rate)*2n;
     const fee=review.inputs.reduce((total,input)=>total+input.capacity,0n)-tx.outputs.reduce((total,output)=>total+output.capacity,0n);
     if(rate<2000n||rate>200000n||tx.estimateFee(rate)>fee)throw Error('Trade fee is insufficient or outside review bounds');

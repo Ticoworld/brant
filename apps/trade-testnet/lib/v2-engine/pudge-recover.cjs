@@ -196,7 +196,7 @@ async function verifyBundleFile(manifest) {
 function replayBundleFile(manifest) {
   const verifier = path.join(__dirname, 'target', 'release', process.platform === 'win32' ? 'trade-v2-recovery.exe' : 'trade-v2-recovery');
   const alternate = path.join(__dirname, 'target', 'release', process.platform === 'win32' ? 'trade-v2-recovery' : 'trade-v2-recovery.exe');
-  const binary = fs.existsSync(verifier) ? verifier : alternate;
+  const binary = process.env.ROVEKO_PROOF_BINARY || (fs.existsSync(verifier) ? verifier : alternate);
   if (!fs.existsSync(binary)) fail('build verifier first: cargo build --release --manifest-path labs/trade-v2-token/gate2/recovery/Cargo.toml');
   const replay = spawnSync(binary, ['replay', manifest, '-'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   if (replay.error) throw replay.error;
@@ -761,8 +761,11 @@ async function withdraw(args, mode = 'legacy') {
   if (bundle.format !== 'trade-v2-recovery-bundle-v1' || recovery.format !== 'trade-v2-recovery-result-v1') fail('unsupported recovery bundle/result format');
   if (recovery.owner_membership_proof?.root_verified !== true || recovery.owner_lock_hash.toLowerCase() !== bundle.owner_lock_hash.toLowerCase()) fail('replayed owner proof or identity does not match the bundle');
   if (scriptHash(sdk.utils, ownerLock).toLowerCase() !== bundle.owner_lock_hash.toLowerCase()) fail('signing lock does not match the recovered owner lock hash');
-  if (ownerLock.codeHash.toLowerCase() !== '0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8'
-      || ownerLock.hashType !== 'type' || !/^0x[0-9a-f]{40}$/i.test(ownerLock.args)) fail('unsupported owner lock');
+  const isolatedProfile=mode!=='legacy'&&ownerLock.hashType==='data1'?await import('./isolated-omnilock.ts'):undefined;
+  const omni=isolatedProfile?.isIsolatedOmni(ownerLock,recovery.domain.genesis_hash);
+  if (omni && new URL(node).origin!=='http://127.0.0.1:19234') fail('OmniLock recovery requires the pinned isolated RPC');
+  if (!omni && (ownerLock.codeHash.toLowerCase() !== '0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8'
+      || ownerLock.hashType !== 'type' || !/^0x[0-9a-f]{40}$/i.test(ownerLock.args))) fail('unsupported owner lock');
   const template = recovery.withdrawal_template;
   if (!template || template.op !== 5 || BigInt(template.quantity) <= 0n) fail('recovery bundle has no positive owner withdrawal');
   if (recovery.entitlement_total !== recovery.custody_amount) fail('replayed entitlement total differs from the custody xUDT amount');
@@ -815,6 +818,15 @@ async function withdraw(args, mode = 'legacy') {
     xudtType,
     camelScript(markerCell.output.type),
   ]);
+  if (omni) {
+    const {isolatedOmni}=isolatedProfile;
+    if(bundle.init_tx_hash!=='0xe4980356eadc4de3fe6f42cea44e91c8fbaa4270a87b065b92fa078ddedc28af'||
+      custodyLock.codeHash!==isolatedOmni.custodyCode) fail('wrong isolated OmniLock market');
+    const point=isolatedOmni.codePoint;
+    const cell=await requireLiveCell(node,{tx_hash:point.txHash,index:point.index},'pinned OmniLock executable');
+    if(ckbHashHex(sdk.utils,Buffer.from(cell.data.slice(2),'hex'))!==isolatedOmni.codeHash) fail('OmniLock executable mismatch');
+    scriptDeps.push(scriptOutPointDep(point.txHash,point.index));
+  }
   const minExternalCapacity = occupiedCapacity(ownerLock, xudtType, 16);
   const minChangeCapacity = occupiedCapacity(ownerLock, null, 0);
   const externalCapacity = minExternalCapacity;
@@ -878,7 +890,10 @@ async function withdraw(args, mode = 'legacy') {
     const {verifyInitializationSignature} = await import('./initialization-signature.ts');
     const signed = ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(JSON.parse(fs.readFileSync(args.signed, 'utf8'))));
     const reviewed = ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(rpcSnake(tx)));
-    verifyInitializationSignature(reviewed, signed, [
+    if(omni){
+      const {IsolatedOmniClient,verifyIsolatedOmniSignature}=await import('./isolated-omnilock.ts');
+      await verifyIsolatedOmniSignature(reviewed,signed,ccc.Script.from(ownerLock),2,new IsolatedOmniClient());
+    }else verifyInitializationSignature(reviewed, signed, [
       {lock: custodyLock}, {lock: custodyLock}, {lock: ownerLock},
     ], 2, bundle.owner_lock_hash);
     tx.witnesses = signed.witnesses;

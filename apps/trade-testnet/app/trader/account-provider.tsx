@@ -4,7 +4,8 @@ import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,u
 import {useCcc,useSigner} from '@ckb-ccc/connector-react';
 import {ccc} from '@ckb-ccc/core';
 import {supportedLock,PUDGE_GENESIS,pudgeRpc,type RpcCell} from './rpc';
-import {deriveTradeFunding,PUDGE_TRADE_CHANGE_CAPACITY,PUDGE_TRADE_FEE} from '../../lib/v2-engine/market-capacity.ts';
+import {changeCapacity,isIsolatedOmni} from '../../lib/v2-engine/isolated-omnilock';
+import {deriveTradeFunding,PUDGE_TRADE_FEE} from '../../lib/v2-engine/market-capacity.ts';
 import {PUDGE_GATE2_ANCHOR} from '../../lib/v2-engine/pudge-public-registry.ts';
 import type {FundingHint} from '../../lib/v2-engine/multi-funding.ts';
 import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending.ts';
@@ -12,7 +13,7 @@ import {fundingReservations} from '../../lib/v2-engine/funding-reservations-clie
 
 type State='disconnected'|'connecting'|'connection-timeout'|'connection-rejected'|'checking'|'ready'|'wrong-network'|'unsupported'|'error';
 type BalanceState='idle'|'refreshing'|'ready'|'indexer-lag'|'error';
-type AccountValue={state:State;balanceState:BalanceState;address:string;owner:string;totalCapacity:string;eligibleCapacity:string;availableToTrade:string;fundingHint?:FundingHint;hasFundingCell:boolean;error:string;connect:()=>void;refresh:(minimumHeight?:bigint)=>Promise<void>};
+type AccountValue={state:State;balanceState:BalanceState;address:string;owner:string;profile?:'isolated-omnilock';totalCapacity:string;eligibleCapacity:string;availableToTrade:string;fundingHint?:FundingHint;hasFundingCell:boolean;error:string;connect:()=>void;refresh:(minimumHeight?:bigint)=>Promise<void>};
 const emptyBalance={totalCapacity:'',eligibleCapacity:'',availableToTrade:'',hasFundingCell:false,fundingHint:undefined as FundingHint|undefined};
 const AccountContext=createContext<AccountValue>({state:'disconnected',balanceState:'idle',address:'',owner:'',...emptyBalance,error:'',connect:()=>{},refresh:async()=>{}});
 const RESERVED_OUTPOINT=`${PUDGE_GATE2_ANCHOR.txHash.toLowerCase()}:${BigInt(PUDGE_GATE2_ANCHOR.index)}`;
@@ -67,13 +68,13 @@ async function readBalance(script:{codeHash:string;hashType:string;args:string},
   assertWalletFundingAvailable(localStorage,PUDGE_GENESIS,owner);
   const afterReservations=await fundingReservations(PUDGE_GENESIS,owner);
   if(eligible.some(cell=>afterReservations.has(`${cell.out_point.tx_hash.toLowerCase()}:${BigInt(cell.out_point.index)}`)))throw Error('Funding reservations changed during balance refresh');
-  const funding=deriveTradeFunding(proposal?BigInt(proposal.output.capacity):0n,PUDGE_TRADE_CHANGE_CAPACITY,PUDGE_TRADE_FEE);
+  const funding=deriveTradeFunding(proposal?BigInt(proposal.output.capacity):0n,changeCapacity(script as ccc.ScriptLike),PUDGE_TRADE_FEE);
   return {totalCapacity:total.toString(),eligibleCapacity:eligibleCapacity.toString(),availableToTrade:funding.availableToTrade.toString(),hasFundingCell:funding.hasFundingCell,fundingHint:proposal?{txHash:proposal.out_point.tx_hash,index:proposal.out_point.index,owner:ccc.Script.from(script as ccc.ScriptLike).hash(),genesis:PUDGE_GENESIS}:undefined};
 }
 
 export default function AccountProvider({children}:{children:React.ReactNode}){
   const signer=useSigner(),{client,isOpen,open}=useCcc();
-  const [identity,setIdentity]=useState<{state:State;address:string;owner:string;error:string}>({state:'checking',address:'',owner:'',error:''});
+  const [identity,setIdentity]=useState<Pick<AccountValue,'state'|'address'|'owner'|'profile'|'error'>>({state:'checking',address:'',owner:'',error:''});
   const [balance,setBalance]=useState({...emptyBalance,state:'idle' as BalanceState,error:''});
   const requestRefresh=useRef<(minimumHeight?:bigint)=>Promise<void>>(async()=>{});
   const inFlight=useRef<Promise<void>|undefined>(undefined);
@@ -144,7 +145,7 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
           ?'wrong-network':supportedLock(script)?'ready':'unsupported';
         if(verifiedOwner!==owner)setBalance({...emptyBalance,state:'refreshing',error:''});
         verifiedOwner=state==='ready'?owner:'';
-        setIdentity({state,address,owner:verifiedOwner,error:''});
+        setIdentity({state,address,owner:verifiedOwner,error:'',profile:state==='ready'&&isIsolatedOmni(script,PUDGE_GENESIS)?'isolated-omnilock':undefined});
         if(state!=='ready'){
           setBalance({...emptyBalance,state:'idle',error:''});
           return;

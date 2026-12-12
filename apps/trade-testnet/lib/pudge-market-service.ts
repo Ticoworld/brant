@@ -1,3 +1,4 @@
+import {isolatedOmni,isIsolatedOmni} from './v2-engine/isolated-omnilock.ts';
 import {marketNetwork} from './v2-engine/market-network-server.ts';
 import {randomUUID} from 'node:crypto';
 import {mkdir,readFile,rename,rm,stat,writeFile} from 'node:fs/promises';
@@ -328,7 +329,8 @@ export function verifyBatchBuy(previous:Transaction,custodyPrevious:Transaction,
   let allocated=0n,cost=0n,fees=0n;
   const executions=funding.map(({output,data},index)=>{
     const lock=output.lock,buyer=next.outputs[index+4],owner=scriptHash(lock),update=updates.get(owner);
-    if(lock.code_hash.toLowerCase()!=='0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8'||lock.hash_type!=='type'||!/^0x[0-9a-f]{40}$/i.test(lock.args)||!sameScript(lock,buyer.lock)||output.type||buyer.type||data!=='0x'||next.outputs_data[index+4]!=='0x')throw Error('Batch Buy funding identity mismatch');
+    const isolatedOwner=identity.market.codeHash===isolatedOmni.marketCode&&isIsolatedOmni({codeHash:lock.code_hash,hashType:lock.hash_type,args:lock.args},'0x'+identity.custody.args.slice(130,194));
+    if((!isolatedOwner&&(lock.code_hash.toLowerCase()!=='0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8'||lock.hash_type!=='type'||!/^0x[0-9a-f]{40}$/i.test(lock.args)))||!sameScript(lock,buyer.lock)||output.type||buyer.type||data!=='0x'||next.outputs_data[index+4]!=='0x')throw Error('Batch Buy funding identity mismatch');
     const field=(offset:number)=>readLE('0x'+metadata.slice(2+48*index+offset,18+48*index+offset));
     const quantity=field(0),maximum=field(16),fee=field(32);
     if(!update||quantity<=0n||update.newBalance-update.oldBalance!==quantity||update.newRevision!==update.oldRevision+1n)throw Error('Batch Buy owner or entitlement mismatch');

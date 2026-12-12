@@ -55,9 +55,13 @@ export default function SwapPanel({market,tokenBalance,tokenBalanceState,ckbBala
   const inputUnit=side==='buy'?'CKB':market.token.symbol,outputUnit=side==='buy'?market.token.symbol:'CKB';
   const inputBalance=side==='buy'?(!ckbCurrent&&ckbBalance!==null?`${ckbAvailable} · ${locale==='zh-CN'?'上次验证':'Last verified'}`:ckbAvailable):`${tokenAvailable} ${market.token.symbol}`;
   const inputActions=side==='buy'?budgetActions:sellPresets;
-  const capacityRequired=(side==='buy'?quoteState.amount:0n)+PUDGE_TRADE_CHANGE_CAPACITY+FEE;
+  const changeCapacity=account.profile==='isolated-omnilock'?PUDGE_TRADE_CHANGE_CAPACITY+200_000_000n:PUDGE_TRADE_CHANGE_CAPACITY;
+  const capacityRequired=(side==='buy'?quoteState.amount:0n)+changeCapacity+FEE;
   const totalRequired=side==='buy'?quoteState.amount+FEE:(quoteState.amount>FEE?quoteState.amount-FEE:0n);
   return <aside className={`min-w-0 rounded-[5px] border border-[var(--hover)] bg-[var(--surface)] p-4 sm:p-5 ${className}`}>
+    {account.profile==='isolated-omnilock'&&<p className="mb-4 break-all text-xs text-[var(--ink-2)]">
+      Isolated MetaMask OmniLock (data1). Fund this address only on the isolated CKB chain. Standard CCC MetaMask uses a different CKB address. <strong>{account.address}</strong>
+    </p>}
     <div aria-label={locale==='zh-CN'?'交易方向':'Trade direction'} className="mb-5 grid grid-cols-2 gap-1 rounded-[4px] border border-[var(--line)] bg-[var(--bg)] p-1">
       {(['buy','sell'] as const).map(value=><button key={value} type="button" aria-pressed={side===value} onClick={()=>sideChange(value)} className={`min-h-9 rounded-[3px] text-[12px] font-semibold transition-colors ${side===value?(value==='buy'?'bg-[var(--buy)] text-[var(--on-buy)]':'bg-[var(--sell)] text-[var(--on-sell)]'):'text-[var(--ink-2)] hover:bg-[var(--raised)]'}`}>{copy(locale,value)}</button>)}
     </div>
@@ -81,7 +85,7 @@ export default function SwapPanel({market,tokenBalance,tokenBalanceState,ckbBala
     <button type="button" disabled={disabled||walletReady&&reviewStatus==='updating'} aria-busy={busy||walletState==='connecting'||walletState==='checking'} onClick={()=>walletReady?void onTrade(side,quoteState.quantity,quoteState.amount):account.connect()} className={`mt-4 min-h-12 w-full rounded-[4px] text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${side==='buy'?'bg-[var(--buy)] text-[var(--on-buy)] hover:bg-[var(--buy)]':'bg-[var(--sell)] text-[var(--on-sell)] hover:bg-[var(--sell)]'}`}>
       {action}
     </button>
-    {busy&&<p role="status" className="mt-2 text-xs text-[var(--ink-2)]">{tradeStatus==='awaiting-wallet'?copy(locale,'walletApproval'):tradeStatus==='broadcasting'?'Submitting trade…':'Preparing trade…'}</p>}
+    {busy&&<p role="status" className="mt-2 text-xs text-[var(--ink-2)]">{tradeStatus==='awaiting-wallet'?(account.profile==='isolated-omnilock'?'Approve in MetaMask':copy(locale,'walletApproval')):tradeStatus==='broadcasting'?'Submitting trade…':'Preparing trade…'}</p>}
     {executionStatus}
     <p className="mb-0 mt-3 text-[10px] leading-5 text-[var(--faint)]">{market.token.metadata==='off-chain-testnet-registry'?copy(locale,'registryDescription'):market.token.description||copy(locale,'metadataUnavailable')}</p>
   </aside>;

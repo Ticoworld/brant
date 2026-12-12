@@ -1,3 +1,4 @@
+import {getIsolatedOmniMarket} from './isolated-omnilock-market.ts';
 import {getAtomicCatalogMarket,listAtomicCatalog} from './atomic-market-catalog.ts';
 import {marketNetwork} from './market-network-server.ts';
 import {verifyLaunchMetadata} from './launch-metadata.ts';
@@ -50,7 +51,10 @@ async function verifyCandidate(store: ReturnType<typeof openConfiguredSharedLaun
 }
 
 export async function getCatalogMarket(market: string, includeExecution = false) {
-  if (!marketHash.test(market) || !process.env.BRANT_LAUNCH_SQLITE_PATH) return null;
+  if (!marketHash.test(market)) return null;
+  const isolated=await getIsolatedOmniMarket(readRpc);
+  if(isolated?.market===market)return includeExecution?isolated:{...isolated,execution:undefined};
+  if(!process.env.BRANT_LAUNCH_SQLITE_PATH)return null;
   const store = openConfiguredSharedLaunchStore();
   try {
     const encoded = store.publicationCandidate(genesis, market);
@@ -65,6 +69,8 @@ export async function getCatalogMarket(market: string, includeExecution = false)
 
 let listing: Promise<Awaited<ReturnType<typeof loadCatalog>>> | undefined;
 async function loadCatalog(after: string) {
+  const isolated=await getIsolatedOmniMarket(readRpc);
+  if(isolated){const {execution,...display}=isolated;return {markets:after<display.market?[display]:[],next:null};}
   if (!process.env.BRANT_LAUNCH_SQLITE_PATH) return {markets: [], next: null};
   const store = openConfiguredSharedLaunchStore();
   try {

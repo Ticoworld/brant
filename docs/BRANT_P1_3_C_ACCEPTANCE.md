@@ -1,0 +1,47 @@
+# P1.3-C wallet-connected application acceptance
+
+**Status PARTIAL.** PM authorized bounded isolated integration from `da89320df9f6ec407500c2d64d732e98d5f5a05f`. Founder wallet acceptance and the JoyID native lifecycle remain open.
+
+## Local sessions
+
+| Session | Address | Scope |
+| --- | --- | --- |
+| UTXO Global | [Legacy RVK market](http://127.0.0.1:3151/market/pudge-xudt) | Existing standard-lock Pudge flow. Each public transaction requires separate founder approval. |
+| MetaMask | [Isolated ATM market](http://127.0.0.1:3152/market/0x7c612b86b837d5edcd7dbbcf5873103cc4cdc992149b8a60a5861f67fac400a9) | CKB dev chain on loopback RPC port 19234, genesis `0xe2924e67146db15d48fd7107f6a3d11d87daefac442251abe5a615a191467b6c`. |
+| Independent signer | [Isolated OmniLock review signer](http://127.0.0.1:3153/?isolated-omnilock=1) | Static files and direct CKB RPC. Exports a signed review for separate CLI verification and submission. |
+| JoyID | Isolated market wallet chooser | Connection preflight only. Treat a real passkey ceremony as a separate qualification row. |
+
+The isolated node is a copy of the P1.3-B evidence chain. Its original spec file is referenced by absolute path to preserve the exact stored spec hash. The isolated app configuration is in `%LOCALAPPDATA%/Brant-P13C/isolated.json`. Development-only configuration enables the captured initialization and the alternative wallet profile. The production configuration keeps its existing wallet and market paths.
+
+The isolated MetaMask profile uses `data1` with the pinned OmniLock executable hash and args `0x12 ‖ EVM address ‖ 0x00`. Standard CCC MetaMask Pudge addresses use the vendor `type` hash. The two profiles derive distinct CKB locks, addresses, balances and custody owners from the same EVM address. Use the isolated CKB address displayed in Brant for isolated funding and recovery.
+
+## Verified regression
+
+- An injected MetaMask-shaped EIP-6963 provider rejected a reviewed Buy without a journal entry or submission. A fresh in-memory EVM signer then approved trades through the actual app against native CKB funding on the cloned chain. Buy `0x67be1b15db773543fab2a8d3b6e8f18fa2c61417718ce57c6ac4e548595c36f8`, Sell `0x6fe92e49220af1ca2ab49fcbb9c49cbfac119f573a735d1e8e354dfbec425feb`, and a second Buy `0xb6143170cb13f8902690adc250fee1c05037a908212f39a715769d31049f021e` committed and were checked against canonical block hashes.
+- The independent collector scanned 53 canonical blocks, verified eight custody transitions and prepared a one-ATM withdrawal. The static signer loaded the unsigned review and checked its isolated market and executable. The review is `%LOCALAPPDATA%/Brant-P13C/accepted-recovery-1797079973331/review.json`. The regression signer was disposable and in-memory. Use a new owner-operated position for the real signing and submission check.
+- Standard-lock browser regression covered account switching, disconnect, wrong network, stale state, and funding reservations with an injected UTXO Global provider. The standalone legacy wallet and registered-market tests passed. Founder-operated UTXO Global rejection, Buy and Sell still require acceptance.
+- The isolated browser chooser listed JoyID. No passkey ceremony was run.
+
+## Founder acceptance checklist
+
+1. **UTXO Global.** Open the legacy RVK preview in desktop Chromium with a funded disposable standard-lock Pudge account. Record browser and wallet versions. Connect, check the displayed CKB account and balance, switch accounts and return, check wrong-network handling, then disconnect and reconnect. Review one Buy and reject it in the extension. Verify no new transaction or pending record. After separate approval for the exact public Buy, approve it in the wallet and wait for canonical reconciliation. Repeat the separate approval and reconciliation for one Sell. Record transaction hashes, amounts, fees, balances and entitlement. Reuse the WO2 exit evidence for the legacy recovery row.
+2. **Isolated MetaMask.** Connect a disposable account in the isolated ATM preview and record its displayed `data1` CKB address and owner lock hash. Use isolated test capacity only. To fund it without a wallet key, configure the cloned node's block assembler to the displayed `data1` code hash and args, restart the cloned node with its existing spec and indexer, and generate blocks only after checking the exact genesis. Verify a live plain Cell under the wallet's full lock. One Cell of 250 CKB or more covers the small regression trades and the later withdrawal. A Buy requires the quote plus 63 CKB retained change and the 0.01 CKB fee. Reject one prompt, then separately approve a one-ATM Buy and a one-ATM Sell through Brant's exact review and MetaMask personal-sign prompt. After each approval, mine locally, verify its canonical receipt, reconcile the position, and check the account state after reload. Leave one ATM in custody for recovery by approving one fresh Buy if needed.
+3. **Independent recovery.** Use the same isolated `data1` owner, a live plain Cell of at least 207.01 CKB, and the independently collected canonical history. Inspect destination, amount, root, change, fee and raw hash. Import the unsigned review in the static signer, connect MetaMask and individually approve its personal-sign prompt. Export the signed JSON. Submit only that exact review through the CLI after a separate owner decision and record the canonical withdrawal and reconciled position. Brant's app server can be stopped for the complete recovery check.
+4. **JoyID.** Record chooser availability and, when separately proceeding with the real passkey ceremony, use a disposable P-256 main credential. Record the actual lock, network and browser before any signing. The recovered fixture admits the isolated OmniLock profile and standard secp, and this app integration provides no JoyID trade or recovery route. The retained historical JoyID binaries and live replacement hashes are documented in P1.3-B. Native acceptance still requires qualification of the exact JoyID executable set and the real main-key witness. Subkeys and BTC profiles are outside this acceptance session.
+
+## Independent recovery commands
+
+Use a new local evidence directory and the pinned native recovery verifier. Use the custody and token scripts from the canonical initialization and the connected user's full `data1` lock. The review CLI accepts public lock and transaction data.
+
+```powershell
+$cli = 'apps/trade-testnet/lib/v2-engine/pudge-recover.cjs'
+$rpc = 'http://127.0.0.1:19234/'
+$init = '0xe4980356eadc4de3fe6f42cea44e91c8fbaa4270a87b065b92fa078ddedc28af'
+$env:ROVEKO_PROOF_BINARY = (Resolve-Path 'labs/trade-v2-token/gate2/browser-proof/target/release/trade-v2-recovery.exe').Path
+node --experimental-strip-types $cli collect-blocks --node $rpc --init $init --owner $ownerHash --custody-lock custody.json --xudt-type token.json --out history.json --max-blocks 256
+node --experimental-strip-types $cli prepare-withdrawal --node $rpc --bundle history.json --owner-lock owner.json --funding-outpoint $fundingOutpoint --out review.json
+node --experimental-strip-types $cli submit-signed-withdrawal --node $rpc --bundle history.json --owner-lock owner.json --funding-outpoint $fundingOutpoint --signed signed.json --out receipt.json --mine
+node --experimental-strip-types $cli verify-withdrawal --node $rpc --report receipt.json
+```
+
+The isolated static signer is built with `node exit-signer/build.cjs <new-output-dir> --isolated-omnilock` from `apps/trade-testnet` and served from that directory on `127.0.0.1:3153`. Its connection policy allows only the isolated CKB RPC. Run the final two commands after the exact signed review is available and the owner has approved submission. The CLI replays the bundle, rebuilds the review against live inputs, verifies the signature and estimates the CKB script before submission.
