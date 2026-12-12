@@ -1,6 +1,6 @@
 # Phase 1 / P1.3 — Wallet compatibility
 
-**Status** Draft for PM review. Implementation requires separate authorization.
+**Status** Implementation authorized from `d01310f`. See the [qualification and contract decision](BRANT_P1_3_QUALIFICATION.md) for the current result and remaining gates.
 
 ## Outcome
 

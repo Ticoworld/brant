@@ -30,7 +30,7 @@ try{
    }return {jsonrpc:'2.0',id:call.id,result};};
   await route.fulfill({json:Array.isArray(request)?await Promise.all(request.map(response)):await response(request)});
  });
- await page.addInitScript(addresses=>{let connected=false,current=0;const listeners=new Map();window.fixture={signs:0,switchAccount(n){current=n;listeners.get('accountsChanged')?.([addresses[n]]);},disconnect(){connected=false;listeners.get('accountsChanged')?.([]);}};window.utxoGlobal={ckbSigner:{connect:async()=>{connected=true;},isConnected:async()=>connected,getNetwork:async()=>'nervos_testnet',getAccount:async()=>[addresses[current]],getPublicKey:async()=>[],on:(n,f)=>listeners.set(n,f),removeListener:n=>listeners.delete(n),signTransaction:async()=>{window.fixture.signs++;throw Error('Fixture wallet rejection');}}};},addresses);
+ await page.addInitScript(addresses=>{let connected=false,current=0;const listeners=new Map();window.fixture={signs:0,accountUnavailable:false,switchAccount(n){current=n;listeners.get('accountsChanged')?.([addresses[n]]);},disconnect(){connected=false;listeners.get('accountsChanged')?.([]);}};window.utxoGlobal={ckbSigner:{connect:async()=>{connected=true;},isConnected:async()=>connected,getNetwork:async()=>'nervos_testnet',getAccount:async()=>{if(window.fixture.accountUnavailable)throw Error('Fixture account unavailable');return [addresses[current]];},getPublicKey:async()=>[],on:(n,f)=>listeners.set(n,f),removeListener:n=>listeners.delete(n),signTransaction:async()=>{window.fixture.signs++;throw Error('Fixture wallet rejection');}}};},addresses);
  await page.goto((process.env.ROVEKO_URL||'http://127.0.0.1:3029')+'/portfolio');
  await page.getByRole('button',{name:'Connect Wallet',exact:true}).first().click();await page.getByText(/UTXO\s*Global/i).first().click();await page.getByRole('button',{name:'CKB CKB',exact:true}).click();
  const balance=label=>page.locator('.portfolio-balances').first().locator('.portfolio-balance').filter({hasText:label});
@@ -83,6 +83,14 @@ try{
  await page.getByText('The connected wallet is not using Pudge Testnet.').waitFor();
  assert.equal(await page.evaluate(()=>window.fixture.signs),0);
  wrong=false;await page.clock.fastForward(31000);
+ await balance('Total wallet CKB capacity').getByText('200 CKB',{exact:true}).waitFor();
+ await page.evaluate(()=>{window.fixture.accountUnavailable=true;});
+ await page.clock.fastForward(31000);
+ await page.getByText('Wallet or network data could not be loaded.', {exact:true}).first().waitFor();
+ assert.equal(await page.locator('.brant-wallet[title^=ckt]').count(),0);
+ assert.equal(await page.getByText('200 CKB',{exact:true}).count(),0);
+ await page.evaluate(()=>{window.fixture.accountUnavailable=false;});
+ await page.clock.fastForward(31000);
  await balance('Total wallet CKB capacity').getByText('200 CKB',{exact:true}).waitFor();
  await page.evaluate(()=>window.fixture.disconnect());await page.clock.fastForward(31000);
  await page.getByRole('button',{name:'Connect Wallet',exact:true}).first().waitFor();

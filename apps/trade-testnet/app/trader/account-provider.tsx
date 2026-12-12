@@ -126,6 +126,7 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
     setIdentity({state:'checking',address:'',owner:'',error:''});
     const update=async()=>{
       if(!current||document.hidden)return;
+      let identityVerified=false;
       setBalance(previous=>({...previous,state:'refreshing',error:''}));
       try{
         if(!await signer.isConnected()){
@@ -148,17 +149,21 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
           setBalance({...emptyBalance,state:'idle',error:''});
           return;
         }
+        identityVerified=true;
         const result=await readBalance(script,minimumHeight).catch(error=>{
           if(error instanceof IndexerAdvanced&&current&&!document.hidden)return readBalance(script,minimumHeight);
           throw error;
         });
         if(!current)return;
-        const [connected,latest]=await Promise.all([signer.isConnected(),signer.getRecommendedAddressObj()]);
+        identityVerified=false;
+        const connected=await signer.isConnected();
+        const latest=connected?await signer.getRecommendedAddressObj():undefined;
         if(!current)return;
-        if(!connected||latest.script.hash()!==owner){
+        if(!latest||latest.script.hash()!==owner){
           verifiedOwner='';
           setIdentity({state:connected?'checking':'disconnected',address:'',owner:'',error:''});
           setBalance({...emptyBalance,state:'idle',error:''});
+          retryNeeded=connected;
           return;
         }
         retryNeeded=false;retryDelay=2000;
@@ -166,8 +171,13 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
       }catch(cause){
         if(!current)return;
         const error=cause instanceof Error?cause.message:'Wallet verification failed';
-        if(!verifiedOwner)setIdentity({state:'error',address:'',owner:'',error});
         retryNeeded=true;
+        if(!identityVerified){
+          verifiedOwner='';
+          setIdentity({state:'error',address:'',owner:'',error});
+          setBalance({...emptyBalance,state:'error',error});
+          return;
+        }
         setBalance(previous=>({...previous,state:/index/i.test(error)?'indexer-lag':'error',error}));
       }
     };
