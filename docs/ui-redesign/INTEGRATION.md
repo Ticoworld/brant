@@ -17,3 +17,7 @@ The batch API returns a typed `batch` object alongside the existing review and s
 The production preview runs at `http://127.0.0.1:3168`. The standard production build keeps the design lab and batch feature disabled by default.
 
 The isolated preview binds to `127.0.0.1:3167`. The launch funding-reservations route requires `BRANT_LAUNCH_PROOF_ORIGIN=http://127.0.0.1:3167`, the existing absolute local SQLite path, and the isolated chain configuration. Use the exact host and port in the browser. Both disposable wallets received HTTP 200 from funding reservations, and the request with a different origin returned HTTP 403. Batch creation, joining and cancellation returned the expected typed participant state on the retained isolated chain.
+
+## Integration checks
+
+**VERIFIED:** The Webpack production build and its TypeScript check passed. The production preview served Markets, Portfolio, Activity and Launch. The design lab returned HTTP 404 with its flag off. The token contrast audit, Pudge proof security regression and WO13 browser regression passed. The browser evidence is in `labs/wo13-trade-experience/market-journey/browser-1797050303362/result.json`. The isolated API check covered funding and batch coordination through cancellation.
