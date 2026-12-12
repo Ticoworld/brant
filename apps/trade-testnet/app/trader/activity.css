@@ -46,3 +46,5 @@
 .activity-types button[data-kind="buy"][aria-pressed="true"]{background:var(--buy);border-color:var(--buy);color:var(--on-buy)}
 .activity-types button[data-kind="sell"][aria-pressed="true"]{background:var(--sell);border-color:var(--sell);color:var(--on-sell)}
 .activity-trade summary.activity-row::after{content:none}
+
+.activity-market small{margin-left:var(--s2);color:var(--ink-3);font-size:12px}

@@ -64,7 +64,7 @@ export function ActivityScreen(){
       <button type="button" onClick={()=>void refresh()} disabled={refreshing||query.loading}>{refreshing?t('Refreshing…','正在刷新…'):copy(locale,'reload')}</button>
     </header>
     <div className="activity-controls">
-      {selection.options.length>1?<label>{t('Market','市场')} <select aria-label="Activity market" value={selection.id} onChange={event=>selection.select(event.target.value)}>{selection.options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</select></label>:<span className="activity-market">{selection.options[0]?.label}</span>}
+      {selection.options.length>1?<label>{t('Market','市场')} <select aria-label="Activity market" value={selection.id} onChange={event=>selection.select(event.target.value)}>{selection.options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</select></label>:<span className="activity-market" title={t('The only market listed right now','目前仅有这一个市场')}>{selection.options[0]?.label} <small>{t('Only market listed','仅有一个市场')}</small></span>}
       {selection.error&&<p role="status">{selection.error}</p>}
       <div className="activity-scopes" role="group" aria-label={t('Activity scope','活动范围')}>
         <button type="button" aria-pressed={scope==='personal'} onClick={()=>setSelected('personal')}>{t('My activity','我的活动')}</button>
@@ -83,7 +83,7 @@ export function ActivityScreen(){
         <button type="button" onClick={account.connect} disabled={account.state==='checking'||account.state==='connecting'}>{copy(locale,'connect')}</button></div>
       : !rows||scope==='personal'&&!owner ? <p className="activity-empty" role="status">{query.loading?t('Loading trades…','正在加载链上成交历史…'):t('Trade history unavailable','成交历史暂不可用')}</p>
       : <>
-        {market&&<p className="activity-freshness" role="status">{query.error?t('Refresh failed · Last verified','刷新失败 · 上次验证'):t('Last verified','上次验证')} · <time dateTime={new Date(market.refreshedAt).toISOString()}>{new Date(market.refreshedAt).toLocaleString(locale)}</time></p>}
+        {market&&<p className="activity-freshness" role="status">{query.error?t('Refresh failed · Last updated','刷新失败 · 上次更新'):t('Updated','更新于')} · <time dateTime={new Date(market.refreshedAt).toISOString()}>{new Date(market.refreshedAt).toLocaleString(locale)}</time></p>}
         {rows.length>0 ? <>
           <div className="activity-row activity-columns" aria-hidden="true">{columns.map(label=><span key={label}>{label}</span>)}<span/></div>
           {rows.map(event=>{

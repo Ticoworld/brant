@@ -2,6 +2,7 @@
 
 import {formatTokenAmount,tokenScale} from '../../lib/v2-engine/denomination';
 import Link from 'next/link';
+import {useRouter} from 'next/navigation';
 import localFont from 'next/font/local';
 import {useEffect, useState} from 'react';
 import {useLocale} from '../i18n-provider';
@@ -62,6 +63,10 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
   const zh = locale === 'zh-CN';
   const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const router = useRouter();
+  const [wantsTrade, setWantsTrade] = useState(false);
+  useEffect(() => { setWantsTrade(new URLSearchParams(window.location.search).get('trade') === '1'); }, []);
+  useEffect(() => { if (wantsTrade && !loading && markets.length === 1 && catalog.length === 0) router.replace('/market/' + markets[0].id); }, [wantsTrade, loading, markets, catalog.length, router]);
   const term = markets.length + catalog.length > 1 ? search.trim().toLowerCase() : '';
   const shown = markets.filter(({token, pair}) => [token.name, token.symbol, pair].some(value => value.toLowerCase().includes(term)));
   const labels = zh
@@ -89,6 +94,7 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
           </button>}
         </div>
       </header>
+      {wantsTrade && !loading && total > 1 && <p className="b-banner" data-tone="info" role="status">{zh ? '请选择一个市场开始交易。' : 'Pick a market to start trading.'}</p>}
       <p className="discovery-how"><Formation/>{zh ? '价格来自各市场自己的曲线，不是订单簿。链确认后，交易才算完成。' : 'Prices come from each market’s own curve, not an order book. A trade counts only once the chain confirms it.'}</p>
       <section className="discovery-list" aria-label={zh ? '市场列表' : 'Market listings'} aria-busy={loading || refreshing}>
         {shown.length > 0 && <div className="discovery-columns" aria-hidden="true">
@@ -129,7 +135,7 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
               <Link className="discovery-trade b-btn b-btn--brand" href={'/market/'+market.id}>{copy(locale,'trade')}<ArrowRightIcon/></Link>
             </div>
             <div className="discovery-provenance">
-              <span className="discovery-state" data-verified={!checkpoint}><i aria-hidden="true"/>{checkpoint ? (zh ? '市场检查点' : 'Market checkpoint') : (zh ? '成交历史已验证' : 'History verified')} · {zh ? '读取时间' : 'Market read'} <time dateTime={date.toISOString()}>{date.toLocaleString(locale,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</time></span>
+              <span className="discovery-state" data-verified={!checkpoint}><i aria-hidden="true"/>{checkpoint ? (zh ? '使用最近快照' : 'Showing last snapshot') : (zh ? '成交记录已核对' : 'Trades checked on chain')} · {zh ? '更新于' : 'Updated'} <time dateTime={date.toISOString()}>{date.toLocaleString(locale,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</time></span>
               <details>
                 <summary>{zh ? '市场来源' : 'Where this data comes from'}</summary>
                 <p>{zh ? '登记显示名称' : 'Registry display name'} · {market.token.name}</p>
