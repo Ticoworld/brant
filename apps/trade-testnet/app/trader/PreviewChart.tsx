@@ -6,6 +6,7 @@ import type {MarketData, TradeEvent} from './types';
 import {buildVerifiedPriceSeries, intervals, executionKey, type PriceBar, type Timeframe} from './verified-price-series';
 import {formatCkb} from './rpc';
 import {chartColors,useThemeKey} from '../design/chart-theme';
+import {ExternalIcon,RefreshIcon} from '../design/icons';
 import {formatTokenAmount,tokenScale} from '../../lib/v2-engine/denomination';
 
 
@@ -110,7 +111,7 @@ export default function PreviewChart({market, zh, loading, stale}: {
     <section className="preview-card preview-chart" aria-labelledby="preview-chart-title">
       <div className="preview-card-heading">
         <h2 id="preview-chart-title">{zh ? '价格图表' : 'Price chart'}</h2>
-        {series && <button className="preview-chart-fit" type="button" onClick={() => reset.current()}>{zh ? '重置视图' : 'Reset view'} ↺</button>}
+        {series && <button className="preview-chart-fit" type="button" onClick={() => reset.current()}><RefreshIcon/>{zh ? '重置视图' : 'Reset view'}</button>}
       </div>
       <div className="preview-chart-toolbar">
         <p id="preview-price-basis">{zh ? '已验证交易形成的边际买入价' : 'Marginal Buy price from verified trades'}</p>
@@ -145,7 +146,7 @@ export function RecentTrades({market, zh}: {market: MarketData | null; zh: boole
   return <section className="preview-card preview-recent" aria-labelledby="preview-recent-title">
     <div className="preview-card-heading">
       <h2 id="preview-recent-title">{zh ? '最近成交' : 'Recent trades'}</h2>
-      <a href="/activity">{zh ? '查看活动' : 'View activity'} ↗</a>
+      <a href="/activity">{zh ? '查看活动' : 'View activity'}<ExternalIcon/></a>
     </div>
     {rows.length ? <table role="table">
       <thead><tr>{(zh ? ['时间','方向','数量','金额','成交均价','交易'] : ['Time','Side','Quantity','Amount','Average price','Transaction']).map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
@@ -157,7 +158,7 @@ export function RecentTrades({market, zh}: {market: MarketData | null; zh: boole
           <td role="cell">{formatTokenAmount(BigInt(event.quantity),market?.token.decimals??0)} {symbol}</td>
           <td role="cell">{formatCkb(event.amountShannons)} CKB</td>
           <td role="cell">{averagePrice(event,market?.token.decimals??0).toLocaleString(locale,{maximumFractionDigits:8})} CKB/{symbol}</td>
-          <td role="cell"><a aria-label={(zh ? '交易浏览器 ' : 'Transaction explorer ') + executionKey(event)} href={'https://pudge.explorer.nervos.org/transaction/' + event.hash} target="_blank" rel="noreferrer">↗</a></td>
+          <td role="cell"><a aria-label={(zh ? '交易浏览器 ' : 'Transaction explorer ') + executionKey(event)} href={'https://pudge.explorer.nervos.org/transaction/' + event.hash} target="_blank" rel="noreferrer"><ExternalIcon/></a></td>
         </tr>;
       })}</tbody>
     </table> : <p className="preview-chart-caption">{zh ? '暂无已验证成交记录' : 'Verified trades unavailable'}</p>}

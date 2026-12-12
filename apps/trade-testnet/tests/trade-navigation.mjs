@@ -63,7 +63,7 @@ export async function verifyTradeNavigation(browser, base) {
         await page.getByText('Roveko Genesis', {exact: true}).waitFor();
         await page.getByText('Buy price', {exact:true}).first().waitFor();
         assert.equal(await page.getByText('CKB/RVK',{exact:true}).count(),2);
-        await page.getByText('Market provenance',{exact:true}).click();
+        await page.getByText('Where this data comes from',{exact:true}).click();
         await page.getByText(/Snapshot block/).waitFor();
         await page.getByText(/Market read/).waitFor();
         failDisplay = true;

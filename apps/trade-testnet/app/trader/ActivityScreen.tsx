@@ -6,6 +6,7 @@ import localFont from 'next/font/local';
 import {useEffect,useMemo,useState} from 'react';
 import {useLocale} from '../i18n-provider';
 import {transactionStatus} from '../../lib/r7-transaction-status';
+import {ExternalIcon} from '../design/icons';
 import {activityRows,averageShannons,readActivityAttempts,type Filter,type LocalAttempt,type Scope} from './activity-data';
 import {useAccount} from './account-provider';
 import {copy} from './copy';
@@ -63,15 +64,15 @@ export function ActivityScreen(){
       <button type="button" onClick={()=>void refresh()} disabled={refreshing||query.loading}>{refreshing?t('Refreshing…','正在刷新…'):copy(locale,'reload')}</button>
     </header>
     <div className="activity-controls">
-      <label>Market <select aria-label="Activity market" value={selection.id} onChange={event=>selection.select(event.target.value)}>{selection.options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
+      {selection.options.length>1?<label>{t('Market','市场')} <select aria-label="Activity market" value={selection.id} onChange={event=>selection.select(event.target.value)}>{selection.options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</select></label>:<span className="activity-market">{selection.options[0]?.label}</span>}
       {selection.error&&<p role="status">{selection.error}</p>}
       <div className="activity-scopes" role="group" aria-label={t('Activity scope','活动范围')}>
         <button type="button" aria-pressed={scope==='personal'} onClick={()=>setSelected('personal')}>{t('My activity','我的活动')}</button>
         <button type="button" aria-pressed={scope==='market'} onClick={()=>setSelected('market')}>{t('Market trades','市场成交')}</button>
       </div>
-      <label>{t('Trade type','成交类型')} <select value={filter} onChange={event=>setFilter(event.target.value as Filter)}>
-        <option value="all">{t('All trades','全部成交')}</option><option value="buy">{copy(locale,'buy')}</option><option value="sell">{copy(locale,'sell')}</option>
-      </select></label>
+      <div className="activity-scopes activity-types" role="group" aria-label={t('Trade type','成交类型')}>
+        {(['all','buy','sell'] as Filter[]).map(kind=><button key={kind} type="button" data-kind={kind} aria-pressed={filter===kind} onClick={()=>setFilter(kind)}>{kind==='all'?t('All','全部'):copy(locale,kind)}</button>)}
+      </div>
     </div>
     {attempts.length>0&&<section className="activity-surface activity-local" aria-label={t('Local transactions','本地交易')}>
       <h2>{t('Transactions to check','待核查的交易')}</h2>
@@ -96,7 +97,7 @@ export function ActivityScreen(){
                 <span>{formatCkb((BigInt(event.amountShannons)*tokenScale(market?.token.decimals??0))/BigInt(event.quantity))} CKB/{symbol}</span>
                 <time dateTime={date.toISOString()}>{date.toLocaleString(locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time>
                 <span className="activity-confirmed">{copy(locale,'confirmed')}</span>
-                <span className="activity-chevron" aria-label={t('Transaction details','交易详情')}>⌄</span>
+                <span className="activity-toggle" aria-hidden="true"/>
               </summary>
               <dl className="activity-details">
                 <div><dt>{t('Transaction hash','交易哈希')}</dt><dd>{event.hash}</dd></div>
@@ -106,7 +107,7 @@ export function ActivityScreen(){
                 {event.executionIndex!==undefined&&<div><dt>{t('Execution index','成交序号')}</dt><dd>{event.executionIndex}</dd></div>}
                 <div><dt>{t('Confirmation time','确认时间')}</dt><dd>{date.toLocaleString(locale)}</dd></div>
               </dl>
-              <a className="activity-explorer" href={explorer(event.hash)} target="_blank" rel="noreferrer">{t('View on explorer','在浏览器中查看')} ↗</a>
+              <a className="activity-explorer" href={explorer(event.hash)} target="_blank" rel="noreferrer">{t('View on explorer','在浏览器中查看')}<ExternalIcon/></a>
             </details>;
           })}
         </>:<p className="activity-empty">{filter==='all'||!activityRows(market,scope,owner,'all')?.length?t('No trades yet','暂无成交'):t('No trades match this filter','没有符合筛选条件的成交')}</p>}
@@ -134,7 +135,7 @@ function AttemptRow({attempt,marketId}:{attempt:LocalAttempt;marketId:string}){
   };
   return <article className="activity-attempt">
     <div><strong>{trade?(zh?'交易':'Trade'):(zh?'提取':'Withdrawal')}</strong><p role="status">{labels[status]}</p></div>
-    <a href={explorer(attempt.hash)} target="_blank" rel="noreferrer" title={attempt.hash}>{attempt.hash.slice(0,12)}…{attempt.hash.slice(-8)} ↗</a>
+    <a href={explorer(attempt.hash)} target="_blank" rel="noreferrer" title={attempt.hash}>{attempt.hash.slice(0,12)}…{attempt.hash.slice(-8)}<ExternalIcon/></a>
     <button type="button" onClick={()=>void check()} disabled={status==='checking'}>{zh?'检查状态':'Check status'}</button>
     <Link href={trade?'/market/'+marketId:'/portfolio'}>{trade?(zh?'在交易页面处理':'Manage in Trade'):(zh?'在资产页面处理':'Reconcile in Portfolio')}</Link>
   </article>;

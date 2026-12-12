@@ -66,7 +66,7 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
   const shown = markets.filter(({token, pair}) => [token.name, token.symbol, pair].some(value => value.toLowerCase().includes(term)));
   const labels = zh
     ? ['买入价格', '卖出价格', '可用曲线储备', '可用库存']
-    : ['Buy price', 'Sell price', 'Spendable curve reserve', 'Available inventory'];
+    : ['Buy price', 'Sell price', 'CKB reserve', 'Tokens for sale'];
   const refreshListing = async () => {
     setRefreshing(true);
     try { await refresh?.(); } finally { setRefreshing(false); }
@@ -89,7 +89,7 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
           </button>}
         </div>
       </header>
-      <p className="discovery-how"><Formation/>{zh ? '每个市场按自己的价格曲线报价并成交，不是订单簿。每笔交易都会先在链上验证，再显示为已确认。' : 'Each market quotes and fills against its own price curve, not an order book. Trades show as confirmed only after on-chain verification.'}</p>
+      <p className="discovery-how"><Formation/>{zh ? '价格来自各市场自己的曲线，不是订单簿。链确认后，交易才算完成。' : 'Prices come from each market’s own curve, not an order book. A trade counts only once the chain confirms it.'}</p>
       <section className="discovery-list" aria-label={zh ? '市场列表' : 'Market listings'} aria-busy={loading || refreshing}>
         {shown.length > 0 && <div className="discovery-columns" aria-hidden="true">
           <span>{zh ? '市场' : 'Market'}</span>{labels.map(label => <span key={label}>{label}</span>)}<span/>
@@ -131,7 +131,7 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
             <div className="discovery-provenance">
               <span className="discovery-state" data-verified={!checkpoint}><i aria-hidden="true"/>{checkpoint ? (zh ? '市场检查点' : 'Market checkpoint') : (zh ? '成交历史已验证' : 'History verified')} · {zh ? '读取时间' : 'Market read'} <time dateTime={date.toISOString()}>{date.toLocaleString(locale,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</time></span>
               <details>
-                <summary>{zh ? '市场来源' : 'Market provenance'}</summary>
+                <summary>{zh ? '市场来源' : 'Where this data comes from'}</summary>
                 <p>{zh ? '登记显示名称' : 'Registry display name'} · {market.token.name}</p>
                 <p>{zh ? '代币类型哈希' : 'Token type hash'} <code>{market.token.typeHash}</code></p>
                 <p>{zh ? '快照区块' : 'Snapshot block'} {BigInt(market.tip.number).toLocaleString(locale)}</p>

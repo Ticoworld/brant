@@ -14,6 +14,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font-variant-numeric:tabular
 .b-btn:disabled{opacity:.5;cursor:not-allowed}
 .b-btn[aria-busy="true"]{cursor:progress}
 .b-btn--brand{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.b-btn--buy:hover:not(:disabled){background:var(--buy);border-color:var(--ink);filter:brightness(1.1)}
+.b-btn--sell:hover:not(:disabled){background:var(--sell);border-color:var(--ink);filter:brightness(1.1)}
 .b-btn--brand:hover:not(:disabled){background:var(--brand-strong);border-color:var(--brand-strong)}
 .b-btn--buy{background:var(--buy);border-color:var(--buy);color:var(--on-buy)}
 .b-btn--sell{background:var(--sell);border-color:var(--sell);color:var(--on-sell)}
@@ -48,3 +50,20 @@ body{margin:0;background:var(--bg);color:var(--ink);font-variant-numeric:tabular
 .trade-progress li[data-state="uncertain"] span{background:var(--warn);border-color:var(--warn);color:var(--bg)}
 
 summary{min-height:32px;padding-block:5px;box-sizing:border-box}
+
+/* Disclosure: no native carets anywhere. A square plus becomes a minus when open. */
+summary{list-style:none;display:flex;align-items:center;gap:var(--s2)}
+summary::-webkit-details-marker{display:none}
+summary::marker{content:""}
+details>summary::after,.activity-toggle::after{content:"";flex:none;margin-inline-start:auto;width:14px;height:14px;background:currentColor;
+  -webkit-mask:linear-gradient(#000,#000) center/100% 2px no-repeat,linear-gradient(#000,#000) center/2px 100% no-repeat;
+  mask:linear-gradient(#000,#000) center/100% 2px no-repeat,linear-gradient(#000,#000) center/2px 100% no-repeat}
+details[open]>summary::after{-webkit-mask:linear-gradient(#000,#000) center/100% 2px no-repeat;mask:linear-gradient(#000,#000) center/100% 2px no-repeat}
+/* Selects keep native behaviour but lose the system caret */
+select{appearance:none;-webkit-appearance:none;padding-inline-end:var(--s3)}
+/* Inline icons in links and quiet buttons */
+a>svg,button>svg{width:14px;height:14px;flex:none}
+:is(a,button):has(>svg:last-child:not(:only-child)){display:inline-flex;align-items:center;gap:6px}
+:is(a,button):has(>svg:first-child:not(:only-child)){display:inline-flex;align-items:center;gap:6px}
+
+.activity-trade[open] .activity-toggle::after{-webkit-mask:linear-gradient(#000,#000) center/100% 2px no-repeat;mask:linear-gradient(#000,#000) center/100% 2px no-repeat}

@@ -1,0 +1,79 @@
+/* Batch buy: flat panel, hairlines, no gradients. Tokens only. */
+.batch{margin-top:var(--s4);padding:var(--s5);border:1px solid var(--line);border-radius:var(--r-lg,8px);background:var(--surface);color:var(--ink-2);font-size:var(--fs-sm);overflow-wrap:anywhere}
+.batch-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);margin-bottom:var(--s3)}
+.batch-head h3{display:flex;align-items:center;gap:var(--s2);margin:0;font:600 var(--fs-lg) var(--font-display);color:var(--ink)}
+.batch-head h3 svg{color:var(--brand)}
+.batch-tag{padding:2px 8px;border:1px solid var(--brand-line);border-radius:var(--r-sm);color:var(--brand);font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.batch p{margin:0}
+.batch-intro{color:var(--ink-2);line-height:1.5}
+.batch-fields{display:grid;gap:var(--s3);margin:var(--s4) 0}
+.batch label{display:grid;gap:6px;color:var(--ink);font-weight:500}
+.batch input{min-height:var(--hit);padding:0 var(--s3);border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--sunken);color:var(--ink);font:500 var(--fs-lg) var(--font-ui);font-variant-numeric:tabular-nums}
+.batch input:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.batch small{color:var(--muted);font-weight:400;line-height:1.4}
+.batch-cta{width:100%;min-height:48px}
+.batch-or{display:flex;align-items:center;gap:var(--s3);margin:var(--s4) 0;color:var(--muted);font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em}
+.batch-or::before,.batch-or::after{content:"";flex:1;border-top:1px solid var(--line)}
+.batch-join{display:grid;gap:var(--s3)}
+
+.batch-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin:0 0 var(--s4);padding:0;list-style:none;border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden}
+.batch-steps li{display:flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 var(--s2);background:var(--raised);color:var(--muted);font-size:var(--fs-xs);font-weight:500;text-align:center}
+.batch-steps li+li{border-inline-start:1px solid var(--line)}
+.batch-steps li span{display:grid;place-items:center;flex:none;width:18px;height:18px;border:1px solid var(--line-strong);border-radius:var(--r-sm);font-size:11px;font-variant-numeric:tabular-nums}
+.batch-steps li span svg{width:12px;height:12px}
+.batch-steps li[data-state="done"]{color:var(--ink-2)}
+.batch-steps li[data-state="done"] span{border-color:var(--buy);color:var(--buy)}
+.batch-steps li[data-state="active"]{background:var(--brand-soft);color:var(--ink);font-weight:600}
+.batch-steps li[data-state="active"] span{border-color:var(--brand);background:var(--brand);color:var(--on-brand)}
+
+.batch-status{margin-bottom:var(--s3)}
+.batch-meter{display:grid;gap:var(--s2);margin-bottom:var(--s3)}
+.batch-segments{display:flex;gap:3px}
+.batch-segments i{flex:1;height:6px;min-width:8px;border-radius:1px;background:var(--line)}
+.batch-segments i[data-on]{background:var(--buy)}
+.batch-expiry{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);color:var(--muted)}
+.batch-expiry svg{width:16px;height:16px}
+.batch-clock{margin-inline-start:auto;color:var(--ink);font:600 var(--fs-md) var(--font-display);font-variant-numeric:tabular-nums}
+.batch-role{margin-bottom:var(--s3);color:var(--ink-2)}
+
+.batch-k{display:block;margin-bottom:4px;color:var(--muted);font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.06em}
+.batch-invite{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2) var(--s3);align-items:end;margin-bottom:var(--s3);padding:var(--s3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--sunken)}
+.batch-invite small{grid-column:1/-1}
+.batch-code,.batch-hash output{display:block;color:var(--ink);font:500 var(--fs-sm) var(--font-mono);word-break:break-all;line-height:1.4}
+.batch-copy{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:var(--hit);min-height:var(--hit);padding:0 var(--s2);border:1px solid var(--line-strong);border-radius:var(--r-md);background:transparent;color:var(--ink);font:500 var(--fs-xs) var(--font-ui);cursor:pointer}
+.batch-copy:hover{background:var(--hover)}
+.batch-copy svg{width:18px;height:18px}
+.batch-hash{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2) var(--s3);align-items:end;margin-bottom:var(--s3);padding:var(--s3);border:1px solid var(--line);border-radius:var(--r-md)}
+.batch-hash .batch-k{grid-column:1/-1;margin:0}
+
+.batch-terms{margin-bottom:var(--s3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--raised)}
+.batch-terms dl{margin:0}
+.batch-terms dl>div{display:flex;justify-content:space-between;gap:var(--s3);padding:10px var(--s3)}
+.batch-terms dl>div+div{border-top:1px solid var(--line)}
+.batch-terms dt{color:var(--muted)}
+.batch-terms dd{margin:0;color:var(--ink);font:600 var(--fs-md) var(--font-ui);font-variant-numeric:tabular-nums;text-align:end}
+.batch-terms .batch-dim dd{font-weight:500;color:var(--ink-2)}
+.batch-terms small{display:block;padding:10px var(--s3);border-top:1px solid var(--line)}
+
+.batch-actions{display:grid;gap:var(--s2);margin-top:var(--s2)}
+.batch-hint{color:var(--muted);line-height:1.45}
+.batch-fine{margin-top:var(--s3);color:var(--muted);line-height:1.45}
+.batch-busy{display:flex;align-items:center;gap:var(--s2);margin-top:var(--s3);color:var(--ink)}
+.batch-spin{width:14px;height:14px;border:2px solid var(--brand);border-inline-end-color:transparent;border-radius:50%;animation:batch-spin .8s linear infinite}
+@keyframes batch-spin{to{transform:rotate(360deg)}}
+.batch-error{margin-top:var(--s3)}
+.batch-guarantee{margin-top:var(--s4);border-top:1px solid var(--line);padding-top:var(--s2)}
+.batch-guarantee summary{cursor:pointer;color:var(--ink);font-weight:600}
+.batch-guarantee ul{margin:var(--s2) 0 0;padding-inline-start:var(--s4);display:grid;gap:var(--s2);line-height:1.45}
+
+@media (max-width:420px){
+  .batch{padding:var(--s4)}
+  .batch-steps li{font-size:11px;padding:0 4px;gap:4px}
+  .batch-steps li span{width:16px;height:16px}
+}
+@media (prefers-reduced-motion:reduce){.batch-spin{animation:none}}
+
+.batch-terms dl>div{padding:12px var(--s4)}
+.batch-terms small{padding:10px var(--s4)}
+.batch-invite,.batch-hash{padding:var(--s4)}
+.batch-status{padding:var(--s4)}
