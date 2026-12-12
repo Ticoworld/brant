@@ -1,0 +1,37 @@
+[
+  {
+    "pid": 9908,
+    "startupMs": 14513.215400000001,
+    "displayMs": 27900.8688,
+    "firstBuyProofMs": 3832.9667000000045,
+    "endToEndMs": 46247.20940000001
+  },
+  {
+    "pid": 30352,
+    "startupMs": 22950.288399999998,
+    "displayMs": 1496.488400000002,
+    "firstBuyProofMs": 999.2828999999911,
+    "endToEndMs": 25446.0657
+  },
+  {
+    "pid": 30180,
+    "startupMs": 16194.392399999997,
+    "displayMs": 660.8522999999986,
+    "firstBuyProofMs": 443.9222999999911,
+    "endToEndMs": 17299.1734
+  },
+  {
+    "pid": 28896,
+    "startupMs": 9218.334900000002,
+    "displayMs": 737.8963999999978,
+    "firstBuyProofMs": 501.5801999999967,
+    "endToEndMs": 10457.8223
+  },
+  {
+    "pid": 9500,
+    "startupMs": 21983.228900000002,
+    "displayMs": 914.4742999999871,
+    "firstBuyProofMs": 770.1038999999873,
+    "endToEndMs": 23667.814799999993
+  }
+]

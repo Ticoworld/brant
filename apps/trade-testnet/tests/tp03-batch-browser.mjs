@@ -18,6 +18,7 @@ export async function runBatchBrowser({app,browser,genesis,market,locks,out,rpc,
   await app.request('/api/markets/'+market.market);
   await app.request('/api/v2/batch');
   const button=(page,name)=>page.getByRole('button',{name,exact:true});
+  let historyFaults=0;
   async function ensureWallet(page,role){
     await page.bringToFront();
     await page.waitForFunction(()=>!document.hidden);
@@ -33,6 +34,12 @@ export async function runBatchBrowser({app,browser,genesis,market,locks,out,rpc,
       // Next's development reload tears down the injected fixture connection
       // when another context first compiles a route.
       await page.routeWebSocket(/webpack-hmr/,()=>{});
+      if(pages.length===1&&process.env.BRANT_BATCH_HISTORY_FAULT==='1'){
+        await page.route('**/api/markets/*?committed=*',async route=>{
+          historyFaults++;
+          await route.fulfill({status:503,json:{error:'Verified market recovery unavailable'}});
+        },{times:1});
+      }
       await page.route('**/fixture-wallet-rpc',async route=>{
         const {id,method,params}=route.request().postDataJSON();
         try{
@@ -77,7 +84,7 @@ export async function runBatchBrowser({app,browser,genesis,market,locks,out,rpc,
     assert(await button(host,'Submit batch').isDisabled());
     timings.approvalMs.push(performance.now()-firstApprovalStart);
     if(process.env.BRANT_BATCH_RESTART==='1'){
-      if(app.restart)await app.restart();
+      if(app.restart)timings.backendRestart=await app.restart();
       for(const [index,page] of pages.entries()){
         await page.goto('about:blank');
         await page.goto(app.base+marketPath,{waitUntil:'commit'});
@@ -86,13 +93,14 @@ export async function runBatchBrowser({app,browser,genesis,market,locks,out,rpc,
       await host.getByText('Your approval is recorded. Waiting for the other wallets.',{exact:true}).waitFor();
       timings.recoveredApprovalAfterReload=true;
     }
-    await Promise.all(pages.slice(1).map(async page=>{
+    for(const [index,page] of pages.slice(1).entries()){
+      await ensureWallet(page,roles[index+1]);
       const start=performance.now();
       await button(page,'Approve batch').click();
       await button(page,'Approve batch').waitFor({state:'hidden'});
       assert.equal(await page.evaluate(()=>window.atomicApprovals),1);
       timings.approvalMs.push(performance.now()-start);
-    }));
+    }
     const submitted=host.waitForResponse(r=>r.url().endsWith('/api/v2/batch')&&r.request().postDataJSON()?.action==='submit');
     const start=performance.now();
     await button(host,'Submit batch').click();
@@ -119,6 +127,15 @@ export async function runBatchBrowser({app,browser,genesis,market,locks,out,rpc,
     timings.confirmationMs=performance.now()-confirmationStart;
     timings.hash=hash;
     timings.block=receipt.tx_status.block_hash;
+    if(process.env.BRANT_BATCH_HISTORY_FAULT==='1'){
+      await host.waitForResponse(async response=>{
+        if(!response.url().includes('?committed='+hash)||response.status()!==200)return false;
+        const body=await response.json().catch(()=>null);
+        return body?.incorporatedTrade===hash&&body.history.filter(fill=>fill.hash===hash).length===roles.length;
+      });
+      assert.equal(historyFaults,1);
+      timings.browserHistoryRecoveredAfter503=true;
+    }
     let result;
     for(let attempt=0;attempt<5;attempt++){
       try{

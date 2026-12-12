@@ -660,8 +660,19 @@ async function cacheBundleForTransition(directory:string,bundle:RecoveryBundle){
   return destination;
 }
 
+const pendingIncorporations=new Map<string,ReturnType<typeof verifyCommittedTrade>>();
+
 /** Advance the same custody state used by quote preparation before publishing a confirmation. */
-export async function incorporateCommittedTrade(id:string,hash:string){
+export function incorporateCommittedTrade(id:string,hash:string){
+  const key=id+':'+hash;
+  const existing=pendingIncorporations.get(key);
+  if(existing)return existing;
+  const pending=verifyCommittedTrade(id,hash).finally(()=>pendingIncorporations.delete(key));
+  pendingIncorporations.set(key,pending);
+  return pending;
+}
+
+async function verifyCommittedTrade(id:string,hash:string){
   const started=performance.now();
   const market=await getPublishedPudgeMarketData(id,hash);
   const marketMs=Math.round(performance.now()-started);

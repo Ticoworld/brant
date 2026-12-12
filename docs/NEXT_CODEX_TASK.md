@@ -4,7 +4,7 @@ P1.1 / WO2 is closed with PASS in `9168353`. See [the qualification record](CURR
 
 TP03 is active. Benchmark cold and warm quote preparation and qualify independent wallets competing for the same market on an isolated native chain. Verify fresh quotes, slippage, balance conservation, and transaction reconciliation. P1.3 remains queued.
 
-TP03-A has two canonical browser fills and independently reconciled balances on the retained isolated market. Follow [the evidence record](CURRENT_STATE.md#tp03-a-direct-trading-reliability) for the harness limitation. TP03-B product batching and TP03-C integrated browser and performance qualification remain active.
+TP03-A has two canonical browser fills and independently reconciled balances on the retained isolated market. TP03-B and TP03-C passed the requested isolated engineering qualification, including production backend restart recovery, three- and five-wallet browser batches, transient history recovery and five cold process measurements. Final acceptance of the combined candidate awaits Claude's visual checkpoint. See the [integration qualification](ui-redesign/INTEGRATION.md#tp03-closure-qualification).
 
 ## Historical WO2 work order
 

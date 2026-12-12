@@ -1,0 +1,408 @@
+{
+  "timings": {
+    "participants": 3,
+    "displayMs": [
+      4646.122799999997,
+      6885.201399999998,
+      9831.641599999995
+    ],
+    "approvalMs": [
+      5453.720600000001,
+      5614.560100000002,
+      5450.464000000007
+    ],
+    "executableReviewMs": 3774.1106,
+    "backendRestart": {
+      "before": 33284,
+      "after": 20688
+    },
+    "recoveredApprovalAfterReload": true,
+    "submissionMs": 2481.3250000000116,
+    "settlementMs": 1030.4587000000174,
+    "confirmationMs": 11110.589800000016,
+    "hash": "0x904f222cf1dd13e283259b6939011bdb096b55f0286bf82a32e246a4b78ba366",
+    "block": "0xbc8a8e526596cd2d97c7655459fbab427079ba1fe626c697e8697ae9b40fd8e0",
+    "browserHistoryRecoveredAfter503": true,
+    "fills": [
+      {
+        "hash": "0x904f222cf1dd13e283259b6939011bdb096b55f0286bf82a32e246a4b78ba366",
+        "side": "buy",
+        "owner": "0x59297894bff4b8f7e1427bf4943b467ba168565d25fe75de207c146debaec14b",
+        "quantity": "1",
+        "amountShannons": "2600000000",
+        "blockNumber": "1070",
+        "timestampMs": "1797053899410",
+        "status": "confirmed",
+        "executionIndex": 0
+      },
+      {
+        "hash": "0x904f222cf1dd13e283259b6939011bdb096b55f0286bf82a32e246a4b78ba366",
+        "side": "buy",
+        "owner": "0xe681df98958680b0c856e3bc877f26e1d7c5accd3d4d558580cc01e8bc7e1e38",
+        "quantity": "1",
+        "amountShannons": "2700000000",
+        "blockNumber": "1070",
+        "timestampMs": "1797053899410",
+        "status": "confirmed",
+        "executionIndex": 1
+      },
+      {
+        "hash": "0x904f222cf1dd13e283259b6939011bdb096b55f0286bf82a32e246a4b78ba366",
+        "side": "buy",
+        "owner": "0x0b1bae4beaf456349c63c3ce67491fc75a1276d7f9eedd7ea84d6a77f9f3f5f7",
+        "quantity": "1",
+        "amountShannons": "2800000000",
+        "blockNumber": "1070",
+        "timestampMs": "1797053899410",
+        "status": "confirmed",
+        "executionIndex": 2
+      }
+    ]
+  },
+  "http": [
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/pudge-proof",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/pudge-proof",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/pudge-proof",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/pudge-proof",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/pudge-proof",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/pudge-proof",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/pudge-proof",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/pudge-proof",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/pudge-proof",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    },
+    {
+      "endpoint": "/api/v2/batch",
+      "status": 200
+    }
+  ]
+}

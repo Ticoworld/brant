@@ -4,6 +4,8 @@ Phase 1 / P1.2 (TP03) is active. P1.1 / WO2 is closed with PASS in `9168353`. P1
 
 ## P1.2 / TP03 qualification — PARTIAL
 
+The requested follow-up engineering qualification passed on the isolated integration candidate. Three browser wallets settled after a verified backend restart with one approval outstanding. Five browser wallets settled on the build that shares history verification across requests. The browser recovered from an injected history HTTP 503. Five production process starts and their first display and Buy-proof measurements are recorded in the [integration qualification](ui-redesign/INTEGRATION.md#tp03-closure-qualification). Final combined release acceptance awaits Claude's visual checkpoint.
+
 ### TP03-A direct trading reliability
 
 - **VERIFIED:** Two independent disposable browser wallets traded on the cloned registered market. After the node rejected one competing spend, that wallet prepared a fresh quote and approved a second transaction. Both exact transaction hashes settled in the browser journal and were found in their canonical blocks. Each wallet bought one RVK. The first fill cost 17 CKB at height 1054 and the second cost 18 CKB at height 1057. Independent replay of the three custody transitions verified owner balances of 8 and 1 RVK and total custody of 9 RVK.
