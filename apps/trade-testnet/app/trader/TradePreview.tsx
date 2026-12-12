@@ -14,6 +14,7 @@ import {formatTokenAmount,parseTokenAmount,tokenScale} from '../../lib/v2-engine
 import type {MarketData, Side} from './types';
 import PreviewChart, {RecentTrades} from './PreviewChart';
 import PrepareTradingFunds from './PrepareTradingFunds';
+import {BatchBuyPanel} from './BatchBuyPanel';
 
 export default function TradePreview({marketId='pudge-xudt'}:{marketId?:string}) {
   const account=useAccount();
@@ -181,6 +182,9 @@ export function TradeV2({session, side, setSide}: {
               {trade.error} {!trade.pending && <button type="button" onClick={trade.dismissError}>{zh ? '关闭' : 'Dismiss'}</button>}
             </p>}
           </TradeTicket>
+          {market&&<BatchBuyPanel market={market} onConfirmed={async hash=>{
+            await Promise.all([marketQuery.incorporate(hash),account.refresh()]);
+          }}/>}
             <section className="preview-card preview-state" aria-labelledby="preview-state-title">
               <div className="preview-card-heading">
                 <h2 id="preview-state-title">{zh ? '市场详情' : 'Market details'}</h2>
