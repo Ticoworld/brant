@@ -131,7 +131,7 @@ export function PortfolioOverview({account, market, position, walletBalance, cur
   const opening=account.state==='checking'||account.state==='connecting';
   return <TraderShell wide><div className={`portfolio-overview ${geist.className}`}>
     <header className="portfolio-heading">
-      <h1>{copy(locale,'portfolio')}</h1>
+      <h1>{copy(locale,'portfolio')}</h1><p className="portfolio-lede">{zh?'按所在位置列出资产：钱包、交易资金、Brant 内持有。余额不一定都可立即用于交易。':'Assets grouped by where they sit: your wallet, eligible trading funds, and what Brant holds for you. Not every balance is immediately spendable.'}</p>
       {ready && <p title={account.address}>{zh?'已连接钱包':'Connected wallet'} · <span>{account.address.slice(0,12)}…{account.address.slice(-8)}</span></p>}
     </header>
     {!ready ? <section className="portfolio-surface portfolio-connect">
@@ -146,6 +146,7 @@ export function PortfolioOverview({account, market, position, walletBalance, cur
           <div className="portfolio-balances">
             <Balance label={zh?'钱包 CKB 总容量':'Total wallet CKB capacity'} value={account.totalCapacity===''?null:formatCkb(account.totalCapacity)} unit="CKB" state={account.balanceState==='error'?unavailable:status(ckbCurrent,account.totalCapacity!=='')}/>
             <Balance label={zh?'合格的纯 CKB 容量':'Eligible plain CKB capacity'} value={ckbCurrent&&account.eligibleCapacity!==''?formatCkb(account.eligibleCapacity):null} unit="CKB" state={ckbCurrent?verified:checking}/>
+            <Balance label={zh?'被代币 Cell 或其他用途占用':'Held in token Cells or other uses'} note={zh?'推算值：总容量减合格容量':'Derived: total minus eligible'} value={ckbCurrent&&account.totalCapacity!==''&&account.eligibleCapacity!==''&&BigInt(account.totalCapacity)>=BigInt(account.eligibleCapacity)?formatCkb(BigInt(account.totalCapacity)-BigInt(account.eligibleCapacity)):null} unit="CKB" state={zh?'不能作为交易资金':'Not available as trading funds'}/>
             <Balance label={zh?'最大单笔购买预算（含手续费）':'Maximum single-Cell Buy budget (including fee)'} value={ckbCurrent&&account.availableToTrade!==''&&account.hasFundingCell?formatCkb(BigInt(account.availableToTrade)+PUDGE_TRADE_FEE):null} unit="CKB"
               state={account.balanceState==='indexer-lag'?copy(locale,'walletIndexing'):ckbCurrent?(account.hasFundingCell?verified:(zh?'没有合格的资金 Cell':'No eligible funding Cell')):account.balanceState==='error'?unavailable:checking}/>
             <p>{zh?'交易使用一个合格 Cell，并保留找零容量；其他 Cell 和代币占用的 CKB 不计入单笔预算。':'A trade uses one eligible Cell and reserves returned change. Other Cells and CKB held in token Cells cannot fund that single trade.'}</p>
@@ -165,16 +166,17 @@ export function PortfolioOverview({account, market, position, walletBalance, cur
         {marketError && <p role="alert">{copy(locale,'unavailable')} {refreshMarket&&<button type="button" onClick={()=>void refreshMarket()}>{copy(locale,'retry')}</button>}</p>}
       </section>
       {children && <aside className="portfolio-surface portfolio-management" aria-label={zh?'资产管理':'Asset management'}>
-
-
+        <h2>{zh?'提取与恢复':'Withdraw and recover'}</h2>
+        <p className="portfolio-caveat">{zh?'独立提取目前只对已登记的 RVK 市场完成了测试验证。其他市场和钱包尚未验证，不要默认可以恢复。':'Independent withdrawal has been qualified only for the registered RVK market. Other markets and wallets are not yet qualified; do not assume recovery.'}</p>
         <div className="portfolio-withdrawal">{children}</div>
       </aside>}
     </div>}
   </div></TraderShell>;
 }
 
-function Balance({label,value,unit,state}: {label:string;value:string|null;unit:string;state:string}) {
+function Balance({label,value,unit,state,note}: {label:string;value:string|null;unit:string;state:string;note?:string}) {
   return <div className="portfolio-balance"><dl>
-    <dt>{label}</dt><dd>{value===null?'—':<><span>{value}</span> <small>{unit}</small></>}</dd>
-  </dl><p>{state}</p></div>;
+    <div className="portfolio-balance-label"><dt>{label}</dt><p>{state}{note?<> · {note}</>:null}</p></div>
+    <dd>{value===null?'—':<><span>{value}</span> <small>{unit}</small></>}</dd>
+  </dl></div>;
 }

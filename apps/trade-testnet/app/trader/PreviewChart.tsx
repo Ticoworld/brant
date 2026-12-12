@@ -5,11 +5,10 @@ import {CandlestickSeries, ColorType, HistogramSeries, createChart, type Logical
 import type {MarketData, TradeEvent} from './types';
 import {buildVerifiedPriceSeries, intervals, executionKey, type PriceBar, type Timeframe} from './verified-price-series';
 import {formatCkb} from './rpc';
+import {chartColors,useThemeKey} from '../design/chart-theme';
 import {formatTokenAmount,tokenScale} from '../../lib/v2-engine/denomination';
 
 
-const up = '#6cddb5';
-const down = '#f08087';
 const ckb = (value: bigint) => Number(value) / 1e8;
 const timestamp = (time: number) => time as UTCTimestamp;
 
@@ -34,6 +33,7 @@ export default function PreviewChart({market, zh, loading, stale}: {
   const [frame, setFrame] = useState<Timeframe>('4h');
   const [hover, setHover] = useState<PriceBar | null>(null);
   const plot = useRef<HTMLDivElement>(null);
+  const themeKey = useThemeKey();
   const ranges = useRef(new Map<Timeframe, {range: LogicalRange; times: number[]}>());
   const reset = useRef<() => void>(() => {});
   const series = useMemo(() => market && buildVerifiedPriceSeries(market, frame), [market, frame]);
@@ -45,14 +45,15 @@ export default function PreviewChart({market, zh, loading, stale}: {
   useEffect(() => {
     const element = plot.current;
     if (!element || !series) return;
+    const colors = chartColors(), up = colors.up, down = colors.down;
     const chart = createChart(element, {
       autoSize: true,
       layout: {
-        attributionLogo: false, background: {type: ColorType.Solid, color: '#151a19'},
-        panes: {enableResize: false, separatorColor: '#33413c'}, textColor: '#abb9b4', fontFamily: getComputedStyle(element).fontFamily, fontSize: 12,
+        attributionLogo: false, background: {type: ColorType.Solid, color: colors.bg},
+        panes: {enableResize: false, separatorColor: colors.axis}, textColor: colors.text, fontFamily: getComputedStyle(element).fontFamily, fontSize: 12,
       },
       localization: {locale, timeFormatter: (time: Time) => typeof time === 'number' ? utc.format(time * 1000) + ' UTC' : ''},
-      grid: {vertLines: {color: '#222b28'}, horzLines: {color: '#27312e'}},
+      grid: {vertLines: {color: colors.grid}, horzLines: {color: colors.grid}},
       rightPriceScale: {borderVisible: false, minimumWidth: 59},
       timeScale: {borderVisible: false, timeVisible: true, secondsVisible: false, allowBoldLabels: false, rightOffsetPixels: 18, maxBarSpacing: 52, minBarSpacing: 4, lockVisibleTimeRangeOnResize: true, ignoreWhitespaceIndices: false},
       crosshair: {horzLine: {labelVisible: false}},
@@ -73,7 +74,7 @@ export default function PreviewChart({market, zh, loading, stale}: {
       time: timestamp(bar.time), open: ckb(bar.open), high: ckb(bar.high), low: ckb(bar.low), close: ckb(bar.close),
     }))].sort((a,b) => a.time - b.time));
     volume.setData([...whitespace, ...series.bars.map(bar => ({
-      time: timestamp(bar.time), value: ckb(bar.volume), color: bar.close >= bar.open ? '#438773' : '#9c555c',
+      time: timestamp(bar.time), value: ckb(bar.volume), color: bar.close >= bar.open ? colors.upVolume : colors.downVolume,
     }))].sort((a,b) => a.time - b.time));
     if (series.latest !== null) candles.createPriceLine({
       price: ckb(series.latest), color: up, lineWidth: 1, lineStyle: 2, axisLabelVisible: false,
@@ -102,7 +103,7 @@ export default function PreviewChart({market, zh, loading, stale}: {
       reset.current = () => {};
       chart.remove();
     };
-  }, [series, locale, utc, frame]);
+  }, [series, locale, utc, frame, themeKey]);
 
   const active = series && (hover && series.bars.includes(hover) ? hover : series.bars.at(-1));
   return (

@@ -328,7 +328,7 @@ function MarketSearch({ p }: { p: ExperienceProps }) {
   const { t: text } = useLocale();
   return (
     <form
-      className="flex w-full items-center gap-2.5 rounded-lg border border-[#526075] bg-[#151c27] px-3 text-[#9daabd] sm:w-[330px]"
+      className="flex w-full items-center gap-2.5 rounded-lg border border-[var(--line-strong)] bg-[var(--brand-soft)] px-3 text-[var(--ink-2)] sm:w-[330px]"
       onSubmit={(e) => {
         e.preventDefault();
         p.onOpenMarket(p.fields.id);
@@ -868,9 +868,9 @@ export default function Experience(p: ExperienceProps) {
       <a className="skip" href="#workspace">
         Skip to workspace
       </a>
-      <header className="flex min-h-[70px] flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-[#212833] bg-[#0e1218] px-3 py-2 sm:flex-nowrap sm:justify-start sm:gap-[45px] sm:px-[30px] sm:py-0">
+      <header className="flex min-h-[70px] flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-[var(--brand-soft)] bg-[var(--brand-soft)] px-3 py-2 sm:flex-nowrap sm:justify-start sm:gap-[45px] sm:px-[30px] sm:py-0">
         <a
-          className="flex items-center gap-2 no-underline text-[#f1f2f4] sm:gap-[9px]"
+          className="flex items-center gap-2 no-underline text-[var(--ink)] sm:gap-[9px]"
           style={{ fontFamily: '"Trade Wordmark", sans-serif', fontSize: 27, fontWeight: 600, letterSpacing: "-1.5px" }}
           href="/"
           aria-label="Trade home"
@@ -880,7 +880,7 @@ export default function Experience(p: ExperienceProps) {
           }}
         >
           <CellMark />
-          trade<span className="ml-1 border-l border-[#4b5666] px-1.5 py-1 font-sans text-[7px] font-normal tracking-[0.04em] text-[#a6b1c1] sm:text-[8px]">CKB TESTNET</span>
+          trade<span className="ml-1 border-l border-[var(--line-strong)] px-1.5 py-1 font-sans text-[7px] font-normal tracking-[0.04em] text-[var(--ink-2)] sm:text-[8px]">CKB TESTNET</span>
         </a>
         <nav tabIndex={0} className="order-3 flex h-11 w-full flex-1 items-stretch gap-3 overflow-x-auto sm:order-none sm:h-[70px] sm:w-auto sm:gap-[27px]" aria-label={text("discover")}>
           {(
@@ -888,7 +888,7 @@ export default function Experience(p: ExperienceProps) {
           ).map((v) => (
             <button
               key={v}
-              className={`!min-h-11 !whitespace-nowrap !rounded-none !border-0 !border-b-2 !bg-transparent !px-px !py-0 text-[11px] sm:text-[13px] ${v === "Create Market" ? "ml-auto !border-b-0 text-xs" : ""} ${p.route.view === v || (v === "Markets" && p.route.view === "Market") ? "!border-b-[#a3ddd6] !text-[#eef1f4]" : "!border-b-transparent !text-[#a6afbd]"}`}
+              className={`!min-h-11 !whitespace-nowrap !rounded-none !border-0 !border-b-2 !bg-transparent !px-px !py-0 text-[11px] sm:text-[13px] ${v === "Create Market" ? "ml-auto !border-b-0 text-xs" : ""} ${p.route.view === v || (v === "Markets" && p.route.view === "Market") ? "!border-b-[var(--buy)] !text-[var(--brand)]" : "!border-b-transparent !text-[var(--ink-2)]"}`}
               disabled={p.busy}
               aria-current={
                 p.route.view === v ||
@@ -956,7 +956,7 @@ export default function Experience(p: ExperienceProps) {
               </div>
               <MarketSearch p={p} />
             </div>
-            <div className="flex items-center justify-between border-b border-[var(--line)] pb-[15px] text-[10px] text-[#9fb0c5] sm:text-[11px]">
+            <div className="flex items-center justify-between border-b border-[var(--line)] pb-[15px] text-[10px] text-[var(--brand)] sm:text-[11px]">
               <span>{p.markets.length} {text("verifiedMarkets")}</span>
               <button
                 className="min-h-8 text-[10px] sm:text-[11px]"
@@ -968,7 +968,7 @@ export default function Experience(p: ExperienceProps) {
               </button>
             </div>
             {!p.readAvailable && (
-              <p className="my-3 rounded border border-[#66583a] bg-[#282316] px-3 py-2 text-[11px] text-[#e4d4a5]">
+              <p className="my-3 rounded border border-[var(--warn-line)] bg-[var(--warn-soft)] px-3 py-2 text-[11px] text-[var(--warn)]">
                 {text("contractNotConfigured")}
               </p>
             )}
@@ -1041,9 +1041,9 @@ export default function Experience(p: ExperienceProps) {
                   ) : (
                     <tr>
                       <td colSpan={6}>
-                        <div className="flex h-[290px] flex-col items-center justify-center gap-[15px] text-center text-[#8796a9]">
+                        <div className="flex h-[290px] flex-col items-center justify-center gap-[15px] text-center text-[var(--muted)]">
                           <Icon name="search" />
-                          <h2 className="text-[13px] font-normal text-[#c1cad5]">
+                          <h2 className="text-[13px] font-normal text-[var(--ink-2)]">
                             {p.readAvailable
                               ? text("noVerifiedMarkets")
                               : text("discoveryUnavailable")}
@@ -1079,7 +1079,7 @@ export default function Experience(p: ExperienceProps) {
                 </tbody>
               </table>
             </div>
-            <div className="flex min-h-[43px] flex-col items-start justify-between gap-3 pt-3 text-[10px] leading-relaxed text-[#a3b6cc] sm:flex-row sm:items-center sm:gap-5 sm:text-[11px] sm:pt-0" role="status">
+            <div className="flex min-h-[43px] flex-col items-start justify-between gap-3 pt-3 text-[10px] leading-relaxed text-[var(--brand)] sm:flex-row sm:items-center sm:gap-5 sm:text-[11px] sm:pt-0" role="status">
               {p.discovery.state === "idle"
                 ? text("marketSearchScope")
                 : p.discovery.message}
@@ -1089,7 +1089,7 @@ export default function Experience(p: ExperienceProps) {
                 </button>
               )}
             </div>
-            <p className="my-[18px] mb-6 max-w-[800px] text-[10px] text-[#9aaec5] sm:text-[11px]">{text("discoveryScope")}</p>
+            <p className="my-[18px] mb-6 max-w-[800px] text-[10px] text-[var(--brand)] sm:text-[11px]">{text("discoveryScope")}</p>
           </>
         )}
         {p.route.view === "Market" && (

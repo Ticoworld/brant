@@ -1,0 +1,44 @@
+/* Brant design tokens. Single source of truth: brand, surface ladder, financial semantics.
+   Brand colour (--brand) is never used to mean buy/sell/gain/loss. Financial semantics have their own tokens. */
+@font-face{font-family:"Space Grotesk";src:url("/fonts/space-grotesk-variable.ttf") format("truetype");font-weight:300 700;font-display:swap}
+:root,:root[data-theme="dark"]{
+  color-scheme:dark;
+  /* surface ladder */
+  --bg:#0c0e12;--sunken:#090b0e;--surface:#12151b;--raised:#181c24;--hover:#1e232d;
+  --line:#242a35;--line-strong:#343c4b;
+  /* text */
+  --ink:#eceff4;--ink-2:#b4bbc8;--muted:#8a93a4;--faint:#69718180;--faint:#6b7384;
+  /* brand: ultramarine "collar" */
+  --brand:#7b8cff;--brand-strong:#9aa7ff;--brand-line:#3a4486;--brand-soft:#1a2048;--on-brand:#0a0d26;
+  /* financial semantics */
+  --buy:#35c48f;--buy-line:#1f7a5a;--buy-soft:#10261f;--on-buy:#04140d;
+  --sell:#f0646f;--sell-line:#8c3840;--sell-soft:#2a1317;--on-sell:#1c0508;
+  --warn:#e6b04c;--warn-line:#7a5e24;--warn-soft:#2b2210;
+  --focus:#a9b4ff;
+  --shadow-pop:0 8px 24px rgba(0,0,0,.45);
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#f4f3ef;--sunken:#ecebe6;--surface:#ffffff;--raised:#f7f6f2;--hover:#eeede8;
+  --line:#dedcd4;--line-strong:#c4c1b6;
+  --ink:#14161b;--ink-2:#3b4150;--muted:#5d6577;--faint:#7b8394;
+  --brand:#3446d8;--brand-strong:#2536b8;--brand-line:#aab3f0;--brand-soft:#e6e9fc;--on-brand:#ffffff;
+  --buy:#0b7a55;--buy-line:#8fd3b9;--buy-soft:#e1f4ec;--on-buy:#ffffff;
+  --sell:#c22b3a;--sell-line:#eca3ab;--sell-soft:#fbe6e8;--on-sell:#ffffff;
+  --warn:#8a5a00;--warn-line:#e2c27d;--warn-soft:#fbf1d9;
+  --focus:#3446d8;
+  --shadow-pop:0 8px 24px rgba(20,22,27,.14);
+}
+:root{
+  /* type */
+  --font-ui:"Geist","Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+  --font-display:"Space Grotesk","Geist","Microsoft YaHei",system-ui,sans-serif;
+  --font-mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+  --fs-xs:12px;--fs-sm:13px;--fs-md:14px;--fs-lg:16px;--fs-xl:20px;--fs-2xl:28px;--fs-3xl:40px;
+  /* space (4px base) */
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
+  /* shape: flat, small radii, hairlines */
+  --r-sm:3px;--r-md:6px;--r-lg:8px;
+  --hit:44px;
+  --shell:1440px;
+}

@@ -10,6 +10,7 @@ import {formatCkb} from './rpc';
 import TraderShell from './shell';
 import type {MarketData} from './types';
 import {useMarketData} from './use-market-data';
+import {ArrowRightIcon,Formation,RefreshIcon,SearchIcon} from '../design/icons';
 import './markets.css';
 
 const geist = localFont({src:'../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2',weight:'100 900'});
@@ -71,37 +72,42 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
     try { await refresh?.(); } finally { setRefreshing(false); }
   };
 
+  const total=markets.length+catalog.length;
   return <TraderShell wide>
     <div className={`market-discovery ${geist.className}`}>
       <header className="discovery-heading">
         <div>
           <h1>{copy(locale,'markets')}</h1>
-          <p>{markets.length + catalog.length === 0 && (loading || error) ? (zh ? '市场数量未知' : 'Market count unavailable') : <>{(markets.length + catalog.length).toLocaleString(locale)} {zh ? '个已列出市场' : markets.length + catalog.length === 1 ? 'listed market' : 'listed markets'}</>}</p>
+          <p className="discovery-sub">{total === 0 && (loading || error) ? (zh ? '市场数量未知' : 'Market count unavailable') : <>{total.toLocaleString(locale)} {zh ? '个已列出市场' : total === 1 ? 'listed market' : 'listed markets'} · {zh?'Pudge 测试网':'Pudge testnet'}</>}</p>
         </div>
         <div className="discovery-controls">
-          {markets.length + catalog.length > 1 && <label>{copy(locale,'search')}
-            <input type="search" value={search} onChange={event => setSearch(event.target.value)}/>
+          {total > 1 && <label className="discovery-search"><span className="sr-only">{copy(locale,'search')}</span><SearchIcon/>
+            <input type="search" value={search} placeholder={copy(locale,'search')} onChange={event => setSearch(event.target.value)}/>
           </label>}
-          {refresh && <button type="button" disabled={loading || refreshing} onClick={() => void refreshListing()}>
-            {refreshing ? (zh ? '正在刷新…' : 'Refreshing…') : error ? copy(locale,'retry') : copy(locale,'reload')}
+          {refresh && <button type="button" className="b-btn" disabled={loading || refreshing} onClick={() => void refreshListing()}>
+            <RefreshIcon/>{refreshing ? (zh ? '正在刷新…' : 'Refreshing…') : error ? copy(locale,'retry') : copy(locale,'reload')}
           </button>}
         </div>
       </header>
+      <p className="discovery-how"><Formation/>{zh ? '每个市场按自己的价格曲线报价并成交，不是订单簿。每笔交易都会先在链上验证，再显示为已确认。' : 'Each market quotes and fills against its own price curve, not an order book. Trades show as confirmed only after on-chain verification.'}</p>
       <section className="discovery-list" aria-label={zh ? '市场列表' : 'Market listings'} aria-busy={loading || refreshing}>
         {shown.length > 0 && <div className="discovery-columns" aria-hidden="true">
           <span>{zh ? '市场' : 'Market'}</span>{labels.map(label => <span key={label}>{label}</span>)}<span/>
         </div>}
+        {loading && shown.length === 0 && catalog.length === 0 && [0,1,2].map(i => <div key={i} className="discovery-row discovery-skeleton" aria-hidden="true"><span className="b-skeleton"/><span className="b-skeleton"/><span className="b-skeleton"/></div>)}
         {catalog.filter(({metadata}) => [metadata.name, metadata.ticker].some(value => value.toLowerCase().includes(term))).map(({market, metadata, logo}) =>
           <article key={market} className="discovery-market">
-            <div className="flex items-center gap-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {logo && <img src={logo} alt="" width={40} height={40}/>}
-              <div><h2>{metadata.ticker} / CKB</h2><p>{metadata.name}</p></div>
-            </div>
-            <Link href={'/market/' + market}>{zh ? '查看市场' : 'View market'}</Link>
+            <Link className="discovery-row discovery-catalog" href={'/market/' + market} aria-label={(zh ? '查看市场 ' : 'View market ') + metadata.ticker}>
+              <div className="discovery-identity">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {logo ? <img src={logo} alt="" width={40} height={40} className="discovery-logo"/> : <span aria-hidden="true" className="discovery-token">{metadata.ticker.slice(0,1)}</span>}
+                <div><h2>{metadata.ticker} / CKB</h2><p>{metadata.name}</p></div>
+              </div>
+              <span className="discovery-trade">{zh ? '查看市场' : 'View market'}<ArrowRightIcon/></span>
+            </Link>
           </article>)}
-        {loadMore && <button type="button" onClick={loadMore}>{zh ? '加载更多' : 'Load more'}</button>}
-        {catalogError && <p role="status">{zh ? '代币目录暂不可用' : 'Token catalog unavailable'}</p>}
+        {loadMore && <button type="button" className="b-btn discovery-more" onClick={loadMore}>{zh ? '加载更多' : 'Load more'}</button>}
+        {catalogError && <p role="status" className="discovery-error">{zh ? '代币目录暂不可用' : 'Token catalog unavailable'}</p>}
         {shown.map(market => {
           const values = [
             market.inventory === '0' ? '—' : formatCkb(BigInt(market.buyOneShannons)*tokenScale(market.token.decimals??0)),
@@ -114,16 +120,16 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
           return <article key={market.id} className="discovery-market">
             <div className="discovery-row">
               <div className="discovery-identity">
-                <span aria-hidden="true" className="discovery-token">{market.token.symbol.slice(0,1)}</span>
+                <span aria-hidden="true" className="discovery-token">{market.token.logo?<img src={market.token.logo} alt="" width={36} height={36}/>:market.token.symbol.slice(0,1)}</span>
                 <div><h2>{market.pair}</h2><p>{market.token.name}</p></div>
               </div>
               {labels.map((label,index) => <dl key={label} className="discovery-metric" data-index={index}>
                 <dt>{label}</dt><dd>{values[index]} <small>{index < 2 ? 'CKB/' + market.token.symbol : index === 3 ? market.token.symbol : 'CKB'}</small></dd>
               </dl>)}
-              <Link className="discovery-trade" href={'/market/'+market.id}>{copy(locale,'trade')} <span aria-hidden="true">↗</span></Link>
+              <Link className="discovery-trade b-btn b-btn--brand" href={'/market/'+market.id}>{copy(locale,'trade')}<ArrowRightIcon/></Link>
             </div>
             <div className="discovery-provenance">
-              <span>{checkpoint ? (zh ? '市场检查点' : 'Market checkpoint') : (zh ? '成交历史已验证' : 'History verified')} · {zh ? '读取时间' : 'Market read'} <time dateTime={date.toISOString()}>{date.toLocaleString(locale,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</time></span>
+              <span className="discovery-state" data-verified={!checkpoint}><i aria-hidden="true"/>{checkpoint ? (zh ? '市场检查点' : 'Market checkpoint') : (zh ? '成交历史已验证' : 'History verified')} · {zh ? '读取时间' : 'Market read'} <time dateTime={date.toISOString()}>{date.toLocaleString(locale,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</time></span>
               <details>
                 <summary>{zh ? '市场来源' : 'Market provenance'}</summary>
                 <p>{zh ? '登记显示名称' : 'Registry display name'} · {market.token.name}</p>
@@ -134,11 +140,12 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
             </div>
           </article>;
         })}
-        {shown.length === 0 && catalog.length === 0 && <p className="discovery-empty" role="status">
-          {loading ? copy(locale,'loading') : error ? copy(locale,'unavailable') : term ? (zh ? '没有符合搜索条件的市场' : 'No markets match your search') : (zh ? '暂无已列出市场' : 'No listed markets')}
+        {shown.length === 0 && catalog.length === 0 && !loading && <p className="discovery-empty" role="status">
+          {error ? copy(locale,'unavailable') : term ? (zh ? '没有符合搜索条件的市场' : 'No markets match your search') : (zh ? '暂无已列出市场' : 'No listed markets')}
         </p>}
+        {loading && shown.length === 0 && catalog.length === 0 && <p className="discovery-empty" role="status">{copy(locale,'loading')}</p>}
       </section>
-      {error && markets.length > 0 && <p className="discovery-error" role="status">
+      {error && markets.length > 0 && <p className="b-banner discovery-error" data-tone="warn" role="status">
         {zh ? '刷新失败。正在显示之前的市场快照。' : 'Refresh failed. Showing the previous market snapshot.'}
       </p>}
     </div>
