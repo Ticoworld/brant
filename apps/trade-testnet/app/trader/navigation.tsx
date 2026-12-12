@@ -41,7 +41,7 @@ export function NavigationHeader({account}: {account: Pick<ReturnType<typeof use
   },[pathname]);
   const tradeHref=/^\/market\/(?:0x[0-9a-f]{64}|pudge-xudt)$/.test(pathname)
     ? pathname
-    : lastMarket ? '/market/'+lastMarket : '/';
+    : lastMarket ? '/market/'+lastMarket : '/?trade=1';
 
   const {locale,setLocale} = useLocale();
   const zh = locale === 'zh-CN';

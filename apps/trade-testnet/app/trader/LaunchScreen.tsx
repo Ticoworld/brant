@@ -585,7 +585,14 @@ export default function LaunchScreen() {
             setTerms({...defaultLaunchTerms});setTermsError('');setBudget('');setName('');setTicker('');setDescription('');setSocial('');setLogo('');setLogoFile(undefined);setExecution('');setStep(0);
           })}>{t('Create new token','创建新代币')}</button>
           </div>}
-          {step===0&&creationEnabled===false&&<p role="status">{t('New launches are currently unavailable. Saved launches remain accessible.','目前无法创建新代币，仍可访问已保存的发行。')}</p>}
+          {step===0&&creationEnabled===false&&<div className="b-banner" data-tone="warn" role="status" style={{display:'grid',gap:'var(--s3)',justifyItems:'start',marginTop:'var(--s5)'}}>
+            <strong>{t('Launching is paused on this site.','此站点暂时不能发行代币。')}</strong>
+            <span>{t('You can still trade listed markets and resume a saved launch.','你仍可交易已上线的市场，或继续已保存的发行。')}</span>
+            <span style={{display:'flex',gap:'var(--s3)',flexWrap:'wrap'}}>
+              <Link className="b-btn b-btn--brand" href="/">{t('Browse markets','浏览市场')}</Link>
+              {account.state!=='ready'&&<button type="button" className="b-btn" onClick={account.connect}>{t('Connect wallet to find saved launches','连接钱包查找已保存发行')}</button>}
+            </span>
+          </div>}
           {step === 0 && creationEnabled===true && <form className="mt-6 grid gap-6 text-sm" onSubmit={event => {event.preventDefault(); try{launchBudgetTerms(budget);setTermsError('');if(name.trim()&&ticker.trim())setStep(1);}catch(error){setTermsError(error instanceof Error?error.message:'Invalid economics');}}}>
             <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-3 sm:gap-5">
             <label>{t('Token name','代币名称')}<input className={field} required maxLength={40} value={name} onChange={event => setName(event.target.value)}/></label>
