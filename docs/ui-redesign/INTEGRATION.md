@@ -14,4 +14,6 @@ The batch API returns a typed `batch` object alongside the existing review and s
 
 ## Local configuration
 
+The production preview runs at `http://127.0.0.1:3168`. The standard production build keeps the design lab and batch feature disabled by default.
+
 The isolated preview binds to `127.0.0.1:3167`. The launch funding-reservations route requires `BRANT_LAUNCH_PROOF_ORIGIN=http://127.0.0.1:3167`, the existing absolute local SQLite path, and the isolated chain configuration. Use the exact host and port in the browser. Both disposable wallets received HTTP 200 from funding reservations, and the request with a different origin returned HTTP 403. Batch creation, joining and cancellation returned the expected typed participant state on the retained isolated chain.

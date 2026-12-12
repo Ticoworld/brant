@@ -32,7 +32,8 @@ const evidence = {
   rpcMethods: [],
 };
 let server, browser;
-const base = "http://127.0.0.1:3101";
+const port = process.env.BRANT_EXPERIENCE_PORT || "3101";
+const base = "http://127.0.0.1:" + port;
 const save = () =>
   fs.writeFileSync(out + "/result.json", JSON.stringify(evidence, null, 2));
 async function start(mode) {
@@ -46,7 +47,7 @@ async function start(mode) {
       "--hostname",
       "127.0.0.1",
       "--port",
-      "3101",
+      port,
     ],
     {
       cwd: root,
@@ -59,6 +60,7 @@ async function start(mode) {
     },
   );
   for (let i = 0; i < 100; i++) {
+    if (server.exitCode !== null) throw Error("Server exited during startup");
     try {
       if ((await fetch(base)).ok) return;
     } catch {}
@@ -70,6 +72,7 @@ async function stop() {
   if (!server) return;
   const p = server;
   server = null;
+  if (p.exitCode !== null || p.signalCode !== null) return;
   await new Promise((resolve) => {
     p.once("exit", resolve);
     p.kill("SIGTERM");
