@@ -32,6 +32,8 @@ const rates=new Map<string,{startedAt:number;count:number}>();
 const memoryCheckpoints=new Map<string,{value:unknown;size:number}>();
 let activeRequests=0;
 let activeIncorporations=0;
+const balanceWaiters=new Set<()=>void>();
+let pendingBodies=0;
 
 type Script={code_hash:string;hash_type:string;args:string};
 type RecoveryBundle={
@@ -322,7 +324,11 @@ export async function prepareProof(request:Request){
   return handleProof(request);
 }
 
-async function handleProof(request:Request,synchronize=false, suppliedAnchor?:Awaited<ReturnType<typeof getPudgeCustodyAnchor>>, committedHash?:string){
+export async function prepareBatchProof(request:Request,buyers:[string,string][]){
+  return handleProof(request,false,undefined,undefined,buyers);
+}
+
+async function handleProof(request:Request,synchronize=false, suppliedAnchor?:Awaited<ReturnType<typeof getPudgeCustodyAnchor>>, committedHash?:string,buyers?:[string,string][]){
   const proofStarted=performance.now(),proofTrace:string[]=[];
   let dir:string|undefined,entered=false;
   let leasedWorker:ProofWorker|undefined;
@@ -338,14 +344,26 @@ async function handleProof(request:Request,synchronize=false, suppliedAnchor?:Aw
       if((source.origin!==expectedOrigin&&(railwayDomain||!localAlias))||(site&&site!=='same-origin'))return new Response('Same-origin request required',{status:403});
     }catch{return new Response('Same-origin request required',{status:403});}
 
-    if((suppliedAnchor?activeIncorporations:activeRequests)>=MAX_PARALLEL)return new Response('Proof service is busy; retry shortly',{status:429,headers:{'Retry-After':'5'}});
-    if(suppliedAnchor)activeIncorporations++;else activeRequests++;
-    entered=true;
-    const text=await readBoundedBody(request);
+    if(!synchronize&&pendingBodies>=MAX_PARALLEL)return new Response('Proof service is busy; retry shortly',{status:429,headers:{'Retry-After':'2'}});
+    if(!synchronize)pendingBodies++;
+    let text:string;
+    try{text=await readBoundedBody(request);}
+    finally{if(!synchronize)pendingBodies--;}
     let body:{owner?:string;side?:string;quantity?:string;manifest?:any};
     try{body=JSON.parse(text);}catch{return new Response('Invalid JSON',{status:400});}
     const balanceOnly=body.side==='balance';
     if(!synchronize&&!consumeRateLimit(request,balanceOnly))return new Response('Proof request rate limit reached',{status:429,headers:{'Retry-After':'60'}});
+    if(balanceOnly&&activeRequests>=MAX_PARALLEL&&balanceWaiters.size<12){
+      await new Promise<void>(resolve=>{
+        const release=()=>{clearTimeout(timer);balanceWaiters.delete(release);resolve();};
+        const timer=setTimeout(release,4500);
+        balanceWaiters.add(release);
+      });
+      request.signal.throwIfAborted();
+    }
+    if((suppliedAnchor?activeIncorporations:activeRequests)>=MAX_PARALLEL)return new Response('Proof service is busy; retry shortly',{status:429,headers:{'Retry-After':'5'}});
+    if(suppliedAnchor)activeIncorporations++;else activeRequests++;
+    entered=true;
     if(!hash.test(body.owner||'')||!body.manifest||(!balanceOnly&&(!['buy','sell','withdraw'].includes(body.side||'')||!/^[1-9][0-9]{0,19}$/.test(body.quantity||'')||BigInt(body.quantity!)>(1n<<64n)-1n)))return new Response('Invalid proof request',{status:400});
     const shared=body.manifest.format==='brant-shared-pudge-market-v1';
     if(!shared&&(body.manifest.genesis!==PUDGE_GATE2_GENESIS||body.manifest.initializationTransactionHash!==PUDGE_GATE2_INITIALIZATION||body.manifest.codeDeploymentTransactionHash!==PUDGE_GATE2_STAGE_TXS.code))return new Response('Market is not registered for proof requests',{status:403});
@@ -593,6 +611,12 @@ async function handleProof(request:Request,synchronize=false, suppliedAnchor?:Aw
       checkedAt=Date.now();
     }
     if(synchronize)return Response.json({points:live?.points,identity});
+    if(buyers){
+      const proof=await worker.native.batchBuy(buyers);
+      if(!live||proof.old_root!==`0x${selectedBundle.live.data.slice(34)}`||
+        proof.tip_outpoint?.tx_hash!==live.point.tx_hash||BigInt(proof.tip_outpoint?.index)!==BigInt(live.point.index))throw Error('Batch proof checkpoint changed');
+      return Response.json({proof,points:live.points,cells:live.cells},{headers:{'Cache-Control':'no-store'}});
+    }
     const proofComputeStarted=performance.now();
     const result=await worker.native.proof(body.owner!,body.side!,body.quantity!),expectedRoot=`0x${selectedBundle.live.data.slice(34)}`;
     const proofComputeMs=performance.now()-proofComputeStarted;
@@ -626,7 +650,7 @@ async function handleProof(request:Request,synchronize=false, suppliedAnchor?:Aw
       }
     }
     if(dir){const target=path.resolve(dir),parent=path.resolve(tmpdir());if(path.dirname(target)===parent&&path.basename(target).startsWith('roveko-pudge-proof-'))await rm(target,{recursive:true,force:true});}
-    if(entered){if(suppliedAnchor)activeIncorporations--;else activeRequests--;}
+    if(entered){if(suppliedAnchor)activeIncorporations--;else{activeRequests--;balanceWaiters.values().next().value?.();}}
   }
 }
 

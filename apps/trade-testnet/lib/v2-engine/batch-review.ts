@@ -94,7 +94,11 @@ export function buildBatchReview({genesis,singletons,participants,dependencies,p
   return {transaction:tx,participants:reviews,inputLocks:inputCells.map(cell=>({lock:ccc.Script.from(cell.lock as ccc.ScriptLike)}))};
 }
 
-type Review=ReturnType<typeof buildBatchReview>;
+type Review={
+  transaction:ccc.Transaction;
+  inputLocks:{lock:ccc.ScriptLike}[];
+  participants:{owner:string;index:number}[];
+};
 
 /** Accepts only a wallet's own witness for the exact frozen review. All wallet
  * replies must derive from the original unsigned transaction. */

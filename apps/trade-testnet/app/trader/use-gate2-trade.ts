@@ -40,7 +40,8 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
   const changeHint=useRef<import('../../lib/v2-engine/multi-funding.ts').FundingHint|undefined>(undefined);
   const [readiness,setReadiness]=useState('syncing');
   useEffect(()=>{
-    if(!market?.identity||!account.owner||market.manifest.format==='brant-shared-pudge-market-v1')return;
+    if(!market?.identity)return;
+    const shared=market.manifest.format==='brant-shared-pudge-market-v1';
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>;
     const poll=async()=>{
@@ -49,11 +50,11 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         const value=await response.json();
         if(!controller.signal.aborted)setReadiness(response.ok?value.status:'unavailable');
       }catch{if(!controller.signal.aborted)setReadiness('unavailable');}
-      finally{if(!controller.signal.aborted)timer=setTimeout(poll,3000);}
+      finally{if(!shared&&!controller.signal.aborted)timer=setTimeout(poll,3000);}
     };
     void poll();
     return()=>{controller.abort();clearTimeout(timer);};
-  },[market?.identity,account.owner]);
+  },[market?.identity]);
   const prepared=useRef<{key:string;signer:typeof signer;readyAt?:number;controller:AbortController;review:ReturnType<typeof prepareLocalReview>}|null>(null);
   const [,renderPreparation]=useState(0);
   const [failedQuote,setFailedQuote]=useState<{key:string;code:string}|null>(null);

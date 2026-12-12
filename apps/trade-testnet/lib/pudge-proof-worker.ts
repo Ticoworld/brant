@@ -22,17 +22,21 @@ export function startPudgeProofWorker(binary:string,file:string){
     if(line!=='ready')throw Error('Native proof worker failed initialization');
   });
   let queue:Promise<unknown>=ready;
+  function prove(request:unknown){
+    const result=queue.then(async()=>{
+      child.stdin.write(JSON.stringify(request)+'\n');
+      const reply=JSON.parse(await receive());
+      if(!reply.proof)throw Error('Native proof rejected the transition');
+      return reply.proof;
+    });
+    queue=result.catch(()=>{});
+    return result;
+  }
   return {
     ready,stop,exited:once(child,'close').catch(()=>{}),
     proof(owner:string,side:string,quantity:string){
-      const result=queue.then(async()=>{
-        child.stdin.write(JSON.stringify([owner,side,quantity])+'\n');
-        const reply=JSON.parse(await receive());
-        if(!reply.proof)throw Error('Native proof rejected the transition');
-        return reply.proof;
-      });
-      queue=result.catch(()=>{});
-      return result;
+      return prove([owner,side,quantity]);
     },
+    batchBuy(buyers:[string,string][]){return prove({batch_buy:buyers});},
   };
 }
