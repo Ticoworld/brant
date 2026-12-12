@@ -2,6 +2,8 @@
 
 **Status** PARTIAL. Baseline d01310f6847b0688624104ef9b56c090a294f257.
 
+The matrix below covers the existing application. The recovered isolated `data1` OmniLock candidate has a different CKB owner lock from the standard CCC MetaMask profile. Its native evidence and remaining acceptance steps are recorded in the [P1.3-B qualification](BRANT_P1_3_B_QUALIFICATION.md).
+
 | Wallet and lock profile | Connection and session handling | Buy, Sell and confirmation | Independent recovery |
 | --- | --- | --- | --- |
 | UTXO Global CKB, standard secp | Windows Chromium with the installed CCC adapter and mocked extension/RPC. The real extension was used in the WO2 standalone signer on Pudge. | Existing isolated Buy/Sell and canonical evidence used disposable native signers. In-app extension Buy, Sell and rejection still need owner-operated acceptance. | Real Pudge WO2 exit settled 3 RVK. Backend-off replay reconciled the remaining entitlement. |

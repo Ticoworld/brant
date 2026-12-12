@@ -30,6 +30,11 @@ static const uint8_t omni_dep_types[][32] = {
   {0},
   {0x9b,0xd7,0xe0,0x6f,0x3e,0xcf,0x4b,0xe0,0xf2,0xfc,0xd2,0x18,0x8b,0x23,0xf1,0xb9,0xfc,0xc8,0x8e,0x5d,0x4b,0x65,0xa8,0x63,0x7b,0x17,0x72,0x3b,0xbd,0xa3,0xcc,0xe8}
 };
+static const uint8_t durable_omni_dep_types[][32] = {
+  {0},
+  {0},
+  {0x9b,0xd7,0xe0,0x6f,0x3e,0xcf,0x4b,0xe0,0xf2,0xfc,0xd2,0x18,0x8b,0x23,0xf1,0xb9,0xfc,0xc8,0x8e,0x5d,0x4b,0x65,0xa8,0x63,0x7b,0x17,0x72,0x3b,0xbd,0xa3,0xcc,0xe8}
+};
 
 static int pinned_owner_deps(const uint8_t types[][32],
                              const uint8_t pins[][32], size_t count) {
@@ -85,10 +90,16 @@ static int qualified_owner(size_t index, size_t source) {
   if (source != CKB_SOURCE_INPUT) return 0;
   uint8_t script[75];
   if (field(script, sizeof(script), index, source, CKB_CELL_FIELD_LOCK) ||
-      script[48] != 1 || script[49] != 22 ||
+      script[49] != 22 ||
       script[50] || script[51] || script[52]) return 0;
 
   const uint8_t *args = script + 53;
+  /* data1 resolves by executable bytes. Any live cell containing precisely
+   * those bytes can replace a spent code outpoint without changing ownership. */
+  if (script[48] == 2 && !memcmp(script + 16, omni_deps[0], 32) &&
+      args[0] == 0x12 && args[21] == 0)
+    return pinned_owner_deps(durable_omni_dep_types, omni_deps, sizeof(omni_deps) / 32);
+  if (script[48] != 1) return 0;
   if (!memcmp(script + 16, joy_type, 32) && args[0] == 0 && args[1] == 1)
     return joy_main_witness(index, source) &&
            pinned_owner_deps(joy_dep_types, joy_deps, sizeof(joy_deps) / 32);

@@ -3,7 +3,7 @@ import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {ccc} from '@ckb-ccc/core';
 import {planAtomicLaunchV2,verifyAtomicMetadataAuthorization} from '../lib/v2-engine/atomic-launch-v2.ts';
-export async function runSharedLaunch({rpc:chainRpc,genesis,hashes,deps,wallets,locks,cell,tx,sign,commit,makeProof,le,out,secp}){
+export async function runSharedLaunch({rpc:chainRpc,genesis,hashes,deps,wallets,locks,cell,tx,sign,commit,makeProof,le,out,secp}, continueMarket){
  const counts={};const started=performance.now();const rpc=async(method,params)=>{counts[method]=(counts[method]||0)+1;return chainRpc(method,params)};
  const U=100000000n,fee=1000000n,S=1234n,h=b=>ccc.hexFrom(b),b=x=>Buffer.from(ccc.bytesFrom(x)),hash=x=>ccc.hashCkb(x),sh=x=>ccc.Script.from(x).hash(),cat=(...v)=>Buffer.concat(v);
  const split=await commit('fixture_fragment_creator_funding',sign(tx([wallets[0]],[cell(800n*U,locks[0]),cell(800n*U,locks[0]),cell(wallets[0].capacity-1600n*U-fee,locks[0])]),[wallets[0]],[0]));
@@ -53,6 +53,7 @@ export async function runSharedLaunch({rpc:chainRpc,genesis,hashes,deps,wallets,
  let state=await commit('atomic_market_initialization',signed);
  const receipts=[];async function record(label,cells){const r=await rpc('get_transaction',[cells[0].outPoint.txHash]);assert.equal(r.tx_status.status,'committed');assert.equal(await rpc('get_block_hash',[r.tx_status.block_number]),r.tx_status.block_hash);receipts.push({label,receipt:r});}
  await record('initialization',state);
+ if(continueMarket)return continueMarket({state,leaf,domain,market,marker,token,custody,cm,iv,data,md,cd,record,receipts,supply:S});
  // Verify occupied capacity with CCC, independently from nominal reserve floor.
  const occupied=state.slice(0,4).map(c=>{const output=ccc.CellOutput.from({capacity:c.capacity,lock:c.lock,type:c.type});const minimum=output.occupiedSize+b(c.data).length;assert(c.capacity>=BigInt(minimum)*U);return {capacity:String(c.capacity),occupiedBytes:Number(minimum)}});
  for(const selling of [false,true]){

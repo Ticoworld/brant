@@ -1,6 +1,6 @@
 # Current state — evidence record
 
-P1.1 / WO2 is closed with PASS in `9168353`. P1.2 / TP03 is closed with PASS within its demonstrated scope. P1.3 is prepared for PM review.
+P1.1 / WO2 is closed with PASS in `9168353`. P1.2 / TP03 is closed with PASS within its demonstrated scope. P1.3 is partial. The recovered P1.3-B isolated candidate completed native `data1` OmniLock trading and withdrawal after exact-code republication. Real wallet-connected application acceptance remains open. See the [P1.3-B qualification](BRANT_P1_3_B_QUALIFICATION.md).
 
 ## P1.2 / TP03 qualification and founder acceptance
 
