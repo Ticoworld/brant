@@ -24,5 +24,12 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({children}:{children:React.ReactNode}){
-  return <html lang="en" data-theme="dark" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{__html:themeBootScript}}/></head><body><LocaleProvider><AppProviders>{children}</AppProviders></LocaleProvider></body></html>;
+  return (
+    <html lang="en" data-theme="dark" suppressHydrationWarning>
+      <body>
+        <script dangerouslySetInnerHTML={{__html:themeBootScript}}/>
+        <LocaleProvider><AppProviders>{children}</AppProviders></LocaleProvider>
+      </body>
+    </html>
+  );
 }

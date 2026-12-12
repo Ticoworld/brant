@@ -11,8 +11,8 @@ export async function runBatchBrowser({app,browser,genesis,market,locks,out,rpc,
   assert.equal(await rpc('get_block_hash',['0x0']),genesis);
   const roles=(process.env.BRANT_BATCH_WALLET_ROLES||'1,2').split(',').map(Number);
   assert(roles.length>=2&&roles.length<=16&&new Set(roles).size===roles.length);
-  const pages=[],http=[],timings={participants:roles.length,displayMs:[],approvalMs:[]};
-  const evidence=()=>writeFileSync(join(out,'tp03-batch-browser.json'),JSON.stringify({timings,http},null,2));
+  const pages=[],http=[],browserErrors=[],timings={participants:roles.length,displayMs:[],approvalMs:[]};
+  const evidence=()=>writeFileSync(join(out,'tp03-batch-browser.json'),JSON.stringify({timings,http,browserErrors},null,2));
   const marketPath='/market/'+market.market;
   // Warm the verified market and batch API before attaching browser wallets.
   await app.request('/api/markets/'+market.market);
@@ -29,6 +29,12 @@ export async function runBatchBrowser({app,browser,genesis,market,locks,out,rpc,
     for(const role of roles){
       const page=await browser.newPage();
       pages.push(page);
+      page.on('pageerror',error=>browserErrors.push({role,message:error.message}));
+      page.on('console',message=>{
+        if(message.type()==='error'&&/hydration|Minified React error #418/i.test(message.text())){
+          browserErrors.push({role,message:message.text()});
+        }
+      });
       page.setDefaultTimeout(90000);
       page.setDefaultNavigationTimeout(240000);
       // Next's development reload tears down the injected fixture connection
@@ -164,6 +170,7 @@ export async function runBatchBrowser({app,browser,genesis,market,locks,out,rpc,
       assert.equal(BigInt(before[index].capacity)-BigInt(tx.outputs[index].capacity),BigInt(fill.amountShannons)+fee);
     }
     timings.fills=fills;
+    assert.deepEqual(browserErrors,[],'Unexpected browser errors during batch settlement');
   }catch(error){
     await Promise.all(pages.map((page,index)=>page.screenshot({path:join(out,`tp03-batch-error-${index}.png`)}).catch(()=>{})));
     throw error;

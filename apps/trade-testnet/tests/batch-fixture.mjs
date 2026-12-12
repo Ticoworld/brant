@@ -11,7 +11,7 @@ const shots=process.env.SHOTS;
 if(shots)mkdirSync(shots,{recursive:true});
 const axe=readFileSync(process.env.AXE_PATH,'utf8');
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
-const results=[];const hydration=[];
+const results=[];
 const T={
   en:{create:'Create batch',join:'Join batch',prepare:'Prepare batch review',approve:'Approve batch',submit:'Submit batch',cancel:'Cancel batch',another:'New batch',
     recorded:'Your approval is recorded. Waiting for the other wallets.',confirmed:'Batch confirmed',cancelled:'Batch cancelled',expired:'Batch expired',rejected:'Batch rejected',submitted:'Submitted. Waiting for canonical confirmation.',code:'Batch code',max:'Maximum purchase price in CKB'},
@@ -26,6 +26,9 @@ async function open(width,theme,lang){
   page.setDefaultTimeout(8000);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
+  page.on('console', message=>{
+    if(message.type()==='error'&&/hydration|Minified React error #418/i.test(message.text()))errors.push(message.text());
+  });
   await page.goto(base+'/design-lab/batch',{waitUntil:"domcontentloaded"});
   await page.waitForSelector('.batch',{timeout:60000});
   // controlled inputs only keep typed values once React has hydrated
@@ -52,9 +55,7 @@ async function run(name,width,theme,lang,fn){
   const label=`${name} ${width} ${theme} ${lang}`;
   try{
     await fn(page,t,label);
-    // React #418 (hydration text mismatch) appears intermittently on every route, /portfolio included, so it comes from the shared shell, not this panel. Tracked in QUALIFICATION.md; anything else fails.
-    assert.deepEqual(errors.filter(e=>!/Minified React error #418/.test(e)),[],`${label}: page errors`);
-    if(errors.length)hydration.push(label);
+    assert.deepEqual(errors,[],`${label}: page errors`);
     results.push({label,ok:true});
   }catch(e){results.push({label,ok:false,error:e.message});}
   await ctx.close();
@@ -136,7 +137,6 @@ for(const [w,theme,lang] of PICK){
 }
 await browser.close();
 for(const r of results)console.log(r.ok?'PASS':'FAIL',r.label,r.error||'');
-console.log('hydration warnings (#418) in',hydration.length,'runs');
 const failed=results.filter(r=>!r.ok);
 console.log(failed.length?`BATCH_FIXTURE_FAIL ${failed.length}/${results.length}`:`BATCH_FIXTURE_PASS ${results.length}/${results.length}`);
 process.exit(failed.length?1:0);
