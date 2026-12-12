@@ -57,32 +57,32 @@ export default function SwapPanel({market,tokenBalance,tokenBalanceState,ckbBala
   const inputActions=side==='buy'?budgetActions:sellPresets;
   const capacityRequired=(side==='buy'?quoteState.amount:0n)+PUDGE_TRADE_CHANGE_CAPACITY+FEE;
   const totalRequired=side==='buy'?quoteState.amount+FEE:(quoteState.amount>FEE?quoteState.amount-FEE:0n);
-  return <aside className={`min-w-0 rounded-[5px] border border-[#28302f] bg-[#141a19] p-4 sm:p-5 ${className}`}>
-    <div aria-label={locale==='zh-CN'?'交易方向':'Trade direction'} className="mb-5 grid grid-cols-2 gap-1 rounded-[4px] border border-[#303a37] bg-[#0d1211] p-1">
-      {(['buy','sell'] as const).map(value=><button key={value} type="button" aria-pressed={side===value} onClick={()=>sideChange(value)} className={`min-h-9 rounded-[3px] text-[12px] font-semibold transition-colors ${side===value?(value==='buy'?'bg-[#72dfb0] text-[#0a1710]':'bg-[#f08e89] text-[#24100f]'):'text-[#a4afab] hover:bg-[#1b2421]'}`}>{copy(locale,value)}</button>)}
+  return <aside className={`min-w-0 rounded-[5px] border border-[var(--hover)] bg-[var(--surface)] p-4 sm:p-5 ${className}`}>
+    <div aria-label={locale==='zh-CN'?'交易方向':'Trade direction'} className="mb-5 grid grid-cols-2 gap-1 rounded-[4px] border border-[var(--line)] bg-[var(--bg)] p-1">
+      {(['buy','sell'] as const).map(value=><button key={value} type="button" aria-pressed={side===value} onClick={()=>sideChange(value)} className={`min-h-9 rounded-[3px] text-[12px] font-semibold transition-colors ${side===value?(value==='buy'?'bg-[var(--buy)] text-[var(--on-buy)]':'bg-[var(--sell)] text-[var(--on-sell)]'):'text-[var(--ink-2)] hover:bg-[var(--raised)]'}`}>{copy(locale,value)}</button>)}
     </div>
-    <div className="mb-2 flex items-center justify-between gap-3"><h2 className="m-0 text-[13px] font-semibold text-[#e6ece9]">{copy(locale,'trade')}</h2><span className="text-[10px] text-[#86918c]">{market.pair}</span></div>
+    <div className="mb-2 flex items-center justify-between gap-3"><h2 className="m-0 text-[13px] font-semibold text-[var(--ink)]">{copy(locale,'trade')}</h2><span className="text-[10px] text-[var(--muted)]">{market.pair}</span></div>
     <div className="mb-4 flex flex-col gap-2">
       <TokenInput id={side==='buy'?'swap-budget':'swap-quantity'} label={copy(locale,'pay')} value={inputValue} unit={inputUnit} balance={inputBalance} inputMode="decimal" onChange={value=>{onDismissTradeError?.();if(side==='buy')setBudget(value);else setQuantityText(value);}} actions={inputActions}/>
-      <div aria-hidden="true" className="relative z-10 -my-5 mx-auto grid size-9 place-items-center rounded-full border border-[#394742] bg-[#18201d] text-[17px] text-[#a8b7b0]">{side==='buy'?'↓':'↑'}</div>
+      <div aria-hidden="true" className="relative z-10 -my-5 mx-auto grid size-9 place-items-center rounded-full border border-[var(--line)] bg-[var(--surface)] text-[17px] text-[var(--ink-2)]">{side==='buy'?'↓':'↑'}</div>
       <TokenInput id="swap-estimate" label={copy(locale,'receive')} value={outputValue} unit={outputUnit} readOnly onChange={()=>{}}/>
     </div>
     <SwapInfoBoard locale={locale} side={side} impactBps={quoteState.impactBps} fee={FEE} price={side==='buy'?market.buyOneShannons:market.sellOneShannons} capacity={capacityRequired} quoteAmount={quoteState.amount} totalRequired={totalRequired} availableToTrade={ckbBalance} tokenQuantity={quoteState.quantity} symbol={market.token.symbol}/>
-    {side==='sell'&&tokenBalanceState==='loading'&&<p role="status" aria-live="polite" className="mb-0 mt-3 text-[11px] text-[#a8b7b0]">{copy(locale,'checkingHoldings')}</p>}
-    {side==='sell'&&tokenBalanceState==='unavailable'&&<div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#e3be85]"><span>{copy(locale,'holdingsUnavailable')}</span><button type="button" onClick={onRefreshTokenBalance} className="min-h-8 rounded-[3px] border border-[#75613c] px-3 text-[11px] text-[#f0dfb8] hover:bg-[#2b241a]">{copy(locale,'retry')}</button></div>}
-    {quoteState.invalid&&<p role="alert" className="mb-0 mt-3 text-[11px] text-[#f0b8ad]">{copy(locale,side==='sell'?'fractionalToken':'invalidBudget')}</p>}
-    {quoteState.tooSmall&&<p role="status" className="mb-0 mt-3 text-[11px] text-[#e8cc94]">{copy(locale,'budgetTooSmall')}</p>}
-    {ckbInsufficient&&quoteState.quantity>0n&&<p role="alert" className="mb-0 mt-3 text-[11px] text-[#f0b8ad]">{copy(locale,'insufficientCkb')}</p>}
-    {ckbUnavailable&&quoteState.quantity>0n&&<p role="status" className="mb-0 mt-3 text-[11px] text-[#a4afab]">{copy(locale,'balanceUnavailable')}</p>}
-    {tradeError&&<div role="alert" className="mt-3 flex items-center justify-between gap-2 break-words text-[11px] text-[#f0b8ad]"><span>{tradeError}</span>{onDismissTradeError&&<button type="button" onClick={onDismissTradeError}>{locale==='zh-CN'?'关闭':'Dismiss'}</button>}</div>}
-    {walletReady&&readiness&&readiness!=='ready'&&<p role="status" className="mb-0 mt-3 text-[11px] text-[#a4afab]">{readiness==='unavailable'?'Trading state unavailable. Brant will retry.':'Synchronizing trading state'}</p>}
-    {!disabled&&walletReady&&reviewStatus==='updating'&&<p role="status" className="mt-2 text-xs text-[#a4afab]">Preparing quote…</p>}
-    {!disabled&&walletReady&&reviewStatus==='unavailable'&&<p role="status" className="mt-2 text-xs text-[#a4afab]">Quote unavailable. Select {action} to retry.</p>}
-    <button type="button" disabled={disabled||walletReady&&reviewStatus==='updating'} aria-busy={busy||walletState==='connecting'||walletState==='checking'} onClick={()=>walletReady?void onTrade(side,quoteState.quantity,quoteState.amount):account.connect()} className={`mt-4 min-h-12 w-full rounded-[4px] text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${side==='buy'?'bg-[#72dfb0] text-[#0a1710] hover:bg-[#8ce9bd]':'bg-[#f08e89] text-[#24100f] hover:bg-[#f5a39e]'}`}>
+    {side==='sell'&&tokenBalanceState==='loading'&&<p role="status" aria-live="polite" className="mb-0 mt-3 text-[11px] text-[var(--ink-2)]">{copy(locale,'checkingHoldings')}</p>}
+    {side==='sell'&&tokenBalanceState==='unavailable'&&<div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--warn)]"><span>{copy(locale,'holdingsUnavailable')}</span><button type="button" onClick={onRefreshTokenBalance} className="min-h-8 rounded-[3px] border border-[var(--warn-line)] px-3 text-[11px] text-[var(--warn)] hover:bg-[var(--warn-soft)]">{copy(locale,'retry')}</button></div>}
+    {quoteState.invalid&&<p role="alert" className="mb-0 mt-3 text-[11px] text-[var(--sell)]">{copy(locale,side==='sell'?'fractionalToken':'invalidBudget')}</p>}
+    {quoteState.tooSmall&&<p role="status" className="mb-0 mt-3 text-[11px] text-[var(--warn)]">{copy(locale,'budgetTooSmall')}</p>}
+    {ckbInsufficient&&quoteState.quantity>0n&&<p role="alert" className="mb-0 mt-3 text-[11px] text-[var(--sell)]">{copy(locale,'insufficientCkb')}</p>}
+    {ckbUnavailable&&quoteState.quantity>0n&&<p role="status" className="mb-0 mt-3 text-[11px] text-[var(--ink-2)]">{copy(locale,'balanceUnavailable')}</p>}
+    {tradeError&&<div role="alert" className="mt-3 flex items-center justify-between gap-2 break-words text-[11px] text-[var(--sell)]"><span>{tradeError}</span>{onDismissTradeError&&<button type="button" onClick={onDismissTradeError}>{locale==='zh-CN'?'关闭':'Dismiss'}</button>}</div>}
+    {walletReady&&readiness&&readiness!=='ready'&&<p role="status" className="mb-0 mt-3 text-[11px] text-[var(--ink-2)]">{readiness==='unavailable'?'Trading state unavailable. Brant will retry.':'Synchronizing trading state'}</p>}
+    {!disabled&&walletReady&&reviewStatus==='updating'&&<p role="status" className="mt-2 text-xs text-[var(--ink-2)]">Preparing quote…</p>}
+    {!disabled&&walletReady&&reviewStatus==='unavailable'&&<p role="status" className="mt-2 text-xs text-[var(--ink-2)]">Quote unavailable. Select {action} to retry.</p>}
+    <button type="button" disabled={disabled||walletReady&&reviewStatus==='updating'} aria-busy={busy||walletState==='connecting'||walletState==='checking'} onClick={()=>walletReady?void onTrade(side,quoteState.quantity,quoteState.amount):account.connect()} className={`mt-4 min-h-12 w-full rounded-[4px] text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${side==='buy'?'bg-[var(--buy)] text-[var(--on-buy)] hover:bg-[var(--buy)]':'bg-[var(--sell)] text-[var(--on-sell)] hover:bg-[var(--sell)]'}`}>
       {action}
     </button>
-    {busy&&<p role="status" className="mt-2 text-xs text-[#a4afab]">{tradeStatus==='awaiting-wallet'?copy(locale,'walletApproval'):tradeStatus==='broadcasting'?'Submitting trade…':'Preparing trade…'}</p>}
+    {busy&&<p role="status" className="mt-2 text-xs text-[var(--ink-2)]">{tradeStatus==='awaiting-wallet'?copy(locale,'walletApproval'):tradeStatus==='broadcasting'?'Submitting trade…':'Preparing trade…'}</p>}
     {executionStatus}
-    <p className="mb-0 mt-3 text-[10px] leading-5 text-[#79847f]">{market.token.metadata==='off-chain-testnet-registry'?copy(locale,'registryDescription'):market.token.description||copy(locale,'metadataUnavailable')}</p>
+    <p className="mb-0 mt-3 text-[10px] leading-5 text-[var(--faint)]">{market.token.metadata==='off-chain-testnet-registry'?copy(locale,'registryDescription'):market.token.description||copy(locale,'metadataUnavailable')}</p>
   </aside>;
 }

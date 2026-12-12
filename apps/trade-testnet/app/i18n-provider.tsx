@@ -39,11 +39,11 @@ export function useLocale() {
 export function LanguageSwitcher() {
   const { locale, setLocale, t: text } = useLocale();
   return (
-    <label className="inline-flex items-center text-xs text-[#a6aca9]">
+    <label className="inline-flex items-center text-xs text-[var(--ink-2)]">
       <span className="sr-only">{text("language")}</span>
       <select
         aria-label={text("language")}
-        className="!min-h-8 !rounded-none !border-0 !border-l !border-[#303533] !bg-[#090a0a] !px-2 !py-1 text-xs text-[#d7dbd9] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#858c88]"
+        className="!min-h-8 !rounded-none !border-0 !border-l !border-[var(--line)] !bg-[var(--bg)] !px-2 !py-1 text-xs text-[var(--ink)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--muted)]"
         style={{ width: "auto" }}
         value={locale}
         onChange={(event) => setLocale(event.target.value as Locale)}

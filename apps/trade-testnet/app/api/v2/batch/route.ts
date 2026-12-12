@@ -12,6 +12,7 @@ import {buildBatchReview,assembleBatchApprovals} from '../../../../lib/v2-engine
 import {verifyInitializationSignature} from '../../../../lib/v2-engine/initialization-signature.ts';
 import {PUDGE_GATE2_ANCHOR} from '../../../../lib/v2-engine/pudge-public-registry.ts';
 import type {Cell} from '../../../../lib/v2-engine/transaction.ts';
+import type {BatchState,BatchView} from '../../../../lib/v2-engine/batch-state.ts';
 import {prepareBatchProof} from '../pudge-proof/service.ts';
 
 export const runtime='nodejs';
@@ -26,6 +27,32 @@ type Member={owner:string;credential:string;quantity:string;maximum:string;fundi
 type StoredReview={transaction:ReturnType<typeof to>;locks:ccc.ScriptLike[];terms:{owner:string;index:number;quantity:string;amount:string;feeShare:string;change:string}[]};
 type State={market:string;genesis:string;expires:number;status:'forming'|'review'|'cancelled'|'expired'|'submitting'|'submitted'|'confirmed'|'rejected';members:Member[];review?:StoredReview;hash?:string;block?:string};
 let active=0;
+
+function participantView(state:State,member:Member):BatchView{
+  const participants=state.members.map((row,index)=>({index,own:row===member,approved:!!row.witness}));
+  const ownTerms=state.review?.terms.find(row=>row.owner===member.owner);
+  const reviewState:BatchState=!member.witness?'awaiting-own-approval':
+    participants.every(row=>row.approved)?'ready-to-submit':'awaiting-others';
+  const states:Record<State['status'],BatchState>={
+    forming:'collecting',review:reviewState,expired:'expired',cancelled:'failed',rejected:'failed',
+    submitting:'settling',submitted:'settling',confirmed:'confirmed',
+  };
+  const batch:BatchView={
+    participants,
+    participantCount:participants.length,
+    ownIndex:state.members.indexOf(member),
+    expiresAt:new Date(state.expires).toISOString(),
+    state:states[state.status],
+    cancellation:state.status==='forming'||state.status==='review'?'coordinator-only':'closed',
+  };
+  if(ownTerms)batch.ownLeg={
+    side:'buy',quantity:ownTerms.quantity,
+    averagePrice:{shannons:ownTerms.amount,rawQuantity:ownTerms.quantity},
+    feeShannons:ownTerms.feeShare,
+  };
+  if(['submitting','submitted','confirmed','rejected'].includes(state.status))batch.settlementTxHash=state.hash;
+  return batch;
+}
 
 export function GET(){
   return Response.json({enabled:process.env.BRANT_BATCH_TRADING==='1'&&isAbsolute(process.env.BRANT_LAUNCH_SQLITE_PATH||'')});
@@ -208,7 +235,7 @@ export async function POST(request:Request){
     const review=state.review&&{transaction:state.review.transaction,terms:state.review.terms};
     return Response.json({id,credential:isJoin?myCredential:undefined,status:state.status,count:state.members.length,
       approvals:state.members.filter(row=>row.witness).length,approved:!!member?.witness,coordinator:member===state.members[0],
-      expires:state.expires,hash:state.hash,block:state.block,review},{headers:{'Cache-Control':'no-store'}});
+      expires:state.expires,hash:state.hash,block:state.block,review,batch:participantView(state,member!)},{headers:{'Cache-Control':'no-store'}});
   }catch(error){
     return Response.json({error:error instanceof Error?error.message:'Batch unavailable'},{status:409,headers:{'Cache-Control':'no-store'}});
   }finally{db?.close();active--;}

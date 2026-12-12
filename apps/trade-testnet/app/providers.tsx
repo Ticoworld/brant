@@ -11,6 +11,6 @@ const client=new ccc.ClientPublicTestnet({url:'https://testnet.ckb.dev/'});
 
 export default function AppProviders({children}:{children:React.ReactNode}){
   return <Provider name="Brant" defaultClient={client} clientOptions={[{name:'CKB Pudge',client}]} signersController={rovekoSignersController}>
-    <AccountProvider><ConnectorClientBridge/>{children}<Toaster theme="dark" position="bottom-right" offset={20} mobileOffset={{bottom:16,left:12,right:12}} toastOptions={{style:{background:'#141a19',borderColor:'#39423f',color:'#edf1ef'}}}/></AccountProvider>
+    <AccountProvider><ConnectorClientBridge/>{children}<Toaster position="bottom-right" offset={20} mobileOffset={{bottom:84,left:12,right:12}} toastOptions={{style:{background:'var(--surface)',border:'1px solid var(--line-strong)',borderRadius:'6px',color:'var(--ink)',boxShadow:'none'}}}/></AccountProvider>
   </Provider>;
 }

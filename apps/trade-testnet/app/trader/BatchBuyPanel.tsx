@@ -10,6 +10,7 @@ import {fundingReservations,assertUnreserved} from '../../lib/v2-engine/funding-
 import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending.ts';
 import {verifyInitializationSignature} from '../../lib/v2-engine/initialization-signature.ts';
 import type {Cell} from '../../lib/v2-engine/transaction.ts';
+import type {BatchView} from '../../lib/v2-engine/batch-state.ts';
 import {formatCkb,parseCkb,pudgeReadBatch,type RpcCell,type PudgeRead} from './rpc';
 import {useAccount} from './account-provider';
 import type {MarketData} from './types';
@@ -17,7 +18,7 @@ import type {MarketData} from './types';
 const transforms=cccA.JsonRpcTransformers;
 type Terms={owner:string;index:number;quantity:string;amount:string;feeShare:string;change:string};
 type Review={transaction:ReturnType<typeof transforms.transactionFrom>;terms:Terms[]};
-type Session={id:string;status:'forming'|'review'|'cancelled'|'expired'|'submitting'|'submitted'|'confirmed'|'rejected';count:number;approvals:number;approved:boolean;coordinator:boolean;expires:number;hash?:string;block?:string;review?:Review};
+type Session={id:string;status:'forming'|'review'|'cancelled'|'expired'|'submitting'|'submitted'|'confirmed'|'rejected';count:number;approvals:number;approved:boolean;coordinator:boolean;expires:number;hash?:string;block?:string;review?:Review;batch:BatchView};
 type Saved={id:string;credential:string;quantity:string;maximum:string;funding:{txHash:string;index:string}};
 const terminal=new Set<Session['status']>(['cancelled','expired','rejected']);
 
@@ -146,7 +147,7 @@ export function BatchBuyPanel({market,onConfirmed}:{market:MarketData;onConfirme
         status==='submitting'?'Checking submission with the chain':status==='submitted'?'Submitted. Waiting for canonical confirmation.':
         status==='confirmed'?'Batch confirmed':status==='cancelled'?'Batch cancelled':status==='rejected'?'Batch rejected':'Batch expired'}</p>
       {status==='forming'&&<p>Invite code <output aria-label="Batch invite code">{session.id}</output></p>}
-      {(status==='forming'||status==='review')&&<p>Expires at {new Date(session.expires).toLocaleTimeString()}</p>}
+      {session.batch.cancellation==='coordinator-only'&&<p>Review deadline <time dateTime={session.batch.expiresAt}>{session.batch.expiresAt}</time></p>}
       {term&&status==='review'&&<dl>
         <dt>You receive</dt><dd>{formatTokenAmount(BigInt(term.quantity),market.token.decimals??0)} {market.token.symbol}</dd>
         <dt>Purchase price</dt><dd>{formatCkb(term.amount)} CKB</dd>
@@ -158,7 +159,8 @@ export function BatchBuyPanel({market,onConfirmed}:{market:MarketData;onConfirme
       {status==='review'&&!session.approved&&<button disabled={!!busy||!term} onClick={()=>void update('approve')}>Approve batch</button>}
       {status==='review'&&session.approved&&session.approvals<session.count&&<p>Your approval is recorded. Waiting for the other wallets.</p>}
       {status==='review'&&session.coordinator&&<button disabled={!!busy||session.approvals!==session.count} onClick={()=>void update('submit')}>Submit batch</button>}
-      {(status==='forming'||status==='review')&&<button disabled={!!busy} onClick={()=>void update('cancel')}>Cancel batch</button>}
+      {status==='review'&&<p>Cancellation and expiry stop this batch in Brant. A fully signed transaction can still settle while its inputs remain spendable.</p>}
+      {session.batch.cancellation==='coordinator-only'&&<button disabled={!!busy} onClick={()=>void update('cancel')}>Cancel batch</button>}
       {(status==='confirmed'||(status&&terminal.has(status)))&&<button disabled={!!busy} onClick={()=>{localStorage.removeItem(key);setSaved(undefined);setSession(undefined);}}>Start another batch</button>}
     </>}
     {busy&&<p role="status">{busy==='approve'?'Verifying the review and waiting for wallet approval…':'Updating batch…'}</p>}

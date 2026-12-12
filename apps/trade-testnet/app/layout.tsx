@@ -1,5 +1,6 @@
 import './globals.css';
 import {LocaleProvider} from './i18n-provider';
+import {themeBootScript} from './design/theme';
 import AppProviders from './providers';
 import type {Metadata} from 'next';
 
@@ -23,5 +24,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({children}:{children:React.ReactNode}){
-  return <html lang="en"><body><LocaleProvider><AppProviders>{children}</AppProviders></LocaleProvider></body></html>;
+  return <html lang="en" data-theme="dark" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{__html:themeBootScript}}/></head><body><LocaleProvider><AppProviders>{children}</AppProviders></LocaleProvider></body></html>;
 }

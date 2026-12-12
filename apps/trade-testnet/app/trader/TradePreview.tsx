@@ -153,9 +153,10 @@ export function TradeV2({session, side, setSide}: {
           <TradeTicket
             side={side} setSide={setSide} quantity={quantity} input={buying?budget:sellQuantity} setInput={buying?setBudget:setSellQuantity} budget={budgetAmount}
             amount={amount} market={market} balance={balance} balanceCurrent={balanceCurrent} holdings={holdings} zh={zh}
-            action={action} progressing={walletReady && !!progress} submit={submit} sellAction={walletReady && !buying && review !== 'unavailable'}
+            action={action} connect={!walletReady} progressing={walletReady && !!progress} submit={submit} sellAction={walletReady && !buying && review !== 'unavailable'}
             disabled={walletOpening || trade.busy || (walletReady && (!canPrepare || review === 'updating'))}
           >
+            {walletReady&&(trade.busy||trade.pending)&&<TradeProgress status={trade.status} zh={zh} uncertain={trade.uncertain}/>}
             {issue && <p role="alert" className="preview-note">{copy(locale, issue)}</p>}
             {blocked && !progress && <p role="status" className="preview-note">
               {catchingUp ? (zh ? '正在重新验证市场状态' : 'Rechecking verified market state')
@@ -206,6 +207,14 @@ export function TradeV2({session, side, setSide}: {
   );
 }
 
+function TradeProgress({status,zh,uncertain}:{status:string;zh:boolean;uncertain:boolean}){
+  const steps=zh?['准备','钱包批准','提交','链上确认']:['Prepare','Approve in wallet','Submit','Confirm on-chain'];
+  const at=status==='preparing'?0:status==='awaiting-wallet'?1:status==='broadcasting'?2:3;
+  return <ol className="trade-progress" aria-label={zh?'交易进度':'Trade progress'}>
+    {steps.map((label,index)=><li key={label} data-state={index<at?'done':index===at?(uncertain?'uncertain':'active'):'todo'} aria-current={index===at?'step':undefined}><span aria-hidden="true">{index<at?'✓':index+1}</span>{label}</li>)}
+  </ol>;
+}
+
 function Metric({label, value, unit, tone, detail}: {label: string; value: string; unit?: string; tone?: string; detail?: React.ReactNode}) {
   return <div><dt>{label}</dt><dd data-tone={tone}>{value} {unit && <small>{unit}</small>}</dd>{detail && <dd className="preview-metric-detail">{detail}</dd>}</div>;
 }
@@ -214,7 +223,8 @@ function TokenMark({symbol,logo}: {symbol: string;logo?:string}) {
   return <span aria-hidden="true" className="preview-token-mark" data-ckb={symbol === 'CKB'}>{logo?<img src={logo} alt="" width={32} height={32}/>:symbol.charAt(0)}</span>;
 }
 
-function TradeTicket({market, balance, balanceCurrent, holdings, zh, side, setSide, quantity, input, setInput, budget, amount, action, progressing, submit, sellAction, disabled, children}: {
+function TradeTicket({connect=false, market, balance, balanceCurrent, holdings, zh, side, setSide, quantity, input, setInput, budget, amount, action, progressing, submit, sellAction, disabled, children}: {
+  connect?: boolean;
   market: MarketData | null;
   balance: bigint | null;
   balanceCurrent:boolean;
@@ -311,7 +321,7 @@ function TradeTicket({market, balance, balanceCurrent, holdings, zh, side, setSi
       </div>}
       {market && input && amount === null && <p role="status" className="preview-note">{zh ? '该数量无法报价。请检查数量和可用流动性。' : buying&&unitPrice!==null?'Minimum budget: '+formatCkb(unitPrice+PUDGE_TRADE_FEE)+' CKB':'Enter a valid quantity within available liquidity.'}</p>}
       {!buying&&amount!==null&&amount<=PUDGE_TRADE_FEE&&<p role="status" className="preview-note">{zh?'手续费等于或超过卖出所得；差额由钱包支付。':'The network fee equals or exceeds the sale proceeds; any shortfall comes from your wallet.'}</p>}
-      <button type="button" className="preview-action" data-sell={sellAction} disabled={disabled} onClick={submit} aria-busy={progressing}>{progressing && <span className="preview-action-spinner" aria-hidden="true"/>}{action}</button>
+      <button type="button" className="preview-action" data-sell={sellAction} data-connect={connect} disabled={disabled} onClick={submit} aria-busy={progressing}>{progressing && <span className="preview-action-spinner" aria-hidden="true"/>}{action}</button>
       {children}
     </section>
   );

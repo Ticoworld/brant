@@ -1,6 +1,8 @@
 "use client";
 
 import Link from 'next/link';
+import {CheckIcon} from '../design/icons';
+import './launch.css';
 import {useEffect, useRef, useState} from 'react';
 import {useSigner} from '@ckb-ccc/connector-react';
 import {ccc} from '@ckb-ccc/core';
@@ -21,9 +23,9 @@ import {formatCkb, PUDGE_GENESIS, pudgeRpc} from './rpc';
 import TraderShell from './shell';
 
 const geist = localFont({src:'../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2',weight:'100 900'});
-const field = 'mt-2 min-h-12 w-full !rounded-xl !border-0 !bg-[#1e2523] px-4 text-base focus-visible:!outline-2 focus-visible:!outline-[#7d9e91]';
-const primary = 'justify-self-start min-h-12 !rounded-xl !bg-[#a7e9c6] px-6 text-sm font-semibold !text-[#102019] disabled:opacity-40';
-const secondary = 'min-h-11 !rounded-xl !border-0 !bg-[#1e2523] px-4 text-sm';
+const field = 'launch-field mt-2 min-h-12 w-full px-4 text-base';
+const primary = 'launch-primary justify-self-start min-h-12 px-6 text-sm font-semibold disabled:opacity-40';
+const secondary = 'launch-secondary min-h-11 px-4 text-sm';
 const ckb = (amount: bigint) => formatCkb(amount) + ' CKB';
 const launchStages = ['setup', 'issuance', 'purchase'] as const;
 const sessionKey = (owner: string) => 'brant-launch-session:' + owner;
@@ -548,20 +550,19 @@ export default function LaunchScreen() {
   }[issue.reason] : t('Launch funding or dependencies could not be verified. Retry when Pudge is synchronized.','无法验证发行资金或依赖项。请等待 Pudge 同步后重试。');
 
   return <TraderShell wide>
-    <div className={geist.className + ' pb-[60px] pt-7 text-[#f2f5f4] sm:pt-[34px]'}>
-      <header className="mb-[26px]">
-        <h1 className="m-0 text-[clamp(32px,3.1vw,46px)] leading-[1.12] font-[650] tracking-[-.055em]">{t('Launch a token','发行代币')}</h1>
-        <p className="mb-0 mt-[7px] text-sm text-[#98a7a2]">{t('Create a CKB / xUDT market on Pudge.','在 Pudge 上创建 CKB / xUDT 市场。')}</p>
+    <div className={geist.className + ' launch-page'}>
+      <header className="launch-head">
+        <h1>{t('Launch a token','发行代币')}</h1>
+        <p>{t('Create a CKB / xUDT market on Pudge. You fund the first purchase; Brant never supplies trading liquidity.','在 Pudge 上创建 CKB / xUDT 市场。首次购买由你出资，Brant 不提供交易流动性。')}</p>
       </header>
-      <ol className="m-0 flex list-none flex-wrap gap-x-5 border-b border-[#28302f] p-0 sm:gap-x-10">
-        {steps.map((label, index) => <li key={label} aria-current={step === index ? 'step' : undefined}
-          className={'border-b-2 py-3 text-sm ' + (step === index ? 'border-[#a7e9c6] text-[#a7e9c6]' : 'border-transparent text-[#9ba6a2]')}>
-          {index + 1}. {label}
+      <ol className="launch-steps">
+        {steps.map((label, index) => <li key={label} aria-current={step === index ? 'step' : undefined} data-done={step > index}>
+          <span className="launch-step-n" aria-hidden="true">{step > index ? <CheckIcon/> : index + 1}</span>{label}
         </li>)}
       </ol>
-      <div className="mt-8 grid items-start gap-10 md:grid-cols-[minmax(0,5fr)_minmax(0,3fr)] lg:mt-10 lg:gap-[clamp(48px,6vw,120px)]">
+      <div className="launch-grid">
         <section className="min-w-0">
-          <h2 className="m-0 text-[21px] font-[640] tracking-[-.03em]">{steps[step]}</h2>
+          <h2 className="launch-h2">{steps[step]}</h2>
           {savedSessions.length > 0 && <label className="mt-4 block text-sm">
             {t('Saved launches', '已保存的发行')}
             <select className={field} disabled={cancelBusy || busy || ['wallet','submitting','checking'].includes(execution)} value={selectedMarket ?? resumedMarket ?? ''}
@@ -594,27 +595,27 @@ export default function LaunchScreen() {
               {t('Token logo (optional)','代币图标（选填）')}
               <input className="peer sr-only" type="file" accept="image/png,image/jpeg,image/webp"
                 onChange={event => {const file = event.target.files?.[0]; setLogoFile(file); setLogo(file && ['image/png','image/jpeg','image/webp'].includes(file.type) ? URL.createObjectURL(file) : '');}}/>
-              <span className="flex min-h-28 items-center gap-4 rounded-xl bg-[#151a19] p-4 hover:bg-[#1e2523] peer-focus-visible:outline-2 peer-focus-visible:outline-[#6cddb5] sm:px-6">
-                {logo ? <img src={logo} alt="" className="size-12 rounded-lg object-cover"/> :
-                  <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-lg bg-[#254139] text-2xl text-[#a7e9c6]">+</span>}
+              <span className="launch-upload flex min-h-28 items-center gap-4 p-4 hover:bg-[var(--raised)] peer-focus-visible:outline-2 peer-focus-visible:outline-[var(--buy)] sm:px-6">
+                {logo ? <img src={logo} alt="" className="size-12 object-cover"/> :
+                  <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center bg-[var(--brand-soft)] text-2xl text-[var(--brand-strong)]">+</span>}
                 <span className="grid gap-1">
                   <strong className="font-medium">{logo ? t('Replace image','更换图片') : t('Choose an image','选择图片')}</strong>
-                  <span className="text-[#aab7b3]">PNG, JPG, WebP</span>
+                  <span className="text-[var(--ink-2)]">PNG, JPG, WebP</span>
                 </span>
               </span>
             </label>
-            <details className="text-sm"><summary className="cursor-pointer text-[#a8b5ae]">{t('Description and social link','描述和社交链接')}</summary>
+            <details className="text-sm"><summary className="cursor-pointer text-[var(--ink-2)]">{t('Description and social link','描述和社交链接')}</summary>
               <label className="mt-3 block">{t('Description','描述')}<textarea className={field + ' py-2'} maxLength={240} value={description} onChange={event => setDescription(event.target.value)}/></label>
               <label className="mt-3 block">{t('Social link','社交链接')}<input className={field} type="url" value={social} onChange={event => setSocial(event.target.value)}/></label>
             </details>
             <label>{t('Initial purchase (CKB)','首次购买（CKB）')}<input className={field} required inputMode="decimal" value={budget} onChange={event=>setBudget(event.target.value)}/>
-              <span className="mt-2 block text-xs text-[#a8b5ae]">{t('Minimum 0.01 CKB purchase','最低购买金额 0.01 CKB')}</span></label>
+              <span className="mt-2 block text-xs text-[var(--ink-2)]">{t('Minimum 0.01 CKB purchase','最低购买金额 0.01 CKB')}</span></label>
             {termsError&&<p role="alert">{termsError}</p>}
             <button className={primary} disabled={!name.trim() || !ticker.trim()}>{steps[1]}</button>
           </form>}
           {step === 1 && <div className="mt-6 space-y-5">
-            {account.state === 'ready' ? <p className="break-all text-sm text-[#a8b5ae]">{account.address}</p> :
-              <p role="status" className="text-sm text-[#a8b5ae]">{account.state === 'wrong-network' ? t('Switch your wallet to Pudge.','请将钱包切换到 Pudge。') : account.state === 'unsupported' ? t('Switch to a supported Pudge wallet.','请切换到受支持的 Pudge 钱包。') : t('Connect your Pudge wallet to check funding.','连接 Pudge 钱包以检查资金。')}</p>}
+            {account.state === 'ready' ? <p className="break-all text-sm text-[var(--ink-2)]">{account.address}</p> :
+              <p role="status" className="text-sm text-[var(--ink-2)]">{account.state === 'wrong-network' ? t('Switch your wallet to Pudge.','请将钱包切换到 Pudge。') : account.state === 'unsupported' ? t('Switch to a supported Pudge wallet.','请切换到受支持的 Pudge 钱包。') : t('Connect your Pudge wallet to check funding.','连接 Pudge 钱包以检查资金。')}</p>}
             <Amount label={t('Estimated tokens received','预计收到代币')} value={preparation?.terms ? formatTokenAmount(BigInt(preparation.terms.quantity),session ? (session.metadata?.decimals??0) : defaultLaunchDecimals) + ' ' + ticker : undefined}/>
 
               <Amount label={t('Required cell capacity','所需 Cell 容量')} value={quote ? ckb(quote.accounting.locked-quote.accounting.curveReserve) : issue?'—':undefined}/>
@@ -622,14 +623,14 @@ export default function LaunchScreen() {
               <Amount label={t('Estimated network fees','预估网络费用')} value={quote ? ckb(quote.accounting.fees) : issue?'—':undefined}/>
               <Amount label={t('Total CKB required','预计总成本（锁定 CKB + 手续费）')} value={quote ? ckb(quote.accounting.locked + quote.accounting.fees) : undefined}/>
 
-            {quote && <details className="break-all text-xs text-[#a8b5ae]"><summary className="cursor-pointer">{t('Transaction details','交易详情')}</summary>
+            {quote && <details className="break-all text-xs text-[var(--ink-2)]"><summary className="cursor-pointer">{t('Transaction details','交易详情')}</summary>
                 <Amount label={t('Selected funding capacity','已选资金容量')} value={usable===undefined?'—':ckb(usable)}/>
                 <Amount label={t('Expected change','预计找零')} value={ckb(quote.accounting.change)}/>
                 <p>{t('Provisional market ID','暂定市场标识')} {quote.market}</p>
                 <p>{t('Provisional token type hash','暂定代币类型哈希')} {quote.token}</p>
                 {Object.values(quote.accounting.stageFees).filter((_,index)=>preparation?.family!=='atomic'||index===0).map((fee, index) => <Amount key={stages[index]} label={stages[index]} value={ckb(fee)}/>)}
               </details>}
-            {issue != null && <p role="alert" className="text-sm text-[#efb9ac]">{issue instanceof Error?issue.message:message}</p>}
+            {issue != null && <p role="alert" className="text-sm text-[var(--sell)]">{issue instanceof Error?issue.message:message}</p>}
             {process.env.NODE_ENV === 'development' && localSetupTest && quote && preparation?.owner === owner && <div className="space-y-2">
               <p className="break-all text-sm">{t('Setup transaction hash','准备交易哈希')} · {setupHash}</p>
               {setupVerified ? <p role="status" className="text-sm">{t('Signature verified','签名已验证')}</p> :
@@ -639,7 +640,7 @@ export default function LaunchScreen() {
               {!setupVerified && setupTestResult && <p role="status" className="break-all text-sm">{setupTestResult}</p>}
             </div>}
             {owner && busy && <div role="status" className="flex items-start gap-3 text-sm">
-              <span aria-hidden="true" className="mt-0.5 size-4 shrink-0 rounded-full border-2 border-[#35403b] border-t-[#a7e9c6] motion-safe:animate-spin"/>
+              <span aria-hidden="true" className="mt-0.5 size-4 shrink-0 rounded-full border-2 border-[var(--line)] border-t-[var(--buy)] motion-safe:animate-spin"/>
               {reviewPhase === 'wallet' ? t('Verifying wallet and network…','正在验证钱包和网络…') :
                 reviewPhase === 'server' ? t('Checking launch funding…','正在检查发行资金…') :
                 reviewPhase === 'slow' ? t('Still checking live Pudge data…','仍在检查 Pudge 链上数据…') :
@@ -657,9 +658,9 @@ export default function LaunchScreen() {
             </div>
           </div>}
           {step === 2 && <div className="mt-5 space-y-4">
-            <ol className="space-y-3 pl-5">{stages.map((label, index) => <li key={label} className="border-b border-[#28302f] pb-3">
+            <ol className="space-y-3 pl-5">{stages.map((label, index) => <li key={label} className="border-b border-[var(--hover)] pb-3">
               <strong className="text-sm">{label}</strong>
-              {session?.entries[index] && <details className="mt-1 break-all text-sm text-[#a8b5ae]">
+              {session?.entries[index] && <details className="mt-1 break-all text-sm text-[var(--ink-2)]">
                 <summary>{session.entries[index].state === 'confirmed' ? t('Confirmed','已确认') : t('Confirming','确认中')}</summary>
                 {session.entries[index].txHash}</details>}
             </li>)}</ol>
@@ -667,7 +668,7 @@ export default function LaunchScreen() {
               publishing:t('Publishing metadata','正在发布元数据'),checking:t('Checking previous transaction','正在检查上一笔交易'),pending:t('Submission is awaiting confirmation.','正在等待提交结果确认。'),
               paused:t('Launch paused. Resume when your wallet is ready.','发行已暂停。钱包就绪后可继续。'),
               error:t('The saved session could not be read.','无法读取已保存的会话。')}[execution]}</p>}
-            {!session?.published && !(session?.enabled || preparation?.enabled) && <p className="text-sm text-[#a8b5ae]">{t('Launch execution is disabled.','发行执行已禁用。')}</p>}
+            {!session?.published && !(session?.enabled || preparation?.enabled) && <p className="text-sm text-[var(--ink-2)]">{t('Launch execution is disabled.','发行执行已禁用。')}</p>}
             {session?.family==='atomic'&&session.published?<p role="status">{t('Token launched and metadata published','代币已发行，元数据已发布')}</p>:session?.entries.filter(entry => entry.state === 'confirmed').length === launchStages.length ?
               <div className="grid gap-3">
                 <p role="status">{t('Launch transactions confirmed','发行交易已确认')}</p>
@@ -692,23 +693,31 @@ export default function LaunchScreen() {
                 }[publication.status]} {publication.error}</p>}
               </div> :
               session?.family==='atomic'&&session.reviewState==='submitted'&&execution!=='paused'?
-              <details className="text-sm text-[#a8b5ae]"><summary className="cursor-pointer">{t('Submission options','提交选项')}</summary><button className={`${secondary} mt-2`} disabled={!owner||!session.enabled||executionLock.current} onClick={()=>void execute()}>{t('Retry submission','重试提交')}</button></details>:
+              <details className="text-sm text-[var(--ink-2)]"><summary className="cursor-pointer">{t('Submission options','提交选项')}</summary><button className={`${secondary} mt-2`} disabled={!owner||!session.enabled||executionLock.current} onClick={()=>void execute()}>{t('Retry submission','重试提交')}</button></details>:
               <button className={primary} disabled={!owner || !(session?.enabled || preparation?.owner === owner && preparation.enabled) ||
                 ['wallet','submitting','checking'].includes(execution)} onClick={() => void execute()}>{t('Resume launch','继续发行')}</button>}
           </div>}
         </section>
-        <aside className="min-w-0 space-y-5 border-t border-[#28302f] pt-6 md:border-t-0 md:pt-0">
+        <aside className="launch-aside" aria-label={t('Launch summary','发行摘要')}>
           <div className="flex min-w-0 items-center gap-4">
             {/* Local image preview. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {logo ? <img className="size-16 shrink-0 rounded-2xl bg-[#1e2523] object-contain sm:size-20" alt="" src={logo}/> : <span aria-hidden="true" className="grid size-16 shrink-0 place-items-center rounded-2xl bg-[#1e2523] text-xl font-semibold text-[#aab7b3] sm:size-20">{ticker.slice(0, 2) || "—"}</span>}
-            <div className="min-w-0 break-words"><h2 className="m-0 text-[clamp(24px,2.3vw,34px)] leading-tight font-[640] tracking-[-.04em]">{name.trim() || t('Token preview','代币预览')}</h2><p className="mb-0 mt-1 text-sm text-[#aab7b3]">{ticker || 'xUDT'} / CKB</p></div>
+            {logo ? <img className="size-16 shrink-0 launch-logo-prev bg-[var(--raised)] object-contain sm:size-20" alt="" src={logo}/> : <span aria-hidden="true" className="grid size-16 shrink-0 place-items-center launch-logo-prev bg-[var(--raised)] text-xl font-semibold text-[var(--ink-2)] sm:size-20">{ticker.slice(0, 2) || "—"}</span>}
+            <div className="min-w-0 break-words"><h2 className="launch-token-name">{name.trim() || t('Token preview','代币预览')}</h2><p className="mb-0 mt-1 text-sm text-[var(--ink-2)]">{ticker || 'xUDT'} / CKB</p></div>
           </div>
           {description.trim() && <p className="break-words text-sm">{description}</p>}
-          {social.trim() && <p className="break-all text-xs text-[#a8b5ae]">{social}</p>}
+          {social.trim() && <p className="break-all text-xs text-[var(--ink-2)]">{social}</p>}
 
           <Amount label={t('Fixed supply','固定供应量')} value={formatTokenAmount(BigInt(preparation?.terms?.supply ?? terms.supply),session ? (session.metadata?.decimals??0) : defaultLaunchDecimals) + ' ' + (ticker || 'xUDT')}/>
           <Amount label={t('Starting price','起始价格')} value={ckb(decimalCkb(preparation?.terms?.base ?? terms.base)*10n**BigInt(session ? (session.metadata?.decimals??0) : defaultLaunchDecimals))}/>
+          <section className="launch-explain" aria-label={t('How a launch works','发行如何运作')}>
+            <h3>{t('How a launch works','发行如何运作')}</h3>
+            <ol>
+              <li><strong>{t('You make the first purchase.','由你完成首次购买。')}</strong> {t('Your initial purchase funds the market price curve. Nobody else supplies the liquidity.','你的首次购买为市场价格曲线提供资金，没有其他人提供流动性。')}</li>
+              <li><strong>{t('Some CKB is locked as storage.','部分 CKB 会被锁定为存储容量。')}</strong> {t('CKB stores data in Cells, and every Cell must hold CKB capacity. Review shows this separately from the purchase and from network fees.','CKB 把数据存放在 Cell 中，每个 Cell 都必须持有 CKB 容量。审核页会把它与购买费用、网络费用分开显示。')}</li>
+              <li><strong>{t('You approve in your wallet.','在钱包中批准。')}</strong> {t('Brant verifies the signed transaction before it shows progress. An interrupted launch can be resumed from this page.','Brant 会先验证已签名交易，再显示进度。被中断的发行可以在本页继续。')}</li>
+            </ol>
+          </section>
 
         </aside>
       </div>
@@ -717,7 +726,7 @@ export default function LaunchScreen() {
 }
 
 function Amount({label, value}: {label: string; value?: string}) {
-  return <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-[#28302f] pt-3 text-sm">
-    <span className="text-[#a8b5ae]">{label}</span><span className="font-medium tabular-nums">{value ?? <><span className="sr-only">—</span><span aria-hidden="true" className="inline-block h-3 w-20 rounded bg-[#28302f] align-middle"/></>}</span>
+  return <div className="launch-amount">
+    <span className="text-[var(--ink-2)]">{label}</span><span className="font-medium tabular-nums">{value ?? <><span className="sr-only">—</span><span aria-hidden="true" className="inline-block h-3 w-20 rounded bg-[var(--hover)] align-middle"/></>}</span>
   </div>;
 }
