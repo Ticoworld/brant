@@ -17,6 +17,7 @@ export const atomicV2Codes = {
   initializer: '0xaef09c5c6565ccc6bc4c1878fb97014df9f185fe1c84aa4093e8f216607ba4d7',
   xudt: '0x50bd8d6680b8b9cf98b73f3c08faf8b2a21914311954118ad6609be6e78a1b95',
 } as const;
+type AtomicCode = keyof typeof atomicV2Codes;
 const le=(value:bigint,size=8)=>ccc.numLeToBytes(value,size);
 const concat=(...parts:ccc.BytesLike[])=>ccc.bytesConcat(...parts);
 const table=(fields:ccc.Hex[])=>{
@@ -28,22 +29,24 @@ export async function planAtomicLaunchV2(rpc:Rpc,request:{
   isolatedDevelopment?:true; publicQualification?:true; metadata:unknown; genesis:string; anchor:Cell; funding:Cell[]; supply:bigint; base:bigint; step:bigint; quantity:bigint; fee:bigint;
   dependencies:Record<keyof typeof atomicV2Codes | 'secp',Dependency>;
   proof:(domain:{genesis_hash:string;market_script_hash:string;xudt_type_script_hash:string;custody_marker_type_hash:string},owner:string,quantity:bigint,price:bigint)=>Promise<{witness:string;newRoot:string}>;
-}){
+}, isolatedCodes?: Readonly<Record<AtomicCode,string>>){
   const anchor={...request.anchor,lock:ccc.Script.from(request.anchor.lock).clone(),outPoint:{...request.anchor.outPoint}};
   const {genesis,quantity,fee,supply,base,step}=request;
   const inputs=[anchor,...request.funding.map(c=>({...c,lock:ccc.Script.from(c.lock).clone(),outPoint:{...c.outPoint}}))];
   if(!/^0x[0-9a-f]{64}$/.test(genesis)||
     (genesis===PUDGE_GATE2_GENESIS ? request.isolatedDevelopment===true||request.publicQualification!==true : request.isolatedDevelopment!==true||Boolean(request.publicQualification)))throw Error('Atomic qualification network/creator is not authorized');
+  if(isolatedCodes&&(request.isolatedDevelopment!==true||request.publicQualification||genesis===PUDGE_GATE2_GENESIS||isolatedCodes.xudt!==atomicV2Codes.xudt))throw Error('Candidate code pins require an isolated network and the pinned token type');
+  const codes={...(isolatedCodes||atomicV2Codes)};
   const owner=ccc.Script.from(anchor.lock);
   if(owner.codeHash!=='0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8'||owner.hashType!=='type'||!/^0x[0-9a-f]{40}$/.test(owner.args)||anchor.type||anchor.data!=='0x')throw Error('Unsupported atomic creator input');
   if(quantity<=0n||quantity>=supply||supply>0xffffffffn||base<=0n||step<=0n||base>0xffffffffffffffffn||step>0xffffffffffffffffn||fee<=0n||fee>1_000_000n)throw Error('Invalid atomic launch terms');
   if(inputs.length>64||inputs.some(c=>c.type||c.data!=='0x'||!owner.eq(c.lock))||new Set(inputs.map(c=>`${c.outPoint.txHash}:${BigInt(c.outPoint.index)}`)).size!==inputs.length)throw Error('Invalid atomic funding group');
   const dependencies=structuredClone(request.dependencies);
-  for(const name of Object.keys(atomicV2Codes) as (keyof typeof atomicV2Codes)[]){if(dependencies[name]?.dataHash!==atomicV2Codes[name])throw Error('Unqualified atomic dependency');}
+  for(const name of Object.keys(atomicV2Codes) as AtomicCode[]){if(!/^0x[0-9a-f]{64}$/.test(codes[name])||dependencies[name]?.dataHash!==codes[name])throw Error('Unqualified atomic dependency');}
   const allDeps=Object.values(dependencies);
   if(new Set(allDeps.map(d=>`${d.outPoint.txHash}:${BigInt(d.outPoint.index)}`)).size!==allDeps.length||allDeps.some(d=>inputs.some(c=>d.outPoint.txHash===c.outPoint.txHash&&BigInt(d.outPoint.index)===BigInt(c.outPoint.index))))throw Error('Conflicting atomic inputs/dependencies');
   await verifyInitializationLive(rpc,genesis,inputs,allDeps);
-  const script=(code:keyof typeof atomicV2Codes,args:ccc.BytesLike)=>ccc.Script.from({codeHash:atomicV2Codes[code],hashType:'data1',args:ccc.hexFrom(args)});
+  const script=(code:AtomicCode,args:ccc.BytesLike)=>ccc.Script.from({codeHash:codes[code] as ccc.Hex,hashType:'data1',args:ccc.hexFrom(args)});
   const ab=concat(anchor.outPoint.txHash,le(BigInt(anchor.outPoint.index),4));
   const marker=script('marker',ccc.hashCkb(concat(le(0n),ab,le(1n))));
   const market=script('market',concat(ccc.hashCkb(ab),le(base),le(step),le(supply),marker.hash()));

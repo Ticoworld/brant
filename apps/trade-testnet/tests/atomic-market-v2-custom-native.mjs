@@ -27,7 +27,8 @@ export async function runSharedLaunch({rpc:chainRpc,genesis,hashes,deps,wallets,
  const secpCell=await rpc('get_live_cell',[{tx_hash:secp.outPoint.txHash,index:secp.outPoint.index},true]);
  dependencies.secp={...secp,dataHash:hash(secpCell.cell.data.content)};
  const planStarted=performance.now(),beforePlanCounts={...counts};
- const plan=await planAtomicLaunchV2(rpc,{isolatedDevelopment:true,metadata:{name:"Atomic fixture",ticker:"ATM"},genesis,anchor,funding:[split[1]],supply:S,base:3n*U,step:2n*U,quantity:7n,fee,dependencies,proof:async(d,o,q,price)=>{assert.deepEqual(d,domain);assert.equal(o,leaf.owner);assert.equal(q,7n);assert.equal(price,63n*U);return {witness:proof.witness,newRoot:proof.root}}});
+ const plan=await planAtomicLaunchV2(rpc,{isolatedDevelopment:true,metadata:{name:"Atomic fixture",ticker:"ATM"},genesis,anchor,funding:[split[1]],supply:S,base:3n*U,step:2n*U,quantity:7n,fee,dependencies,proof:async(d,o,q,price)=>{assert.deepEqual(d,domain);assert.equal(o,leaf.owner);assert.equal(q,7n);assert.equal(price,63n*U);return {witness:proof.witness,newRoot:proof.root}}},
+  process.env.BRANT_WALLET_V1==='1' ? Object.fromEntries(Object.entries(depMap).map(([name,file])=>[name,hashes[file]])) : undefined);
  const plannerMetrics={elapsedMs:performance.now()-planStarted,rpcCounts:Object.fromEntries(Object.entries(counts).map(([k,v])=>[k,v-(beforePlanCounts[k]||0)]))};
  assert.equal(plan.scripts.market.hash(),sh(market));assert.equal(plan.scripts.token.hash(),sh(token));
  const init=(await plan.prepare());
