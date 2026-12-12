@@ -6,11 +6,11 @@ Companion to [the sole direction lock](../BRANT_DIRECTION_LOCK.md). All mileston
 | ID | Work | Acceptance evidence |
 | --- | --- | --- |
 | P1.1 / WO2 | **PASS, closed.** Bounded independent recovery for the registered RVK market. | Owner-approved Pudge withdrawal and canonical replay with the local Brant backend stopped. See the [qualification record](CURRENT_STATE.md#p11--wo2-independent-public-exit--pass-2026-12-11). |
-| P1.2 / TP03 | **Active.** Improve quote preparation and concurrent trade reliability. | Reproducible cold/warm p50/p95 timings, independent wallets competing for the same market, recorded submissions/fills/conflicts/retries, correct balances and slippage, no false confirmation or silent repricing. Use isolated chain first and separately approved public tests. |
+| P1.2 / TP03 | **Engineering accepted within demonstrated scope. Combined release pending founder acceptance.** | Qualified engineering checkpoint `e6aa51a`. See the [integration qualification](ui-redesign/INTEGRATION.md#tp03-closure-qualification). |
 | P1.3 | Broad wallet access, including UTXO Global, JoyID and applicable CCC-supported wallets. | Actual supported wallet/network/device matrix with connect, approve, reject, disconnect, account switch, buy/sell and eligible recovery evidence; explicitly identify unsupported paths. |
 | P1.4 | Early user trial and operations. | Controlled testnet users from Phase 1; independent feedback, first-trade success, reasons for abandonment, returning users, operational readiness, documented issues and corrections. No invitation to unsafe or unqualified write flows. |
 
-P1.2 is active. P1.3 and P1.4 remain queued. In parallel, identify 3–5 communities, issuers or wallet partners, ask what they trade and why they would return, discuss Swapbook support, rail maturity and maker participation, and collect audit scope and quotes. Avoid promising funds, integrations or contracts. Phase 1 requires acceptance of all four rows with actual scope, public verification and founder sign-off.
+P1.2 is in release integration. P1.3 and P1.4 remain queued. In parallel, identify 3–5 communities, issuers or wallet partners, ask what they trade and why they would return, discuss Swapbook support, rail maturity and maker participation, and collect audit scope and quotes. Avoid promising funds, integrations or contracts. Phase 1 requires acceptance of all four rows with actual scope, public verification and founder sign-off.
 
 ## Phase 2 — Market growth and community
 | ID | Work | Acceptance evidence |
