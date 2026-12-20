@@ -14,6 +14,8 @@
 - Concurrent-buy replay passed with canonical fixture receipt `0x5fd1f2741247ad4c1e1a4da6d5ee88e7f60a90ce51416630370e7a9bdc4b2460` at block 28.
 - Market-service recovery passed cold load, process restart, checkpoint successor recovery and stale-anchor rejection. The test also rejected a replacement history that omitted the orphaned sell.
 - The retained isolated P1.3-B archive remains checksummed at `C:\Users\timot\Desktop\2026\CKB\Brant_Archive\external-records\p1.3-b-20261212\sha256.json`.
+- A fresh isolated CKB 0.210.0 chain was recreated from the retained executable set. The durable native run completed mixed OmniLock/secp batch Buy, OmniLock Buy, OmniLock Sell, exact-code republication and OmniLock withdrawal. Fresh evidence is under `labs/trade-v2-token/gate2/evidence/native-1797785013174`.
+- The independent collector reconstructed five canonical custody transitions from 24 blocks on a separate fresh run. A standard-secp owner with eight tokens produced an unsigned withdrawal review after live funding, canonical root and occupied-capacity checks. The review is under `apps/trade-testnet/evidence/p13c-secp-1797785013174/review.json`.
 
 ## Wallet qualification matrix
 
@@ -39,3 +41,5 @@ The current executable dependency set is `@ckb-ccc/connector-react` 2.2.2, `@ckb
 - No extension or passkey approval was requested or simulated as founder acceptance.
 - No public Pudge transaction, deployment, funding, or Railway action was performed.
 - P1.3 remains open until the owner-operated UTXO Global and MetaMask rows are completed and the JoyID row has a real native lifecycle or is explicitly excluded from the supported matrix.
+
+The recovery CLI now admits any isolated owner with the pinned OmniLock executable hash and exact normal-mode args after checking the local isolated genesis. The historical P1.3-B initialization and executable outpoint remain the defaults for backward compatibility. A recreated chain can supply its reviewed executable outpoint explicitly.

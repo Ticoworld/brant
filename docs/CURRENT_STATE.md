@@ -9,6 +9,9 @@ P1.1 / WO2 is closed with PASS in `9168353`. P1.2 / TP03 is closed with PASS wit
 - **OPEN:** The installed UTXO Global extension and MetaMask extension ceremonies have not been accepted in this checkpoint. JoyID's real P-256 main-key ceremony, current executable provenance, native transaction construction and recovery remain unqualified. The isolated node needed for the browser regression was not running on `127.0.0.1:19234`, so no wallet prompt was opened.
 - **UNSUPPORTED:** BTC OmniLock, JoyID subkey and other Bitcoin signer profiles remain outside the candidate policy.
 - **PREPARED:** [BRANT_P1_4_TRIAL_CHECKLIST.md](BRANT_P1_4_TRIAL_CHECKLIST.md) defines a PM review checklist. It does not authorize invitations or public signing.
+- **VERIFIED (fresh isolated native run):** The retained CKB 0.210.0 binary and P1.3-B `durable-omni` executable set recreated a disposable chain and completed mixed OmniLock/secp settlement, OmniLock Buy, Sell, exact-code republication and withdrawal. Evidence is under `labs/trade-v2-token/gate2/evidence/native-1797785013174`.
+- **VERIFIED (independent recovery preparation):** A fresh collector scanned 24 canonical blocks and prepared a standard-secp eight-token withdrawal review from live funding and custody state. The review is under `apps/trade-testnet/evidence/p13c-secp-1797785013174/review.json`. No signature or submission occurred.
+- **IMPLEMENTED:** Independent recovery no longer rejects a recreated isolated chain solely because its genesis or executable outpoint differs from the historical P1.3-B fixture. It still requires the pinned OmniLock code hash, exact normal-mode args, a localhost isolated node, a live reviewed executable outpoint and all existing canonical checks.
 
 ## P1.2 / TP03 qualification and founder acceptance
 

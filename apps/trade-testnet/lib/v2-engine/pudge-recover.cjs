@@ -42,7 +42,7 @@ function usage() {
     `Prepare an unsigned withdrawal on an isolated node:\n`+
     `  node --experimental-strip-types pudge-recover.cjs prepare-withdrawal\n`+
     `    --node <localhost-rpc> --bundle <history.json> --owner-lock <lock.json>\n`+
-    `    --funding-outpoint <tx-hash:index> --out <review.json>\n\n`+
+    `    --funding-outpoint <tx-hash:index> [--omnilock-code-outpoint <tx-hash:index>] --out <review.json>\n\n`+
     `Verify, estimate and submit a separately signed RPC transaction on the isolated node:\n`+
     `  node --experimental-strip-types pudge-recover.cjs submit-signed-withdrawal\n`+
     `    --node <localhost-rpc> --bundle <history.json> --owner-lock <lock.json>\n`+
@@ -762,7 +762,7 @@ async function withdraw(args, mode = 'legacy') {
   if (recovery.owner_membership_proof?.root_verified !== true || recovery.owner_lock_hash.toLowerCase() !== bundle.owner_lock_hash.toLowerCase()) fail('replayed owner proof or identity does not match the bundle');
   if (scriptHash(sdk.utils, ownerLock).toLowerCase() !== bundle.owner_lock_hash.toLowerCase()) fail('signing lock does not match the recovered owner lock hash');
   const isolatedProfile=mode!=='legacy'&&ownerLock.hashType==='data1'?await import('./isolated-omnilock.ts'):undefined;
-  const omni=isolatedProfile?.isIsolatedOmni(ownerLock,recovery.domain.genesis_hash);
+  const omni=isolatedProfile?.isPinnedOmniLock(ownerLock);
   if (omni && new URL(node).origin!=='http://127.0.0.1:19234') fail('OmniLock recovery requires the pinned isolated RPC');
   if (!omni && (ownerLock.codeHash.toLowerCase() !== '0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8'
       || ownerLock.hashType !== 'type' || !/^0x[0-9a-f]{40}$/i.test(ownerLock.args))) fail('unsupported owner lock');
@@ -820,9 +820,9 @@ async function withdraw(args, mode = 'legacy') {
   ]);
   if (omni) {
     const {isolatedOmni}=isolatedProfile;
-    if(bundle.init_tx_hash!=='0xe4980356eadc4de3fe6f42cea44e91c8fbaa4270a87b065b92fa078ddedc28af'||
-      custodyLock.codeHash!==isolatedOmni.custodyCode) fail('wrong isolated OmniLock market');
-    const point=isolatedOmni.codePoint;
+    if(custodyLock.codeHash!==isolatedOmni.custodyCode) fail('wrong isolated OmniLock market');
+    const parsedPoint=args['omnilock-code-outpoint'] ? parseOutpoint(args['omnilock-code-outpoint']) : undefined;
+    const point=parsedPoint ? {txHash:parsedPoint.tx_hash,index:parsedPoint.index} : isolatedOmni.codePoint;
     const cell=await requireLiveCell(node,{tx_hash:point.txHash,index:point.index},'pinned OmniLock executable');
     if(ckbHashHex(sdk.utils,Buffer.from(cell.data.slice(2),'hex'))!==isolatedOmni.codeHash) fail('OmniLock executable mismatch');
     scriptDeps.push(scriptOutPointDep(point.txHash,point.index));

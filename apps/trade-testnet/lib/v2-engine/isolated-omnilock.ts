@@ -10,7 +10,11 @@ export const isolatedOmni = {
 } as const;
 
 export function isIsolatedOmni(lock:{codeHash:string;hashType:string;args:string}, genesis:string){
-  return genesis===isolatedOmni.genesis && lock.codeHash===isolatedOmni.codeHash &&
+  return genesis===isolatedOmni.genesis && isPinnedOmniLock(lock);
+}
+
+export function isPinnedOmniLock(lock:{codeHash:string;hashType:string;args:string}){
+  return lock.codeHash===isolatedOmni.codeHash &&
     lock.hashType==='data1' && /^0x12[0-9a-f]{40}00$/i.test(lock.args);
 }
 
