@@ -8,14 +8,15 @@ export const isolatedInitialization='0xe4980356eadc4de3fe6f42cea44e91c8fbaa4270a
 /** Admit only the captured P1.3-B receipt on the configured disposable chain. */
 export async function getIsolatedOmniMarket(rpc:(method:string,params:unknown[])=>Promise<any>){
   const network=marketNetwork();
-  if(!network.fixture||network.genesis!==isolatedOmni.genesis||
+  if(!network.fixture||!network.initializationTransactionHash||
      process.env.BRANT_ISOLATED_OMNI!=='1')return null;
-  const row=await rpc('get_transaction',[isolatedInitialization]);
+  const initialization=network.initializationTransactionHash;
+  const row=await rpc('get_transaction',[initialization]);
   const status=row?.tx_status;
   if(status?.status!=='committed'||await rpc('get_block_hash',[status.block_number])!==status.block_hash||
-     await rpc('get_block_hash',['0x0'])!==isolatedOmni.genesis)throw Error('Isolated market receipt is unavailable');
+     await rpc('get_block_hash',['0x0'])!==network.genesis)throw Error('Isolated market receipt is unavailable');
   const tx=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(row.transaction));
-  if(tx.hash()!==isolatedInitialization)throw Error('Isolated initialization changed');
+  if(tx.hash()!==initialization)throw Error('Isolated initialization changed');
   const payload=ccc.bytesFrom(tx.getWitnessArgs(0)!.outputType!);
   const view=new DataView(payload.buffer,payload.byteOffset,payload.byteLength);
   const owner=ccc.Script.fromBytes(payload.slice(view.getUint32(4,true),view.getUint32(8,true)));
