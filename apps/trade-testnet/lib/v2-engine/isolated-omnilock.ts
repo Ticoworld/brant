@@ -1,10 +1,28 @@
 import {ccc} from '@ckb-ccc/core';
 
+const isolatedEnvValues = {
+  GENESIS: process.env.NEXT_PUBLIC_BRANT_ISOLATED_GENESIS,
+  OMNILOCK_CODE_HASH: process.env.NEXT_PUBLIC_BRANT_ISOLATED_OMNILOCK_CODE_HASH,
+  OMNILOCK_CODE_TX: process.env.NEXT_PUBLIC_BRANT_ISOLATED_OMNILOCK_CODE_TX,
+  OMNILOCK_CODE_INDEX: process.env.NEXT_PUBLIC_BRANT_ISOLATED_OMNILOCK_CODE_INDEX,
+  SECP_TX: process.env.NEXT_PUBLIC_BRANT_ISOLATED_SECP_TX,
+  SECP_INDEX: process.env.NEXT_PUBLIC_BRANT_ISOLATED_SECP_INDEX,
+};
+const isolatedEnv = (name: keyof typeof isolatedEnvValues) => isolatedEnvValues[name];
+const isolatedHash = (name: string, fallback: string) => {
+  const value = isolatedEnv(name);
+  return value && /^0x[0-9a-f]{64}$/i.test(value) ? value : fallback;
+};
+const isolatedPoint = (name: string, fallback: {txHash: string; index: string}) => ({
+  txHash: isolatedHash(`${name}_TX`, fallback.txHash),
+  index: isolatedEnv(`${name}_INDEX`) || fallback.index,
+});
+
 export const isolatedOmni = {
-  genesis: '0xe2924e67146db15d48fd7107f6a3d11d87daefac442251abe5a615a191467b6c',
-  codeHash: '0x6b29b6f10346b43c540e53806ba88ba0fe3a0c3a29d7448ef555840c8f8318fa',
-  codePoint: {txHash: '0x55853e28a9c76293dd038ab57f2b03c7f3fa539b0e69af197f90631c47e9069b', index: '0x0'},
-  secpPoint: {txHash: '0xcedf83e29d3ba696a8a9547565bdd61dad498281e951933b95adf90f25221929', index: '0x0'},
+  genesis: isolatedHash('GENESIS', '0xe2924e67146db15d48fd7107f6a3d11d87daefac442251abe5a615a191467b6c'),
+  codeHash: isolatedHash('OMNILOCK_CODE_HASH', '0x6b29b6f10346b43c540e53806ba88ba0fe3a0c3a29d7448ef555840c8f8318fa'),
+  codePoint: isolatedPoint('OMNILOCK_CODE', {txHash: '0x55853e28a9c76293dd038ab57f2b03c7f3fa539b0e69af197f90631c47e9069b', index: '0x0'}),
+  secpPoint: isolatedPoint('SECP', {txHash: '0xcedf83e29d3ba696a8a9547565bdd61dad498281e951933b95adf90f25221929', index: '0x0'}),
   marketCode: '0x492a34f1105f9f68de8abb48adc9729af7d9a091b92837a5f4485f42a72c0160',
   custodyCode: '0x6a76967c4c1765b25f1e1c7124cdfc1071f0ae21832a43b214d0e69fe77ea467',
 } as const;

@@ -20,4 +20,8 @@ const fixture={};for(const dep of row.transaction.cell_deps){const point=dep.out
 const secp=row.transaction.cell_deps.find(dep=>dep.dep_type==='dep_group');if(!secp)throw Error('Initialization transaction has no secp dep group');fixture.secp={outPoint:{txHash:secp.out_point.tx_hash,index:secp.out_point.index},dataHash:''};
 for(const name of Object.keys(bins))if(!fixture[name])throw Error(`Missing pinned dependency ${name}`);
 const output={genesis:args.genesis,endpoint:rpcUrl.toString(),initializationTransactionHash:args.init,omnilockCodePoint:{txHash:args['omnilock-code'],index:'0x0'},fixture};
+const omniCode=await request('get_live_cell',[output.omnilockCodePoint,true]);
+if(!omniCode.cell?.data?.content)throw Error('OmniLock code outpoint is not live');
+output.omnilockCodeHash=ccc.hashCkb(ccc.bytesFrom(omniCode.cell.data.content));
+output.secpCodePoint={txHash:fixture.secp.outPoint.txHash,index:fixture.secp.outPoint.index};
 const out=args.out||process.env.BRANT_ISOLATED_CONFIG;if(!out)throw Error('Missing --out or BRANT_ISOLATED_CONFIG');writeFileSync(out,JSON.stringify(output,null,2)+'\n');console.log(JSON.stringify(output,null,2));
