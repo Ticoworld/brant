@@ -4,7 +4,7 @@ import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,u
 import {useCcc,useSigner} from '@ckb-ccc/connector-react';
 import {ccc} from '@ckb-ccc/core';
 import {supportedLock,PUDGE_GENESIS,pudgeRpc,type RpcCell} from './rpc';
-import {changeCapacity,isIsolatedOmni} from '../../lib/v2-engine/isolated-omnilock';
+import {changeCapacity,isPinnedOmniLock} from '../../lib/v2-engine/isolated-omnilock';
 import {deriveTradeFunding,PUDGE_TRADE_FEE} from '../../lib/v2-engine/market-capacity.ts';
 import {PUDGE_GATE2_ANCHOR} from '../../lib/v2-engine/pudge-public-registry.ts';
 import type {FundingHint} from '../../lib/v2-engine/multi-funding.ts';
@@ -145,7 +145,7 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
           ?'wrong-network':supportedLock(script)?'ready':'unsupported';
         if(verifiedOwner!==owner)setBalance({...emptyBalance,state:'refreshing',error:''});
         verifiedOwner=state==='ready'?owner:'';
-        setIdentity({state,address,owner:verifiedOwner,error:'',profile:state==='ready'&&isIsolatedOmni(script,PUDGE_GENESIS)?'isolated-omnilock':undefined});
+        setIdentity({state,address,owner:verifiedOwner,error:'',profile:state==='ready'&&isPinnedOmniLock(script)?'isolated-omnilock':undefined});
         if(state!=='ready'){
           setBalance({...emptyBalance,state:'idle',error:''});
           return;

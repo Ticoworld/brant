@@ -7,9 +7,9 @@ import AccountProvider from './trader/account-provider';
 import ConnectorClientBridge from './trader/connector-client-bridge';
 import {rovekoSignersController} from './trader/signers';
 
-import {IsolatedOmniClient,isolatedOmni} from '../lib/v2-engine/isolated-omnilock';
+import {IsolatedOmniClient} from '../lib/v2-engine/isolated-omnilock';
 
-const isolated=process.env.NODE_ENV!=='production'&&process.env.NEXT_PUBLIC_BRANT_ISOLATED_TEST==='1'&&process.env.NEXT_PUBLIC_BRANT_ISOLATED_GENESIS===isolatedOmni.genesis;
+const isolated=process.env.NODE_ENV!=='production'&&process.env.NEXT_PUBLIC_BRANT_ISOLATED_TEST==='1'&&/^0x[0-9a-f]{64}$/i.test(process.env.NEXT_PUBLIC_BRANT_ISOLATED_GENESIS||'');
 const client=isolated?new IsolatedOmniClient():new ccc.ClientPublicTestnet({url:'https://testnet.ckb.dev/'});
 
 export default function AppProviders({children}:{children:React.ReactNode}){

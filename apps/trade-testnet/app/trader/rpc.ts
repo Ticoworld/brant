@@ -1,4 +1,4 @@
-import {isIsolatedOmni} from '../../lib/v2-engine/isolated-omnilock';
+import {isPinnedOmniLock} from '../../lib/v2-engine/isolated-omnilock';
 
 const isolatedGenesis=process.env.NEXT_PUBLIC_BRANT_ISOLATED_GENESIS;
 if(isolatedGenesis&&(process.env.NODE_ENV==='production'||process.env.NEXT_PUBLIC_BRANT_ISOLATED_TEST!=='1'||!/^0x[0-9a-f]{64}$/.test(isolatedGenesis)))throw Error('Isolated client configuration is disabled');
@@ -23,7 +23,7 @@ export async function pudgeRpc<T=any>(method:string,params:unknown[]=[]):Promise
 }
 
 export function supportedLock(script:{codeHash:string;hashType:string;args:string}){
-  return isIsolatedOmni(script,PUDGE_GENESIS)||script.codeHash.toLowerCase()===SECP_CODE&&script.hashType==='type'&&/^0x[0-9a-f]{40}$/i.test(script.args);
+  return isPinnedOmniLock(script)||script.codeHash.toLowerCase()===SECP_CODE&&script.hashType==='type'&&/^0x[0-9a-f]{40}$/i.test(script.args);
 }
 
 export function formatCkb(shannons:bigint|string,maximumFractionDigits=8){
