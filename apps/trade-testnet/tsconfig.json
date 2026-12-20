@@ -35,7 +35,17 @@
     ".next-ui02-dev/types/**/*.ts",
     ".next-ui02-dev/dev/types/**/*.ts",
     ".next-r7-assignment/shared-native-acceptance/types/**/*.ts",
-    ".next-r7-assignment/shared-native-acceptance/dev/types/**/*.ts"
+    ".next-r7-assignment/shared-native-acceptance/dev/types/**/*.ts",
+    ".next-r7-assignment/wo-release/types/**/*.ts",
+    ".next-r7-assignment/wo-release/dev/types/**/*.ts",
+    ".next-r7-assignment/wo-release-fixed/types/**/*.ts",
+    ".next-r7-assignment/wo-release-fixed/dev/types/**/*.ts",
+    ".next-r7-assignment/wo-release-review/types/**/*.ts",
+    ".next-r7-assignment/wo-release-review/dev/types/**/*.ts",
+    ".next-r7-assignment/p13/types/**/*.ts",
+    ".next-r7-assignment/p13/dev/types/**/*.ts",
+    ".next-r7-assignment/p13c-isolated/types/**/*.ts",
+    ".next-r7-assignment/p13c-isolated/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

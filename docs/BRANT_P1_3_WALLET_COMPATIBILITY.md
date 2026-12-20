@@ -20,3 +20,9 @@ Publish an evidence-backed support matrix for wallets that people can use to tra
 - Record the actionable compatibility blockers and their impact on early testers. PM reviews the supported matrix and scope before the milestone closes.
 
 Existing feature gates apply throughout. Deployment, mainnet, new contracts and P1.4 require separate authorization.
+
+## Execution checkpoint 2026-12-20
+
+The authoritative checkout is at `01af767d3d7b9f607aec4480e468f9cbffb98871`. Typecheck, production build, accounting, curve, transaction layout, lineage, production-gate, concurrent-trading and market-service recovery regressions passed. See [the execution checkpoint](BRANT_P1_3_EXECUTION_20261220.md) for the evidence boundary and current matrix.
+
+Real UTXO Global extension approval, real MetaMask extension approval and the JoyID P-256 main-key lifecycle remain open. The isolated EIP-6963 regression and retained native mixed-wallet receipts are not founder acceptance. BTC OmniLock, JoyID subkeys and Bitcoin signer profiles remain unsupported for this candidate.

@@ -225,10 +225,19 @@ async function main() {
     await runSharedLaunch({rpc, genesis: genesis.header.hash, hashes, deps, secp, wallets, locks,
       cell, tx, sign, commit, makeProof, le, out, camel: C.camel, restartNode,
       signMetadata:(role,message)=>new ccc.SignerCkbPrivateKey(new ccc.ClientPublicTestnet(),keys[role]).signMessageRaw(message),
-      connectBrowserWallet:async(page,bundle)=>{
+      connectBrowserWallet:async(page,bundle,role=2)=>{
         await page.waitForFunction(()=>Boolean(document.head&&document.body));
         await page.addScriptTag({path:bundle});
         await page.waitForFunction(()=>typeof document.querySelector('ccc-connector')?.updateSigner==='function');
+        if(process.env.BRANT_TP03_BROWSER==='1'){
+          await page.evaluate(async({key,secp})=>{
+            const connector=document.querySelector('ccc-connector');
+            await connector.updateComplete;
+            const signer=window.createDisposableTestSigner(key,secp,'/fixture-wallet-rpc');
+            await connector.updateSigner({name:'Disposable native fixture',icon:''},{name:'Native fixture',signer});
+          },{key:keys[role],secp});
+          return;
+        }
         // A custom element can upgrade before React hydrates its sibling button.
         // Exercise the real button after hydration rather than losing the click.
         for(let attempt=0;attempt<20;attempt++){
@@ -244,7 +253,7 @@ async function main() {
           await connector.updateComplete;
           await connector.updateSigner({name:'Disposable native fixture',icon:''},{name:'Native fixture',signer});
           connector.close();
-        },{key:keys[2],secp});
+        },{key:keys[role],secp});
       }});
     return;
   }

@@ -11,6 +11,7 @@ import {formatTokenAmount} from '../lib/v2-engine/denomination.ts';
 import {formatCkb} from '../app/trader/rpc.ts';
 import {discoverLaunchFunding} from '../lib/v2-engine/multi-funding.ts';
 import {startSharedMarketApp} from './shared-market-app-runner.mjs';
+import {compareBrowserExecution} from './tp03-browser-execution.mjs';
 export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,connectBrowserWallet,resumeMarket,priorTrades,retainedEvidence,wallets,cell,tx,sign,commit,camel}){
  if(process.env.BRANT_WO4_FUNDING_ONLY==='1'){
   assert.notEqual(genesis,'0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606');
@@ -63,6 +64,11 @@ export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,co
   catalog=await app.request('/api/markets/catalog');market=catalog.markets.find(m=>m.metadata.ticker==='ABR');assert(market,'Atomic publication missing from catalog');launchedMarket=market.market;
   await page.screenshot({path:join(out,'atomic-browser-launched.png'),fullPage:true});
   await page.getByRole('link',{name:'Open market',exact:true}).waitFor();
+  if(process.env.BRANT_TP03_BROWSER==='1'){
+   mining=false;await mine;
+   await compareBrowserExecution({app,browser,genesis,market,locks,out,rpc,secp,bundle:join(out,'atomic-wallet.js'),connectBrowserWallet});
+   return;
+  }
   await page.getByRole('button',{name:'切换到简体中文',exact:true}).click();
   await page.getByRole('button',{name:'创建新代币',exact:true}).waitFor();
   await page.getByRole('button',{name:'Switch to English',exact:true}).click();
@@ -94,6 +100,15 @@ export async function runSharedLaunch({rpc,genesis,hashes,deps,secp,locks,out,co
   await page.getByLabel('Saved launches').selectOption(market.market);
   await page.getByText('Token launched and metadata published',{exact:true}).waitFor();
   }else{catalog=await app.request('/api/markets/catalog');market=catalog.markets.find(m=>m.market===resumeMarket);assert(market,'Retained atomic market missing');launchedMarket=market.market;}
+  if(process.env.BRANT_BATCH_TRADING==='1'&&resumeMarket){
+   const {runBatchBrowser}=await import('./tp03-batch-browser.mjs');
+   await runBatchBrowser({app,browser,genesis,market,locks,out,rpc,bundle:join(out,'atomic-wallet.js'),connectBrowserWallet});
+   return;
+  }
+  if(process.env.BRANT_TP03_BROWSER==='1'&&resumeMarket){
+   await compareBrowserExecution({app,browser,genesis,market,locks,out,rpc,bundle:join(out,'atomic-wallet.js'),connectBrowserWallet});
+   return;
+  }
   if(process.argv.includes('--creator-lifecycle')){
    const data=await app.request('/api/markets/'+market.market);
    assert.equal(data.supply,resumeMarket?'2000':'1000000');

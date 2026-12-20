@@ -34,13 +34,31 @@ const C=require(root+'/labs/rebuild/native/src/lib.cjs');
 const hashes={},deps={};for(const [name,key]of Object.entries({market:'market_smt',marker:'marker_candidate',custody:'custody_smt',custodyMarker:'custody_marker',ownerLock:'atomic_initializer',xudt:'xudt'})){hashes[key]=config.fixture[name].dataHash;deps[key]={outPoint:config.fixture[name].outPoint,depType:'code'};}
 const secp={outPoint:config.fixture.secp.outPoint,depType:'depGroup'};
 const state={sourceEvidence:source,sourceChain,chain,out,genesis:config.genesis,market:row.market,status:'running'};const save=()=>writeFileSync(join(out,'resume-state.json'),JSON.stringify(state,null,2));save();
-const child=spawn(join(root,'labs/rebuild/native/tools/ckb'),['run','-C',chain,'--ba-advanced','--indexer'],{stdio:['ignore',openSync(join(out,'node.log'),'a'),openSync(join(out,'node.log'),'a')]});
+const child=spawn(process.env.CKB_BIN||join(root,'labs/rebuild/native/tools/ckb'),['run','-C',chain,'--ba-advanced','--indexer'],{stdio:['ignore',openSync(join(out,'node.log'),'a'),openSync(join(out,'node.log'),'a')]});
 let seq=0;const rpc=async(method,params=[])=>{const r=await fetch('http://127.0.0.1:19224/',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:++seq,method,params}),signal:AbortSignal.timeout(15000)});const body=await r.json();writeFileSync(join(out,'rpc.jsonl'),JSON.stringify({method,params,response:body})+'\n',{flag:'a'});if(body.error)throw Error(JSON.stringify(body.error));return body.result;};
 try{
  let ready=false;for(let i=0;i<600;i++){if(child.exitCode!==null)throw Error('Cloned isolated node exited');try{assert.equal(await rpc('get_block_hash',['0x0']),config.genesis);ready=true;break;}catch{await delay(200);}}assert(ready,'Cloned chain not ready');
  const run=process.argv[4]==='--release-closure'?(await import('./atomic-release-closure.mjs')).runReleaseClosure:runSharedLaunch;
- await run({rpc,genesis:config.genesis,hashes,deps,secp,locks:C.locks,out,resumeMarket:process.argv[4]==='--creator-lifecycle'?undefined:String(row.market),priorTrades,retainedEvidence:source,connectBrowserWallet:async(page,bundle)=>{
-  await page.waitForFunction(()=>Boolean(document.head&&document.body));await page.addScriptTag({path:bundle});await page.waitForFunction(()=>typeof document.querySelector('ccc-connector')?.updateSigner==='function');
+ await run({rpc,genesis:config.genesis,hashes,deps,secp,locks:C.locks,out,resumeMarket:process.argv[4]==='--creator-lifecycle'?undefined:String(row.market),priorTrades,retainedEvidence:source,connectBrowserWallet:async(page,bundle,role=2)=>{
+  await page.waitForFunction(()=>Boolean(document.head&&document.body));await page.addScriptTag({path:bundle});await page.waitForFunction(()=>{
+    const connector=document.querySelector('ccc-connector');
+    return typeof connector?.updateSigner==='function'&&!!connector.client;
+  },undefined,{timeout:120_000});
+  if(process.env.BRANT_TP03_BROWSER==='1'||process.env.BRANT_BATCH_TRADING==='1'){
+   const result=await page.evaluate(async({key,secp})=>{
+    const connector=document.querySelector('ccc-connector');
+    const signer=window.createDisposableTestSigner(key,secp,'/fixture-wallet-rpc');
+    await connector.updateComplete;
+    const trace={connected:await signer.isConnected(),fixtureAddress:(await signer.getRecommendedAddressObj()).toString(),connectorPrefix:connector.client?.addressPrefix,events:[]};
+    const capture=event=>trace.events.push({resource:!!event.connectionOwner,valid:event.connectionOwner?.isValid});
+    connector.addEventListener('connection',capture);
+    try{await connector.updateSigner({name:'Disposable native fixture',icon:''},{name:'Native fixture',signer});}
+    finally{connector.removeEventListener('connection',capture);}
+    return trace;
+   },{key:C.keys[role],secp});
+   writeFileSync(join(out,'wallet-connection-'+role+'.json'),JSON.stringify(result,null,2));
+   return;
+  }
   for(let i=0;i<20;i++){if(await page.locator('ccc-connector').isVisible())break;const button=page.locator('.brant-wallet');if(await button.isEnabled())await button.click();await delay(500);}
   await page.locator('ccc-connector').waitFor({state:'visible'});
   await page.evaluate(async({key,secp})=>{const signer=window.createDisposableTestSigner(key,secp,'/fixture-wallet-rpc');const connector=document.querySelector('ccc-connector');await connector.updateComplete;await connector.updateSigner({name:'Disposable native fixture',icon:''},{name:'Native fixture',signer});connector.close();},{key:C.keys[2],secp});

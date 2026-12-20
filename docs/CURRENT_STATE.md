@@ -2,6 +2,14 @@
 
 P1.1 / WO2 is closed with PASS in `9168353`. P1.2 / TP03 is closed with PASS within its demonstrated scope. P1.3 is partial. The recovered P1.3-B isolated candidate completed native `data1` OmniLock trading and withdrawal after exact-code republication. Real wallet-connected application acceptance remains open. See the [P1.3-B qualification](BRANT_P1_3_B_QUALIFICATION.md).
 
+## P1.3 execution checkpoint — 2026-12-20
+
+- **VERIFIED:** From checkpoint `01af767d3d7b9f607aec4480e468f9cbffb98871`, the Brant typecheck and production build passed. Accounting, curve, transaction-layout, lineage, production-gate, concurrent-buy replay and market-service cold/restart/successor/stale-anchor recovery regressions passed. The exact evidence boundary and commands are recorded in [BRANT_P1_3_EXECUTION_20261220.md](BRANT_P1_3_EXECUTION_20261220.md).
+- **VERIFIED (retained isolated evidence):** The P1.3-B archive preserves native mixed `data1` OmniLock and standard-secp settlement, exact-code republication and withdrawal receipts. The `data1` owner identity is distinct from the standard CCC MetaMask type-hash identity even when the EVM address and args are the same.
+- **OPEN:** The installed UTXO Global extension and MetaMask extension ceremonies have not been accepted in this checkpoint. JoyID's real P-256 main-key ceremony, current executable provenance, native transaction construction and recovery remain unqualified. The isolated node needed for the browser regression was not running on `127.0.0.1:19234`, so no wallet prompt was opened.
+- **UNSUPPORTED:** BTC OmniLock, JoyID subkey and other Bitcoin signer profiles remain outside the candidate policy.
+- **PREPARED:** [BRANT_P1_4_TRIAL_CHECKLIST.md](BRANT_P1_4_TRIAL_CHECKLIST.md) defines a PM review checklist. It does not authorize invitations or public signing.
+
 ## P1.2 / TP03 qualification and founder acceptance
 
 The founder accepted engineering checkpoint `e6aa51a` and combined release `1b4c6139cd6cbdce1e0725616c01d74f33d8b138` on 2026-12-12. The isolated browser evidence includes a three-wallet settlement after backend restart with one approval outstanding, a five-wallet settlement with shared history verification, and recovery from a transient HTTP 503. The combined release settled a two-wallet batch with canonical confirmation and fees reconciled. Claude’s four follow-up fixes were integrated for the main baseline. See the [combined release and follow-up qualification](ui-redesign/QUALIFICATION.md#wo-release-01-combined-production-build) and the [TP03 engineering evidence and limitations](ui-redesign/INTEGRATION.md#tp03-closure-qualification).

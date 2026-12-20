@@ -22,7 +22,7 @@ export async function startSharedMarketApp({genesis,fixture,out,dbPath,approvedC
     BRANT_LAUNCH_SQLITE_PATH:dbPath,BRANT_LAUNCH_PROOF_ORIGIN:base,BRANT_LAUNCH_WRITES:approvedCreator?'1':'0',BRANT_LAUNCH_APPROVED_CREATOR:approvedCreator,
     ROVEKO_PUDGE_SNAPSHOT_KEY:'cd'.repeat(32),ROVEKO_PUDGE_PROOF_CACHE_DIR:join(out,'app-checkpoints'),
     ROVEKO_SMT_BINARY:join(root,'labs/trade-v2-token/gate2/smt-tools/target/debug/trade-v2-smt-tools'),
-    ROVEKO_PROOF_BINARY:join(root,'labs/trade-v2-token/gate2/browser-proof/target/debug/trade-v2-recovery')};
+    ROVEKO_PROOF_BINARY:process.env.ROVEKO_PROOF_BINARY||join(root,'labs/trade-v2-token/gate2/browser-proof/target/debug/trade-v2-recovery')};
   delete env.RAILWAY_PUBLIC_DOMAIN;
   let child,log,epoch=0;
   const processes=[];
