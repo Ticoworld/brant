@@ -8,7 +8,7 @@ const isolatedEnvValues = {
   SECP_TX: process.env.NEXT_PUBLIC_BRANT_ISOLATED_SECP_TX,
   SECP_INDEX: process.env.NEXT_PUBLIC_BRANT_ISOLATED_SECP_INDEX,
 };
-const isolatedEnv = (name: keyof typeof isolatedEnvValues) => isolatedEnvValues[name];
+const isolatedEnv = (name: string) => isolatedEnvValues[name as keyof typeof isolatedEnvValues];
 const isolatedHash = (name: string, fallback: string) => {
   const value = isolatedEnv(name);
   return value && /^0x[0-9a-f]{64}$/i.test(value) ? value : fallback;

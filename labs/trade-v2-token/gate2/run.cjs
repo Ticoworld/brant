@@ -182,7 +182,9 @@ async function main() {
   if(process.env.TRADE_ATOMIC_PROBE)names.push('atomic_owner_probe');
   if(process.env.TRADE_ATOMIC_INITIALIZER)names.push('atomic_initializer');
   for (const name of names) {
-    fs.copyFileSync(path.join(build, name), path.join(chain, name));
+    const source=name==='atomic_initializer'&&process.env.BRANT_ATOMIC_INITIALIZER_BINARY
+      ?process.env.BRANT_ATOMIC_INITIALIZER_BINARY:path.join(build,name);
+    fs.copyFileSync(source, path.join(chain, name));
     extra += `[[genesis.system_cells]]\nfile = { file = "../${name}" }\ncreate_type_id = false\ncapacity = 100_000_0000_0000\n\n`;
   }
   spec = spec.replace('[genesis.system_cells_lock]', extra + '[genesis.system_cells_lock]');
@@ -201,6 +203,10 @@ async function main() {
     const dataHash = hash(b(t.outputs_data[i]));
     for (const [name, codeHash] of Object.entries(hashes)) if (dataHash === codeHash) deps[name] = { outPoint: { txHash: t.hash, index: hex(i) }, depType: 'code' };
     for (let role = 0; role < 3; role++) if (t.outputs[i].lock.args === locks[role].args) wallets[role] = { ...C.camel(t.outputs[i]), capacity: BigInt(t.outputs[i].capacity), data: t.outputs_data[i], outPoint: { txHash: t.hash, index: hex(i) } };
+  }
+  if(process.env.TRADE_ATOMIC_INITIALIZER){
+    assert(deps.atomic_initializer,'atomic_initializer executable was not emitted as a live genesis dependency');
+    assert.notDeepEqual(deps.atomic_initializer.outPoint,deps.owner_lineage_candidate.outPoint,'atomic_initializer and owner_lineage_candidate must remain distinct cells');
   }
   assert.equal(Object.keys(deps).length, names.length+1);
   for (let i = 0; i < 12; i++) await rpc('generate_block');
@@ -638,7 +644,7 @@ async function main() {
 }
 
 main().finally(async () => {
-  if (!child || child.failure) return;
+  if (!child || child.failure || process.env.TRADE_KEEP_NATIVE_NODE === '1') return;
   try {
     await stopNode(child);
   } catch (error) {
