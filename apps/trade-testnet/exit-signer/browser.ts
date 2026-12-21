@@ -7,7 +7,7 @@ import {checkWallet, readReview, signReview} from './review.ts';
 import {checkRegisteredTransaction, verifyRegisteredMarket} from './registered-market.ts';
 import {providerFailure, SigningDiagnostic} from './diagnostics.ts';
 
-const isolated=location.origin==='http://127.0.0.1:3153'&&new URLSearchParams(location.search).get('isolated-omnilock')==='1';
+const isolated=(location.origin==='http://127.0.0.1:3153'||location.origin==='http://127.0.0.1:3155')&&new URLSearchParams(location.search).get('isolated-omnilock')==='1';
 const rpc = isolated?new IsolatedOmniClient():new ccc.ClientPublicTestnet({url: 'https://testnet.ckb.dev/', fallbacks: []});
 const file = document.querySelector<HTMLInputElement>('#file')!;
 const connect = document.querySelector<HTMLButtonElement>('#connect')!;
@@ -26,11 +26,10 @@ async function checkMarket(review:ReturnType<typeof readReview>){
     await verifyRegisteredMarket(rpc);
     return;
   }
-  const init=await rpc.getTransaction('0xe4980356eadc4de3fe6f42cea44e91c8fbaa4270a87b065b92fa078ddedc28af');
+  const init=await rpc.getTransaction(process.env.NEXT_PUBLIC_BRANT_ISOLATED_INITIALIZATION_TX||'0xe4980356eadc4de3fe6f42cea44e91c8fbaa4270a87b065b92fa078ddedc28af');
   const custody=init?.transaction.outputs[2],marker=init?.transaction.outputs[3];
   if(!review.omni||!custody||!marker||init.status!=='committed'||!init.blockHash||
      (await rpc.getHeaderByNumber(0))?.hash!==isolatedOmni.genesis||
-     (await rpc.getHeaderByNumber(20))?.hash!==init.blockHash||
      !custody.lock.eq(review.tx.outputs[0].lock)||!custody.type?.eq(review.tx.outputs[0].type!)||
      !marker.type?.eq(review.tx.outputs[1].type!))throw Error('Isolated withdrawal market identity changed');
   await rpc.getKnownScript(ccc.KnownScript.OmniLock);

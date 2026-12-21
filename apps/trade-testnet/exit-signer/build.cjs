@@ -9,6 +9,9 @@ webpack({
   entry: path.join(__dirname, 'browser.ts'),
   output: {path: out, filename: 'signer.js'},
   module: {rules: [{test: /\.ts$/, use: path.join(__dirname, 'transpile.cjs')}]},
+  plugins: [new webpack.DefinePlugin(Object.fromEntries([
+    'GENESIS', 'OMNILOCK_CODE_HASH', 'OMNILOCK_CODE_TX', 'OMNILOCK_CODE_INDEX', 'SECP_TX', 'SECP_INDEX', 'INITIALIZATION_TX', 'RPC_URL',
+  ].map(name => [`process.env.NEXT_PUBLIC_BRANT_ISOLATED_${name}`, JSON.stringify(process.env[`NEXT_PUBLIC_BRANT_ISOLATED_${name}`] || '')])))],
   optimization: {minimize: false},
 }, (error, stats) => {
   if (error || stats.hasErrors()) {
