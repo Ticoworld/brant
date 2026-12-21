@@ -182,6 +182,7 @@ export function TradeV2({session, side, setSide}: {
             {trade.uncertain && <p role="status" className="preview-note">{copy(locale, 'unknown')}</p>}
             {trade.pending && (trade.uncertain || trade.error || trade.status === 'rechecking') &&
               <button type="button" onClick={() => void trade.reconcile(false)}>{copy(locale, 'reconcile')}</button>}
+            {trade.pending && !trade.uncertain && <button type="button" onClick={() => void trade.cancelUnsubmitted().catch(()=>{})}>{zh ? '取消未提交审核' : 'Cancel unsubmitted review'}</button>}
             {walletReady && trade.error && <p role="alert" className="preview-note">
               {trade.error} {!trade.pending && <button type="button" onClick={trade.dismissError}>{zh ? '关闭' : 'Dismiss'}</button>}
             </p>}

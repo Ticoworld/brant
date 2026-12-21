@@ -206,6 +206,14 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
       if(current()&&!silent)toast.error('Unable to check trade status',{description:error instanceof Error?error.message:undefined});
     }finally{reconcileLock.current=false;}
   },[account.owner,key,locale,incorporate]);
+  const cancelUnsubmitted=useCallback(async()=>{
+    if(!key)return;
+    const raw=localStorage.getItem(key);if(!raw||localStorage.getItem(key+':submitted'))throw Error('This review may already have been submitted');
+    const attempt=parseTradeAttempt(raw);
+    const row=await pudgeRpc<{tx_status?:{status?:string}}|null>('get_transaction',[attempt.txHash]).catch(()=>null);
+    if(row?.tx_status?.status)throw Error('This review has a chain status and must be reconciled');
+    localStorage.removeItem(key);setPending(false);setAttemptRaw('');setUncertain(false);setStatus('cancelled');setFailure(null);
+  },[key]);
 
   useEffect(()=>{
     let generation=0;
@@ -335,7 +343,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
     }finally{broadcasting.current=false;setBusy(false);}
   },[account.owner,account.state,busy,key,locale,market,signer,preparation,revision,refreshMarket]);
 
-  return {inclusion:inclusion?.key===key?inclusion:null,trade,dismissError,prepareQuote,quoteStatus,quoteError,cancelQuote,readiness,busy,pending,uncertain,attemptRaw,reconcile,revision,status,receipt:key?receipt:'',error:failure?.owner===account.owner?failure.message:''};
+  return {inclusion:inclusion?.key===key?inclusion:null,trade,dismissError,prepareQuote,quoteStatus,quoteError,cancelQuote,cancelUnsubmitted,readiness,busy,pending,uncertain,attemptRaw,reconcile,revision,status,receipt:key?receipt:'',error:failure?.owner===account.owner?failure.message:''};
 }
 
 async function validateReviewedInputs(review:Awaited<ReturnType<typeof prepareLocalReview>>,side:Side,quantity:bigint,amount:bigint){
