@@ -43,7 +43,7 @@ export function changeCapacity(lock:ccc.ScriptLike){
 export const isolatedOmniDep=ccc.CellDep.from({outPoint:isolatedOmni.codePoint,depType:'code'});
 
 export class IsolatedOmniClient extends ccc.ClientPublicTestnet {
-  constructor(){super({url:'http://127.0.0.1:19234/',fallbacks:[]});}
+  constructor(){super({url:process.env.NEXT_PUBLIC_BRANT_ISOLATED_RPC_URL||'http://127.0.0.1:19234/',fallbacks:[]});}
   override async getKnownScript(script:ccc.KnownScript){
     // CCC checks for this legacy script when preparing EVM transactions.
     // The isolated profile admits only the pinned OmniLock inputs.
