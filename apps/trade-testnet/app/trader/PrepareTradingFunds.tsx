@@ -9,6 +9,7 @@ import {fundingReservations,assertUnreserved} from '../../lib/v2-engine/funding-
 import {verifyInitializationLive} from '../../lib/v2-engine/initialization-live';
 import {verifyInitializationSignature} from '../../lib/v2-engine/initialization-signature';
 import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending';
+import {requestWalletTransactionSignature,safeSigningError,type WalletSigningStage} from '../../lib/v2-engine/wallet-signing';
 import {PUDGE_GENESIS,pudgeRpc,formatCkb} from './rpc';
 import {useAccount} from './account-provider';
 
@@ -45,6 +46,7 @@ export default function PrepareTradingFunds(){
  useEffect(()=>{if(!pending)return;const timer=setInterval(()=>void reconcile().catch(e=>setMessage(String(e.message||e))),8000);return()=>clearInterval(timer);},[pending,journalKey,account.owner]);
  async function run(){
   if(busy||!signer||!account.owner)return;setBusy(true);setMessage('');
+  let signingStage:WalletSigningStage|undefined;
   try{
    if(!navigator.locks)throw Error('Wallet funding lock unavailable');
    await navigator.locks.request(`roveko-gate2-trade-${account.owner.toLowerCase()}`,{mode:'exclusive',ifAvailable:true},async lock=>{
@@ -67,7 +69,8 @@ export default function PrepareTradingFunds(){
     }
     for(const cell of review.inputs)assertUnreserved(await fundingReservations(PUDGE_GENESIS,owner),cell.outPoint);
     await verifyInitializationLive(rpc,PUDGE_GENESIS,review.inputs.map(c=>({...c,type:undefined})),[review.dependency]);await checkWallet();
-    const signed=await current.signTransaction(clone(review.transaction));
+    const signed=await requestWalletTransactionSignature(current,clone(review.transaction),stage=>{signingStage=stage;});
+    signingStage=undefined;
     verifyInitializationSignature(review.transaction,signed,review.inputs,0,owner);
     await verifyInitializationLive(rpc,PUDGE_GENESIS,review.inputs.map(c=>({...c,type:undefined})),[review.dependency]);await checkWallet();
     const reservations=await fundingReservations(PUDGE_GENESIS,owner);for(const cell of review.inputs)assertUnreserved(reservations,cell.outPoint);
@@ -76,7 +79,15 @@ export default function PrepareTradingFunds(){
     setPending(true);setReview(null);void account.refresh();const sent=await current.client.sendTransaction(signed);if(sent!==hash)throw Error('Submission uncertain; reconcile the saved transaction.');
     setMessage('Funding transaction submitted. Waiting for confirmation.');await reconcile();
    });
-  }catch(error){const text=error instanceof Error?error.message:String(error);setMessage(/reject|denied|declined|cancel/i.test(text)?'Wallet approval was cancelled. Review the funding transaction and try again.':text||'Funding preparation failed');}finally{setBusy(false);}
+  }catch(error){
+   const {message:detail,code}=safeSigningError(error);
+   if(signingStage&&(code==='4001'||code==='USER_REJECTED'||/user (?:denied|rejected)|wallet (?:declined|rejected)|cancelled|canceled/i.test(detail))){
+    setMessage('Wallet approval was cancelled. Review the funding transaction and try again.');
+   }else{
+    const stage=signingStage??'Funding preparation';
+    setMessage(`${stage} failed. ${detail}${code?` (code ${code})`:''}`);
+   }
+  }finally{setBusy(false);}
  }
  const useful=account.balanceState==='ready'&&account.eligibleCapacity!==''&&account.availableToTrade!==''&&BigInt(account.eligibleCapacity)>BigInt(account.availableToTrade)+61n*100_000_000n+1_000_000n;
  if(!useful&&!review&&!pending&&!message)return null;
