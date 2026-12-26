@@ -44,7 +44,20 @@ export const isolatedOmniDep=ccc.CellDep.from({outPoint:isolatedOmni.codePoint,d
 
 export class IsolatedOmniClient extends ccc.ClientPublicTestnet {
   constructor(){super({url:process.env.NEXT_PUBLIC_BRANT_ISOLATED_RPC_URL||'http://127.0.0.1:19234/',fallbacks:[]});}
+  private async getIsolatedSecpDep(){
+    const genesis=await this.getBlockByNumber(0);
+    const group=genesis?.transactions[1];
+    if(genesis?.header.hash!==isolatedOmni.genesis||group?.hash()!==isolatedOmni.secpPoint.txHash||
+       BigInt(isolatedOmni.secpPoint.index)!==0n)throw Error('Isolated genesis secp dependency does not match the fixture');
+    const live=await this.getCellLive(isolatedOmni.secpPoint,true);
+    if(!live?.outputData||live.outputData!==group.outputsData[0])throw Error('Isolated genesis secp dependency is unavailable');
+    return {cellDep:ccc.CellDep.from({outPoint:isolatedOmni.secpPoint,depType:'depGroup'})};
+  }
   override async getKnownScript(script:ccc.KnownScript){
+    if(script===ccc.KnownScript.Secp256k1Blake160){
+      const standard=await super.getKnownScript(script);
+      return {...standard,cellDeps:[await this.getIsolatedSecpDep()]};
+    }
     // CCC checks for this legacy script when preparing EVM transactions.
     // The isolated profile admits only the pinned OmniLock inputs.
     if(script===ccc.KnownScript.PWLock)return {
@@ -55,7 +68,7 @@ export class IsolatedOmniClient extends ccc.ClientPublicTestnet {
     const live=await this.getCellLive(isolatedOmni.codePoint,true);
     if(!live?.outputData||ccc.hashCkb(live.outputData)!==isolatedOmni.codeHash)throw Error('Pinned OmniLock executable unavailable');
     return {codeHash:isolatedOmni.codeHash,hashType:'data1' as const,cellDeps:[
-      {cellDep:ccc.CellDep.from({outPoint:isolatedOmni.secpPoint,depType:'depGroup'})},
+      await this.getIsolatedSecpDep(),
       {cellDep:isolatedOmniDep.clone()},
     ]};
   }
