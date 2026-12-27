@@ -8,6 +8,12 @@ Contract changes and deployments require separate authorization. Public Pudge si
 
 ## 2026-12-26 checkpoint
 
+### 2026-12-27 follow-up
+
+- Legacy public Pudge UTXO Global Buy, rejection and Sell are recorded in the [acceptance evidence](BRANT_P1_3_C_ACCEPTANCE.md#utxo-global-signing-boundary), including reload reconciliation and the Buy approval sequencing exception. Isolated candidate UTXO Global remains unqualified because the installed extension alters the reviewed dependency list.
+- JoyID read-only provenance replay verified all five archived binaries against the archive SHA-256 manifest and candidate code pins. All five active CCC-resolved Pudge dependency cells were live. The primary and first auxiliary executable still differ from the candidate pins. The remaining three match. Local evidence `joyid-dependency-provenance-1798369158344.json` has SHA-256 `7257f8a801ccbfc330234f5a386167b67642144ad5d6dbe46bfa8e2e99945f88`.
+- Prepare the isolated JoyID P-256 main-key transaction and recovery path using the five retained executable and type pairs at fresh canonical isolated outpoints. A real passkey approval follows native transaction construction and dependency verification. Live replacement executables require separate qualification before admission. Do not request owner passkey approval while trade and recovery construction are unavailable.
+
 - **Verified on the previous isolated chain:** The installed MetaMask extension completed Buy, Sell and backend-off withdrawal. The withdrawal was committed at block `0x70` as `0xb121622d0961c61e1837545758b8cc693e5cdd836e0c46c464b7342754b98bde`. The retained receipt is in the operator's local P1.3-C archive. Real rejection evidence remains inconclusive.
 - **Verified on the replacement isolated chain:** The pinned runner completed the native OmniLock and mixed-wallet lifecycle under genesis `0x8dadccf671d3dc230403c9149e3ac7856e4ffb946d4e6b59397df8bacdd9067d`. Its database is in WSL under `~/.local/share/brant-p13c-chains/trade-gate2-WOSRVO/chain`. The live runtime fixture and checksums are in the operator's local P1.3-C runtime directory. Historical receipts belong to their original chain.
 - **Verified before wallet signing:** Brant prepared a 1 ATM Buy from one mature UTXO Global-owned plain cell for 21 CKB and a 0.01 CKB fee. CCC signer preparation preserved the reviewed transaction hash and proof witness and added the expected signature placeholder. Commit `c189c39` resolves the isolated secp dependency. No consolidation is needed for this Buy.
