@@ -21,6 +21,14 @@ const stages:string[]=[];const observed=await requestWalletTransactionSignature(
 const mixed=ccc.Transaction.from({inputs:[{previousOutput:c.outPoint},{previousOutput:d.outPoint},{previousOutput:a.outPoint}],outputs:[{capacity:10000000000n,lock:owner}],outputsData:['0x'],cellDeps:[secp],witnesses:['0x','0x','0x','0x1234']});
 const mixedSigned=await signer.signTransaction(clone(mixed));assert(verifyInitializationSignature(mixed,mixedSigned,[c,d,a],2,owner.hash()));
 mode='modified';const changed=await signer.signTransaction(clone(mixed));assert.throws(()=>verifyInitializationSignature(mixed,changed,[c,d,a],2,owner.hash()),/changed/);
+const isolatedReview=clone(mixed);
+isolatedReview.cellDeps=[ccc.CellDep.from({outPoint:{txHash:'0x'+'ab'.repeat(32),index:0n},depType:'depGroup'})];
+const addedPublicDep=clone(isolatedReview);
+addedPublicDep.cellDeps.push(ccc.CellDep.from(secp));
+assert.throws(()=>verifyInitializationSignature(isolatedReview,addedPublicDep,[c,d,a],2,owner.hash()),/cell_deps; added public Pudge secp dependency/);
+const droppedProof=clone(mixedSigned);
+droppedProof.witnesses.pop();
+assert.throws(()=>verifyInitializationSignature(mixed,droppedProof,[c,d,a],2,owner.hash()),/witnesses \(count\)/);
 mode='refuse';await assert.rejects(()=>signer.signTransaction(clone(mixed)),/declined/);walletNetwork='nervos';assert.equal(await signer.isConnected(),false);
 const largeSizes=[53632,30704,4184,13096,13312],largeCells=[5,6].map(i=>{const point={txHash:'0x'+i.toString(16).padStart(64,'0'),index:'0x0'},capacity=8_000_000_000_000n,output=ccc.Cell.from({outPoint:point,cellOutput:{capacity,lock:owner},outputData:'0x'});cells.set(point.txHash,output);return {outPoint:point,capacity,lock:owner,data:'0x'};}),largeCodes=largeSizes.map((size,i)=>{const data='0x'+'12'.repeat(size);return {name:`code-${i}`,data,expectedDataHash:ccc.hashCkb(data)};}),large=prepareCodeDeployment(largeCodes,largeCells,{codeHash:owner.codeHash,hashType:owner.hashType,args:owner.args},secp,2000n);assert.equal(large.status,'review');if(large.status!=='review')throw Error('Missing large code review');assert(large.transaction.toBytes().length>=115_000&&large.transaction.toBytes().length<120_000);mode='valid';walletNetwork='nervos_testnet';const largeSigned=await requestWalletTransactionSignature(signer,clone(large.transaction),()=>{});assert(verifyInitializationSignature(large.transaction,largeSigned,large.selected,0,owner.hash()));assert.equal(largeSigned.toBytes().length,large.transaction.toBytes().length);assert.equal(large.hash,largeSigned.hash());
 const sanitized=safeSigningError(Object.assign(new Error(`Rejected 0x${'ab'.repeat(40)} ckt1${'q'.repeat(30)}`),{code:'USER_REJECTED'}));assert.equal(sanitized.code,'USER_REJECTED');assert(!sanitized.message.includes('abababab'));assert(!sanitized.message.includes('ckt1'));
