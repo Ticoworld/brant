@@ -6,6 +6,12 @@ P1.3-C isolated application integration was authorized from `da89320`. The [P1.3
 
 Contract changes and deployments require separate authorization. Public Pudge signing and submission require individual owner approval for each exact transaction. The [direction lock](../BRANT_DIRECTION_LOCK.md) and [engineering rules](../AGENTS.md) govern Phase 1. P1.4 remains queued.
 
+## 2026-12-28 JoyID decision
+
+- **Verified.** A real JoyID Testnet main key connected and was bound to the isolated lock. JoyID blocked the isolated Buy's transaction digest in its message-signing flow. The Buy was absent from the node and the 500 CKB funding cell remained live. The connection preview retains the review and disables approval. See the [connection checkpoint](P13C_ISOLATED_STARTUP.md#real-joyid-connection-checkpoint).
+- **Verified in isolation.** The currently live Pudge JoyID executable set completed the main-key Buy, Sell, restart reconciliation and backend-off withdrawal with simulated credentials and an explicit snapshot policy. The public candidate pins still reject the two replacement hashes. See [snapshot behavioral qualification](P13C_ISOLATED_STARTUP.md#pudge-snapshot-behavioral-qualification).
+- **Next authorization.** Approve local implementation and verification of a separate public Pudge candidate profile pinned to the five canonical JoyID dependency identities and the qualified snapshot bytes. Exercise the supported JoyID raw-transaction route with the public owner lock, strict review and witness comparison, and independent recovery. Contract publication, market initialization and every public transaction require their own applicable approvals.
+
 ## 2026-12-26 checkpoint
 
 ### 2026-12-27 follow-up
