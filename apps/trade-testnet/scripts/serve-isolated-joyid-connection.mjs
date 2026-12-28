@@ -3,7 +3,7 @@ import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
-import {bindIsolatedJoyIdMainKey,signReviewedJoyIdMainKey} from '../lib/v2-engine/isolated-joyid-main-key.ts';
+import {bindIsolatedJoyIdMainKey} from '../lib/v2-engine/isolated-joyid-main-key.ts';
 import {verifyJoyIdDependencies} from './verify-p13c-joyid-dependencies.mjs';
 
 const [, , directory, runtime, nodePort, port = '3164'] = process.argv;
@@ -34,7 +34,6 @@ const client = new ccc.ClientPublicTestnet();
 const known = await client.getKnownScript(ccc.KnownScript.JoyId);
 const identityFile = resolve(directory,'connected-identity.json');
 const reviewFile = resolve(directory,'buy-review.json');
-const signedFile = resolve(directory,'buy-signed.json');
 const parseTx = raw => ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(raw));
 async function checkReview() {
   const review = JSON.parse(readFileSync(reviewFile,'utf8'));
@@ -62,7 +61,8 @@ async function checkReview() {
   if (live.dependencies.some(dep=>!tx.cellDeps.some(actual=>actual.depType===dep.depType&&actual.outPoint.eq(dep.outPoint)))) {
     throw Error('Reviewed JoyID dependencies changed');
   }
-  return {review,tx,locks,owner};
+  const {rpcTransaction: raw, ...summary} = review;
+  return summary;
 }
 const assets = new Map([
   ['/', ['text/html; charset=utf-8',readFileSync(join(directory,'index.html'))]],
@@ -87,35 +87,10 @@ createServer(async (req,res) => {
   if (req.method==='GET' && req.url==='/review') {
     if (!existsSync(reviewFile)) {res.writeHead(404).end();return;}
     try {
-      const {review,locks} = await checkReview();
-      res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({...review,locks,signed:existsSync(signedFile)}));
+      const summary = await checkReview();
+      res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(summary));
     } catch {
       res.writeHead(409).end();
-    }
-    return;
-  }
-  if (req.method==='POST' && req.url==='/signed' && req.headers.origin===origin) {
-    try {
-      let body='';
-      for await (const chunk of req) {
-        body+=chunk;
-        if(body.length>32000)throw Error('Signed Buy is too large');
-      }
-      const submitted=parseTx(JSON.parse(body));
-      const {tx,locks,owner}=await checkReview();
-      const witness=ccc.bytesFrom(submitted.getWitnessArgs(4).lock);
-      if (witness[0]!==1) throw Error('Expected a JoyID main-key witness');
-      const verified=await signReviewedJoyIdMainKey(tx,locks,owner,async()=>({
-        alg:-7,signature:Buffer.from(witness.slice(65,129)).toString('base64url'),
-        message:Buffer.from(witness.slice(129)).toString('base64url'),
-      }));
-      if (submitted.toHex()!==verified.toHex()) throw Error('Wallet changed the reviewed transaction');
-      await rpc('estimate_cycles',[cccA.JsonRpcTransformers.transactionFrom(verified)]);
-      writeFileSync(signedFile,JSON.stringify(cccA.JsonRpcTransformers.transactionFrom(verified),null,2)+'\n',{flag:'wx'});
-      res.writeHead(204).end();
-    } catch(error) {
-      const message = error instanceof Error ? error.message : 'JoyID signature verification failed';
-      res.writeHead(400,{'Content-Type':'application/json'}).end(JSON.stringify({error:message}));
     }
     return;
   }
