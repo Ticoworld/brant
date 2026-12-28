@@ -15,20 +15,27 @@ async function check(){
 }
 async function setup(){
   const review=await check();
+  const initialization=review.operation==='initialization';
+  const operation=initialization?'initialization':'publication';
+  if(initialization){
+    document.title='JQT initialization signing';
+    document.querySelector('h1')!.textContent='JQT initialization signing';
+    sign.textContent='Sign and submit approved initialization';
+  }
   const tx=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(review.transaction));
   if(tx.hash()!==review.hash)throw Error('Publication hash changed');
   const owner=await ccc.Address.fromString(review.funder,client);
   const details=document.querySelector('#review')!;
   for(const [label,value] of [
     ['Network','Pudge Testnet'],['Approved hash',review.hash],['Funding account',review.funder],
-    ['Code capacity',ccc.fixedPointToString(BigInt(review.codeCapacity))+' CKB'],
+    [initialization?'Market and custody capacity':'Code capacity',ccc.fixedPointToString(BigInt(review.codeCapacity))+' CKB'],
     ['Network fee',ccc.fixedPointToString(BigInt(review.fee))+' CKB'],
     ['Returned change',ccc.fixedPointToString(BigInt(review.change))+' CKB'],
   ]){
     const term=document.createElement('dt'),description=document.createElement('dd');
     term.textContent=label;description.textContent=value;details.append(term,description);
   }
-  if(review.attempted){status.textContent='Publication attempt recorded. Check canonical settlement before any retry.';return;}
+  if(review.attempted){status.textContent='Transaction attempt recorded. Check canonical settlement before any retry.';return;}
   status.textContent='Approved transaction verified. Connect the funding wallet.';
   connect.disabled=false;
   connect.onclick=async()=>{
@@ -44,7 +51,7 @@ async function setup(){
       };
       await verifyWallet();
       sign.disabled=false;
-      status.textContent='Funding wallet connected. Ready for the exact publication signature.';
+      status.textContent='Funding wallet connected. Ready for the exact '+operation+' signature.';
       sign.onclick=async()=>{
         sign.disabled=true;
         try{
