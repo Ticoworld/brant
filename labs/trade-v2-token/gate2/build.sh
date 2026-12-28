@@ -45,6 +45,9 @@ fi
 if [[ "${BRANT_ISOLATED_JOYID:-0}" == 1 ]]; then
   [[ "${BRANT_WALLET_V1:-0}" == 1 ]] || { echo 'Isolated JoyID requires wallet policy' >&2; exit 1; }
   flags+=(-DBRANT_ISOLATED_JOYID)
+  if [[ -n "${BRANT_ISOLATED_JOYID_PUDGE_SNAPSHOT:-}" ]]; then
+    flags+=(-DBRANT_ISOLATED_JOYID_PUDGE_SNAPSHOT)
+  fi
 fi
 "$zig" cc "${flags[@]}" -o "$out/custody_marker" "$root/labs/trade-v2-token/custody_marker.c"
 "$zig" cc "${flags[@]}" -I"$root/labs/wo15-merkle-intent/r6/build" -I"$up/c" -I"$up/deps/secp256k1" -I"$up/deps/secp256k1/src" -o "$out/custody_smt" "$here/custody_smt.c"

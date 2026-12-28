@@ -4,6 +4,7 @@ import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
+import {bindHostedJoyIdSigner} from '../lib/v2-engine/isolated-joyid-main-key.ts';
 import {signAndSubmitReviewed} from '../lib/v2-engine/wallet.ts';
 import {verifyJoyIdDependencies} from '../scripts/verify-p13c-joyid-dependencies.mjs';
 import {runSharedLaunch as launch} from './atomic-market-v2-custom-native.mjs';
@@ -17,40 +18,36 @@ const rpcTx = cccA.JsonRpcTransformers.transactionFrom;
 export async function runSharedLaunch(context) {
   assert.equal(process.env.BRANT_ISOLATED_JOYID, '1');
   const {rpc, genesis, wallets, locks, tx, cell, sign, commit, makeProof, le, deps, out, camel, restartNode} = context;
-  const verified = await verifyJoyIdDependencies(rpc, genesis, {localGenesisTypes:true});
+  const pudgeSnapshot = Boolean(process.env.BRANT_ISOLATED_JOYID_PUDGE_SNAPSHOT);
+  if (pudgeSnapshot) {
+    await assert.rejects(verifyJoyIdDependencies(rpc, genesis, {localGenesisTypes:true}), /pinned JoyID executable/);
+  }
+  const verified = await verifyJoyIdDependencies(rpc, genesis, {localGenesisTypes:true,pudgeSnapshot});
   const joyDeps = verified.dependencies.map(({outPoint, depType}) => ({outPoint, depType}));
   const {publicKey, privateKey} = generateKeyPairSync('ec', {namedCurve:'prime256v1'});
   const jwk = publicKey.export({format:'jwk'});
   const coordinates = Buffer.concat([Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]);
-  const lock = ccc.Script.from({
-    codeHash:verified.lockCodeHash, hashType:'type', args:'0x0001' + ccc.hashCkb(coordinates).slice(2, 42),
-  });
-
-  // A disposable software credential generates a WebAuthn assertion for this test only.
-  const reviewedSignature = (raw, index) => {
-    const reviewed = ccc.Transaction.from(raw);
-    const signed = reviewed.clone();
-    const args = reviewed.getWitnessArgs(index) ?? {};
-    signed.setWitnessArgsAt(index, {...args, lock:'0x' + '00'.repeat(129)});
-    const first = bytes(signed.witnesses[index]);
-    const suffix = signed.witnesses.slice(signed.inputs.length).map(bytes);
-    const digest = ccc.hashCkb(Buffer.concat([
-      bytes(signed.hash()), ...[first,...suffix].flatMap(witness => [le(BigInt(witness.length)), witness]),
-    ]));
-    const clientData = Buffer.from(JSON.stringify({
-      type:'webauthn.get', challenge:Buffer.from(digest.slice(2)).toString('base64url'),
-      origin:'https://isolated.joyid.test', crossOrigin:false,
-    }));
-    const authenticatorData = Buffer.concat([sha256('isolated.joyid.test'), Buffer.from([5,0,0,0,1])]);
-    const signature = signAssertion('sha256', Buffer.concat([authenticatorData, sha256(clientData)]),
-      {key:privateKey, dsaEncoding:'ieee-p1363'});
-    signed.setWitnessArgsAt(index, {...args, lock:ccc.hexFrom(Buffer.concat([
-      Buffer.from([1]), coordinates, signature, authenticatorData, clientData,
-    ]))});
-    assert.equal(signed.hash(), reviewed.hash());
-    for (const [i,witness] of reviewed.witnesses.entries()) {
-      if (i !== index) assert.equal(signed.witnesses[i], witness);
-    }
+  const hostedInfo = await new ccc.ClientPublicTestnet().getKnownScript(ccc.KnownScript.JoyId);
+  const hosted = ccc.Script.from({...hostedInfo,args:'0x0001'+ccc.hashCkb(coordinates).slice(2,42)});
+  let staleChallenge = false;
+  const signer = await bindHostedJoyIdSigner({
+    async getAddressObj(){return new ccc.Address(hosted,'ckt');},
+    async getIdentity(){return JSON.stringify({keyType:'main_key',publicKey:coordinates.toString('hex')});},
+    // Software-only substitute for the hosted JoyID response.
+    async signMessageRaw(digest) {
+      const clientData = Buffer.from(JSON.stringify({
+        type:'webauthn.get', challenge:Buffer.from(staleChallenge ? '00'.repeat(32) : digest).toString('base64url'),
+        origin:'https://testnet.joyid.dev', crossOrigin:false,
+      }));
+      const auth = Buffer.concat([sha256('testnet.joyid.dev'), Buffer.from([5,0,0,0,1])]);
+      const signature = signAssertion('sha256',Buffer.concat([auth,sha256(clientData)]),{key:privateKey,dsaEncoding:'ieee-p1363'});
+      return JSON.stringify({alg:-7,message:Buffer.concat([auth,clientData]).toString('base64url'),signature:signature.toString('base64url')});
+    },
+  },hosted.codeHash,verified.lockCodeHash);
+  const lock = signer.lock;
+  assert(!hosted.eq(lock), 'Hosted raw-transaction witness selection must not treat the isolated owner as its public address');
+  const reviewedSignature = async (raw, inputs) => {
+    const signed = await signer.sign(ccc.Transaction.from(raw),inputs.map(input => ccc.Script.from(input.lock)));
     assert(signed.estimateFee(2000n) <= fee);
     return signed;
   };
@@ -76,13 +73,14 @@ export async function runSharedLaunch(context) {
     buy.headerDeps = [genesis];
     buy.witnesses.push(buyProof.witness);
     let submitted;
-    const tradeWithWallet = async (label, raw, approve) => {
+    const buyInputs = [...state.slice(0,4),funding];
+    const tradeWithWallet = async (label, raw, inputs, approve) => {
       const transaction = ccc.Transaction.from(raw);
       const custodyRoot = '0x' + state[2].data.slice(34);
       return signAndSubmitReviewed({transaction, genesis, fee, custodyRoot}, {
         async signTransaction(reviewed) {
           await approve(reviewed.hash());
-          return reviewedSignature(reviewed,4);
+          return reviewedSignature(reviewed,inputs);
         },
         client:{async sendTransaction(signed) {
           submitted = await commit(label,camel(rpcTx(signed)));
@@ -92,20 +90,23 @@ export async function runSharedLaunch(context) {
     };
     // The simulated wallet rejection exits before the signing function returns a transaction.
     const buyHash = ccc.Transaction.from(buy).hash();
-    await assert.rejects(tradeWithWallet('joyid_rejected_buy',buy,async hash => {
+    await assert.rejects(tradeWithWallet('joyid_rejected_buy',buy,buyInputs,async hash => {
       assert.equal(hash,buyHash);
       throw Object.assign(Error('Simulated credential rejected review'),{code:4001});
     }),{code:4001});
     assert.equal(submitted,undefined);
     assert.equal((await rpc('get_transaction',[buyHash]))?.tx_status?.status ?? 'unknown','unknown');
     assert.equal((await rpc('get_live_cell',[{tx_hash:funding.outPoint.txHash,index:funding.outPoint.index},false])).status,'live');
-    const alteredProof = reviewedSignature(buy,4);
+    staleChallenge = true;
+    await assert.rejects(reviewedSignature(buy,buyInputs), /reviewed challenge/);
+    staleChallenge = false;
+    const alteredProof = await reviewedSignature(buy,buyInputs);
     alteredProof.witnesses[5] = '0x';
     await assert.rejects(rpc('estimate_cycles',[rpcTx(alteredProof)]), /Script/);
     const missingDependency = structuredClone(buy);
     missingDependency.cellDeps.pop();
-    await assert.rejects(rpc('estimate_cycles',[rpcTx(reviewedSignature(missingDependency,4))]), /Script/);
-    await tradeWithWallet('joyid_buy',buy,async hash => assert.equal(hash,buyHash));
+    await assert.rejects(rpc('estimate_cycles',[rpcTx(await reviewedSignature(missingDependency,buyInputs))]), /Script/);
+    await tradeWithWallet('joyid_buy',buy,buyInputs,async hash => assert.equal(hash,buyHash));
     state = submitted;
     await record('buy',state);
 
@@ -119,7 +120,7 @@ export async function runSharedLaunch(context) {
     sell.headerDeps = [genesis];
     sell.witnesses.push(sellProof.witness);
     const sellHash = ccc.Transaction.from(sell).hash();
-    await tradeWithWallet('joyid_sell',sell,async hash => assert.equal(hash,sellHash));
+    await tradeWithWallet('joyid_sell',sell,state.slice(0,5),async hash => assert.equal(hash,sellHash));
     state = submitted;
     await record('sell',state);
 
@@ -141,12 +142,12 @@ export async function runSharedLaunch(context) {
       cell(occupied,lock,token,amount),cell(state[4].capacity-occupied-fee,lock),
     ], custodyDeps);
     withdrawal.witnesses.push(exitProof.witness);
-    const withdrawn = await commit('joyid_backend_off_withdrawal',camel(rpcTx(reviewedSignature(withdrawal,2))));
+    const withdrawn = await commit('joyid_backend_off_withdrawal',camel(rpcTx(await reviewedSignature(withdrawal,[state[2],state[3],state[4]]))));
     await record('backendOffWithdrawal',withdrawn);
     assert.equal(1226n+7n+1n,supply);
     assert.equal(withdrawn[2].data,amount);
     writeFileSync(join(out,'isolated-joyid-native.json'),JSON.stringify({
-      credential:'simulated software P-256 main key', genesis, verified, owner:lock.hash(),
+      credential:'simulated software P-256 main key', genesis, verified, pudgeSnapshot, owner:lock.hash(),
       rejection:{type:'simulated decision',beforeBuyHash:buyHash}, restart, receipts,
     },null,2),{flag:'wx'});
   });

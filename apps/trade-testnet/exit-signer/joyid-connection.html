@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'">
+<title>Brant isolated JoyID acceptance</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#0d1013;color:#f3f5f7}
+main{max-width:44rem;margin:3rem auto;padding:0 1.25rem}
+dt,p{color:#b9c4cf}
+dd{margin:0 0 1rem;overflow-wrap:anywhere}
+button{min-height:44px;border:0;border-radius:.6rem;padding:0 1rem;background:#6cddb5;color:#0d1013;font:inherit}
+button:disabled{opacity:.45}
+</style>
+<main>
+<h1>Isolated JoyID acceptance</h1>
+<p>Connect a disposable JoyID Testnet main-key account to derive its address on the isolated CKB chain. This step grants connection only.</p>
+<dl id="details"></dl>
+<button id="connect" disabled>Connect JoyID Testnet</button>
+<p id="status" role="status">Checking the isolated fixture…</p>
+</main>
+<script src="./signer.js" defer></script>
+</html>

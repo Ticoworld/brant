@@ -12,7 +12,13 @@ const pins = [
   ['f234b81ed08fb76e1a6afed4d7902d5925e0fae92dd5a585094a18fbc187842c', 'a638f65f650bdac13bf91134ed7eec8feded1dac5e6add9e26cf658b2a693066'],
 ];
 
-export async function verifyJoyIdDependencies(rpc, genesis, {localGenesisTypes=false} = {}) {
+const snapshotDataHashes = [
+  '7821abbf9119f9accc9ba81c4f5d90b69afc4efeaf5886ecf31b2198b10806b7',
+  '497beeb6346d53dc7217231e7de9749a1e163973e1227976117c3ebea82ae9e8',
+];
+
+export async function verifyJoyIdDependencies(rpc, genesis, {localGenesisTypes=false, pudgeSnapshot=false} = {}) {
+  if (pudgeSnapshot && !localGenesisTypes) throw Error('Pudge snapshot requires isolated genesis Type IDs');
   if (!/^0x[0-9a-f]{64}$/.test(genesis) || genesis === PUDGE_GATE2_GENESIS ||
       await rpc('get_block_hash', ['0x0']) !== genesis) throw Error('JoyID preflight requires the expected isolated genesis');
   const [tip, indexed] = await Promise.all([rpc('get_tip_header'), rpc('get_indexer_tip')]);
@@ -25,7 +31,8 @@ export async function verifyJoyIdDependencies(rpc, genesis, {localGenesisTypes=f
   }
   const local = localGenesisTypes ? await rpc('get_block_by_number', ['0x0']) : undefined;
   if (localGenesisTypes && local?.header?.hash !== genesis) throw Error('Unexpected JoyID fixture genesis block');
-  const dependencies = await Promise.all(pins.map(async ([typeHash, dataHash], index) => {
+  const dependencies = await Promise.all(pins.map(async ([typeHash, archivedDataHash], index) => {
+    const dataHash = (pudgeSnapshot && snapshotDataHashes[index]) || archivedDataHash;
     const descriptor = known.cellDeps[index];
     const historicalType = ccc.Script.from(descriptor.type);
     if (historicalType.hash() !== '0x' + typeHash || descriptor.cellDep.depType !== 'code') throw Error(`Invalid JoyID dependency ${index} descriptor`);

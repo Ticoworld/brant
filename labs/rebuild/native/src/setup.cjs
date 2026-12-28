@@ -10,13 +10,21 @@ for(const name of ['limit_order','xudt','ickb_logic','owned_owner']){C.fs.copyFi
 if(process.env.BRANT_ISOLATED_JOYID_ARCHIVE){
  const {join}=require('node:path'),{createHash}=require('node:crypto');
  const base=process.env.BRANT_ISOLATED_JOYID_ARCHIVE;
+ const snapshot=process.env.BRANT_ISOLATED_JOYID_PUDGE_SNAPSHOT;
+ if(snapshot&&process.env.BRANT_ISOLATED_JOYID!=='1')throw Error('Pudge snapshot requires explicit isolated fixture');
  const manifest=JSON.parse(C.fs.readFileSync(join(base,'sha256.json'),'utf8'));
  const manifestHash=createHash('sha256').update(C.fs.readFileSync(join(base,'sha256.json'))).digest('hex');
  if(manifestHash!=='a4a2a302bb853f30014760f1b56e3f74cc6d7484a3976f725730348afee3ab16')throw Error('JoyID archive manifest changed');
  for(let i=0;i<5;i++){
   const name=`JoyId-${i}.bin`,path=`wallet-dependencies/${name}`;
-  const bytes=C.fs.readFileSync(join(base,path));
-  if(createHash('sha256').update(bytes).digest('hex')!==manifest.find(entry=>entry.path===path)?.sha256)throw Error(`JoyID archive binary changed: ${name}`);
+  const bytes=C.fs.readFileSync(snapshot?join(snapshot,name):join(base,path));
+  const snapshotHashes=[
+   '0x7821abbf9119f9accc9ba81c4f5d90b69afc4efeaf5886ecf31b2198b10806b7',
+   '0x497beeb6346d53dc7217231e7de9749a1e163973e1227976117c3ebea82ae9e8',
+  ];
+  if(snapshot&&i<snapshotHashes.length){
+   if(C.hash(bytes)!==snapshotHashes[i])throw Error(`Unexpected isolated Pudge snapshot executable: ${name}`);
+  }else if(createHash('sha256').update(bytes).digest('hex')!==manifest.find(entry=>entry.path===path)?.sha256)throw Error(`JoyID archive binary changed: ${name}`);
   C.fs.writeFileSync(join(dir,name),bytes,{flag:'wx'});
   const capacity=(BigInt(bytes.length)+200n)*100_000_000n;
   extra+=`[[genesis.system_cells]]\nfile = { file = "../${name}" }\ncreate_type_id = true\ncapacity = ${capacity}\n`;

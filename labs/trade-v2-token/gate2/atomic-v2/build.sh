@@ -18,6 +18,9 @@ if [[ "${BRANT_WALLET_V1:-0}" == 1 ]]; then flags+=(-DBRANT_WALLET_V1); fi
 if [[ "${BRANT_ISOLATED_JOYID:-0}" == 1 ]]; then
   [[ "${BRANT_WALLET_V1:-0}" == 1 ]] || { echo 'Isolated JoyID requires wallet policy' >&2; exit 1; }
   flags+=(-DBRANT_ISOLATED_JOYID)
+  if [[ -n "${BRANT_ISOLATED_JOYID_PUDGE_SNAPSHOT:-}" ]]; then
+    flags+=(-DBRANT_ISOLATED_JOYID_PUDGE_SNAPSHOT)
+  fi
 fi
 "$ZIG_BIN" cc "${flags[@]}" -nostdlib -DBRANT_ATOMIC_MARKER -DBRANT_ATOMIC_MULTI -Wl,--gc-sections -Wl,-e,_start -Wl,--strip-all -Wl,--image-base=0x10000 -o "$out/custody_marker" "$root/labs/trade-v2-token/custody_marker.c"
 TRADE_NATIVE_ROOT="$root/labs/rebuild/native" TRADE_GATE2_BUILD_DIR="$out" node "$here/../gen_codes.cjs" > "$out/codes.h"

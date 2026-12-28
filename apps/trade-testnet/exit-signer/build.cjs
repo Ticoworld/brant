@@ -3,10 +3,11 @@ const {createHash} = require('node:crypto');
 const path = require('node:path');
 const {webpack} = require('next/dist/compiled/webpack/webpack');
 const out = path.resolve(process.argv[2] || path.join(__dirname, '../exit-signer-dist'));
+const joyId = process.argv.includes('--isolated-joyid-connection');
 webpack({
   mode: 'production',
   context: path.join(__dirname, '..'),
-  entry: path.join(__dirname, 'browser.ts'),
+  entry: path.join(__dirname, joyId ? 'joyid-connection.ts' : 'browser.ts'),
   output: {path: out, filename: 'signer.js'},
   module: {rules: [{test: /\.ts$/, use: path.join(__dirname, 'transpile.cjs')}]},
   plugins: [new webpack.DefinePlugin(Object.fromEntries([
@@ -19,7 +20,7 @@ webpack({
     process.exitCode = 1;
     return;
   }
-  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, joyId ? 'joyid-connection.html' : 'index.html'), 'utf8');
   const isolated = process.argv.includes('--isolated-omnilock');
   fs.writeFileSync(path.join(out, 'index.html'), isolated
     ? html.replace('connect-src https://testnet.ckb.dev', 'connect-src http://127.0.0.1:19234')
