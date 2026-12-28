@@ -75,3 +75,5 @@ $report = 'labs/trade-v2-token/gate2/evidence/native-1798420670965/isolated-joyi
 node apps/trade-testnet/exit-signer/build.cjs $bundle --isolated-joyid-connection
 node --experimental-strip-types apps/trade-testnet/scripts/serve-isolated-joyid-connection.mjs $bundle $report 19394 3164
 ```
+
+The real JoyID Testnet main key connected and the server recorded its derived isolated address. The isolated fixture sponsor funded one live 500 CKB cell in transaction `0xd25b70ecd8a8b1fa164fcfc3e1842037aecc042f03960ad1f0c4ca4fae932500`. The prepared Buy is 2 ATM for 40 CKB plus a 0.01 CKB fee. The reviewed transaction hash is `0x04f6bf5f167037430c36896dd489b5c12dd31e2c7ecb6e135f9d2e0d08605f43`. The HTML review at port 3164 presents those terms and asks for a separate JoyID approval. The server verifies the exact transaction and witness and requires the isolated node to accept its cycle estimate before writing the signed review. Submission and canonical settlement are subsequent steps.
