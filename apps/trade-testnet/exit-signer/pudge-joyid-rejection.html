@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>JQT JoyID rejection test</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#10171a;color:#edf3f2}
+main{max-width:45rem;margin:3rem auto;padding:0 1.25rem}
+dd{margin:0 0 1rem;overflow-wrap:anywhere}
+button{background:#6cddb5;color:#10171a;border:0;border-radius:.5rem;min-height:44px;padding:0 1rem;font:inherit}
+button:disabled{opacity:.5}
+</style>
+<main>
+<h1>JQT JoyID rejection test</h1>
+<p>Pudge Testnet · Reject or cancel the signing request in JoyID.</p>
+<dl id="details"></dl>
+<button id="open" disabled>Open JoyID rejection prompt</button>
+<p id="status" role="status">Checking the live review…</p>
+</main>
+<script src="./signer.js" defer></script>
+</html>
