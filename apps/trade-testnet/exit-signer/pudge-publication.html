@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' https://testnet.ckb.dev; base-uri 'none'">
+<title>Brant Pudge publication</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#101417;color:#f2f5f4}
+main{max-width:48rem;margin:3rem auto;padding:0 1rem}
+dd{margin:0 0 1rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+button{margin:.5rem .5rem .5rem 0;min-height:44px;border:0;border-radius:.5rem;padding:0 1rem;background:#6cddb5;color:#0b0e0e;font:inherit}
+button:disabled{opacity:.45}
+</style>
+<main>
+<h1>Pudge code publication</h1>
+<dl id="review"></dl>
+<button id="connect" disabled>Connect UTXO Global</button>
+<button id="sign" disabled>Sign and submit approved publication</button>
+<p id="status" role="status">Checking the approved transaction…</p>
+</main>
+<script src="./signer.js" defer></script>
+</html>
