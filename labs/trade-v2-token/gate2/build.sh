@@ -7,7 +7,8 @@ std="$root/labs/rebuild/mechanisms/deps/ckb-c-stdlib"
 out="${TRADE_GATE2_BUILD_DIR:-$here/build}"
 up="${TRADE_SECP_ROOT:-$root/labs/wo17c-offline/tools/ckb-system-scripts}"
 mkdir -p "$out"
-if [[ -n "${BRANT_ISOLATED_JOYID_ARCHIVE:-}" && "${BRANT_ISOLATED_JOYID:-0}" == 1 ]]; then
+if [[ -n "${BRANT_ISOLATED_JOYID_ARCHIVE:-}" ]] &&
+   [[ "${BRANT_ISOLATED_JOYID:-0}" == 1 || "${BRANT_PUDGE_JOYID_CANDIDATE:-0}" == 1 ]]; then
   archive="$BRANT_ISOLATED_JOYID_ARCHIVE"
   node - "$archive" <<'JS'
 const fs=require('node:fs'), {createHash}=require('node:crypto'), {join}=require('node:path');
@@ -41,6 +42,10 @@ flags=(-target riscv64-freestanding -mcpu=generic_rv64+m+c -O2 -nostdlib -fno-bu
 if [[ "${BRANT_WALLET_V1:-0}" == 1 ]]; then
   : "${TRADE_GATE2_BUILD_DIR:?use a separate wallet candidate build directory}"
   flags+=(-DBRANT_WALLET_V1)
+fi
+if [[ "${BRANT_PUDGE_JOYID_CANDIDATE:-0}" == 1 ]]; then
+  [[ "${BRANT_WALLET_V1:-0}" == 1 && "${BRANT_ISOLATED_JOYID:-0}" != 1 ]] || { echo 'Pudge JoyID candidate requires the separate public wallet build' >&2; exit 1; }
+  flags+=(-DBRANT_PUDGE_JOYID_CANDIDATE)
 fi
 if [[ "${BRANT_ISOLATED_JOYID:-0}" == 1 ]]; then
   [[ "${BRANT_WALLET_V1:-0}" == 1 ]] || { echo 'Isolated JoyID requires wallet policy' >&2; exit 1; }

@@ -2,6 +2,7 @@ import {readFileSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {ccc} from '@ckb-ccc/core';
 import {PUDGE_GATE2_GENESIS} from '../lib/v2-engine/pudge-public-registry.ts';
+import {pudgeJoyIdPins} from '../lib/v2-engine/pudge-joyid-candidate.ts';
 
 // The isolated candidate checks both hashes in wallet-v1/owner_profiles.h.
 const pins = [
@@ -10,11 +11,6 @@ const pins = [
   ['13f8e9fe476346f10c0a85cd3817e3488313efaa40efcbe352e415da4db711fa', 'b511b5400d7adc48c027b513e22d6ebd058519b2f128c9562b1e6a7ba36dfe84'],
   ['70678dc6e21d4fd8ed59d464db31c517d665489be546a2831f093d48d6ea5ad0', 'be1a3fd8ce6b89f05c9016e2d507d34d424adc54733d3ccffba109b0db61d65b'],
   ['f234b81ed08fb76e1a6afed4d7902d5925e0fae92dd5a585094a18fbc187842c', 'a638f65f650bdac13bf91134ed7eec8feded1dac5e6add9e26cf658b2a693066'],
-];
-
-const snapshotDataHashes = [
-  '7821abbf9119f9accc9ba81c4f5d90b69afc4efeaf5886ecf31b2198b10806b7',
-  '497beeb6346d53dc7217231e7de9749a1e163973e1227976117c3ebea82ae9e8',
 ];
 
 export async function verifyJoyIdDependencies(rpc, genesis, {localGenesisTypes=false, pudgeSnapshot=false} = {}) {
@@ -32,7 +28,7 @@ export async function verifyJoyIdDependencies(rpc, genesis, {localGenesisTypes=f
   const local = localGenesisTypes ? await rpc('get_block_by_number', ['0x0']) : undefined;
   if (localGenesisTypes && local?.header?.hash !== genesis) throw Error('Unexpected JoyID fixture genesis block');
   const dependencies = await Promise.all(pins.map(async ([typeHash, archivedDataHash], index) => {
-    const dataHash = (pudgeSnapshot && snapshotDataHashes[index]) || archivedDataHash;
+    const dataHash = pudgeSnapshot ? pudgeJoyIdPins[index][1] : archivedDataHash;
     const descriptor = known.cellDeps[index];
     const historicalType = ccc.Script.from(descriptor.type);
     if (historicalType.hash() !== '0x' + typeHash || descriptor.cellDep.depType !== 'code') throw Error(`Invalid JoyID dependency ${index} descriptor`);

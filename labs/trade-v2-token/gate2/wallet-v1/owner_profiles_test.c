@@ -90,6 +90,12 @@ int main(void) {
   memcpy(witness, header, sizeof(header));
   witness[20] = 1;
   assert(qualified_owner(1, CKB_SOURCE_INPUT));
+#ifdef BRANT_PUDGE_JOYID_CANDIDATE
+  const uint8_t archived_primary[32] = {0xd2,0xc0,0xf2,0xf6,0x21,0xa3,0x37,0x00,0x7e,0x04,0x6f,0x0e,0xd6,0x5f,0x8f,0xe2,0x91,0x12,0xc3,0x2a,0x00,0xea,0x1e,0x43,0xc2,0xf8,0x05,0x9f,0xd4,0x2c,0xa6,0xd7};
+  memcpy(deps[0], archived_primary, 32);
+  assert(!qualified_owner(1, CKB_SOURCE_INPUT));
+  setup(BRANT_JOY_TYPES, joy_deps, sizeof(joy_deps) / 32, 0, 1);
+#endif
 #ifdef BRANT_ISOLATED_JOYID
   memcpy(scripts[0]+16, joy_type, 32);
   memcpy(scripts[1]+16, joy_type, 32);

@@ -15,6 +15,10 @@ if [[ ! -f "$out/custody_smt" || ! -f "$out/marker_candidate" || ! -f "$out/owne
 fi
 flags=(-target riscv64-freestanding -mcpu=generic_rv64+m+c -O2 -fno-builtin -I"$std" -I"$std/libc")
 if [[ "${BRANT_WALLET_V1:-0}" == 1 ]]; then flags+=(-DBRANT_WALLET_V1); fi
+if [[ "${BRANT_PUDGE_JOYID_CANDIDATE:-0}" == 1 ]]; then
+  [[ "${BRANT_WALLET_V1:-0}" == 1 && "${BRANT_ISOLATED_JOYID:-0}" != 1 ]] || { echo 'Pudge JoyID candidate requires the separate public wallet build' >&2; exit 1; }
+  flags+=(-DBRANT_PUDGE_JOYID_CANDIDATE)
+fi
 if [[ "${BRANT_ISOLATED_JOYID:-0}" == 1 ]]; then
   [[ "${BRANT_WALLET_V1:-0}" == 1 ]] || { echo 'Isolated JoyID requires wallet policy' >&2; exit 1; }
   flags+=(-DBRANT_ISOLATED_JOYID)

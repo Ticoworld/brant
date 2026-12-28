@@ -4,9 +4,10 @@ import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
-import {bindHostedJoyIdSigner} from '../lib/v2-engine/isolated-joyid-main-key.ts';
+import {bindHostedJoyIdSigner,signReviewedJoyIdMainKey} from '../lib/v2-engine/isolated-joyid-main-key.ts';
 import {signAndSubmitReviewed} from '../lib/v2-engine/wallet.ts';
 import {verifyJoyIdDependencies} from '../scripts/verify-p13c-joyid-dependencies.mjs';
+import {signThroughJoyIdRawFixture} from './joyid-raw-transaction-fixture.mjs';
 import {runSharedLaunch as launch} from './atomic-market-v2-custom-native.mjs';
 
 const unit = 100_000_000n;
@@ -30,24 +31,41 @@ export async function runSharedLaunch(context) {
   const hostedInfo = await new ccc.ClientPublicTestnet().getKnownScript(ccc.KnownScript.JoyId);
   const hosted = ccc.Script.from({...hostedInfo,args:'0x0001'+ccc.hashCkb(coordinates).slice(2,42)});
   let staleChallenge = false;
+  let popupResponse = 'signed';
+  // Software-only substitute for the hosted JoyID assertion.
+  function assertion(digest,origin) {
+      const clientData = Buffer.from(JSON.stringify({
+        type:'webauthn.get', challenge:Buffer.from(staleChallenge ? '00'.repeat(32) : digest).toString('base64url'),
+        origin, crossOrigin:false,
+      }));
+      const auth = Buffer.concat([sha256(new URL(origin).hostname), Buffer.from([5,0,0,0,1])]);
+      const signature = signAssertion('sha256',Buffer.concat([auth,sha256(clientData)]),{key:privateKey,dsaEncoding:'ieee-p1363'});
+      return {alg:-7,message:Buffer.concat([auth,clientData]).toString('base64url'),signature:signature.toString('base64url')};
+  }
   const signer = await bindHostedJoyIdSigner({
     async getAddressObj(){return new ccc.Address(hosted,'ckt');},
     async getIdentity(){return JSON.stringify({keyType:'main_key',publicKey:coordinates.toString('hex')});},
-    // Software-only substitute for the hosted JoyID response.
     async signMessageRaw(digest) {
-      const clientData = Buffer.from(JSON.stringify({
-        type:'webauthn.get', challenge:Buffer.from(staleChallenge ? '00'.repeat(32) : digest).toString('base64url'),
-        origin:'https://testnet.joyid.dev', crossOrigin:false,
-      }));
-      const auth = Buffer.concat([sha256('testnet.joyid.dev'), Buffer.from([5,0,0,0,1])]);
-      const signature = signAssertion('sha256',Buffer.concat([auth,sha256(clientData)]),{key:privateKey,dsaEncoding:'ieee-p1363'});
-      return JSON.stringify({alg:-7,message:Buffer.concat([auth,clientData]).toString('base64url'),signature:signature.toString('base64url')});
+      return JSON.stringify(assertion(digest,'https://testnet.joyid.dev'));
     },
   },hosted.codeHash,verified.lockCodeHash);
   const lock = signer.lock;
   assert(!hosted.eq(lock), 'Hosted raw-transaction witness selection must not treat the isolated owner as its public address');
   const reviewedSignature = async (raw, inputs) => {
-    const signed = await signer.sign(ccc.Transaction.from(raw),inputs.map(input => ccc.Script.from(input.lock)));
+    const transaction=ccc.Transaction.from(raw);
+    const inputLocks=inputs.map(input=>ccc.Script.from(input.lock));
+    const signed = pudgeSnapshot ? await signThroughJoyIdRawFixture({
+      transaction,inputs,owner:lock,publicKey:ccc.hexFrom(coordinates),
+      async reply(actual){
+        if(popupResponse==='rejected') throw Object.assign(Error('Simulated JoyID transaction rejection'),{code:4001});
+        const response=await signReviewedJoyIdMainKey(actual,inputLocks,{lock,coordinates},
+          async digest=>assertion(digest,'https://joyid-fixture.test'),'https://joyid-fixture.test');
+        if(popupResponse==='changed proof')response.witnesses[response.inputs.length]='0x';
+        if(popupResponse==='changed dependency')response.cellDeps.pop();
+        return response;
+      },
+      check:async()=>assert.equal(await rpc('get_block_hash',['0x0']),genesis),
+    }) : await signer.sign(transaction,inputLocks);
     assert(signed.estimateFee(2000n) <= fee);
     return signed;
   };
@@ -95,6 +113,16 @@ export async function runSharedLaunch(context) {
       throw Object.assign(Error('Simulated credential rejected review'),{code:4001});
     }),{code:4001});
     assert.equal(submitted,undefined);
+    if(pudgeSnapshot){
+      popupResponse='rejected';
+      await assert.rejects(tradeWithWallet('joyid_rejected_popup',buy,buyInputs,async()=>{}),{code:4001});
+      for(const change of ['changed proof','changed dependency']){
+        popupResponse=change;
+        await assert.rejects(tradeWithWallet('joyid_mutated_popup',buy,buyInputs,async()=>{}),/changed the reviewed transaction or proof/);
+      }
+      popupResponse='signed';
+      assert.equal(submitted,undefined);
+    }
     assert.equal((await rpc('get_transaction',[buyHash]))?.tx_status?.status ?? 'unknown','unknown');
     assert.equal((await rpc('get_live_cell',[{tx_hash:funding.outPoint.txHash,index:funding.outPoint.index},false])).status,'live');
     staleChallenge = true;
@@ -148,6 +176,7 @@ export async function runSharedLaunch(context) {
     assert.equal(withdrawn[2].data,amount);
     writeFileSync(join(out,'isolated-joyid-native.json'),JSON.stringify({
       credential:'simulated software P-256 main key', genesis, verified, pudgeSnapshot, owner:lock.hash(),
+      signingTransport:pudgeSnapshot?'CCC raw transaction popup with offline fixture response':'software assertion fixture',
       rejection:{type:'simulated decision',beforeBuyHash:buyHash}, restart, receipts,
     },null,2),{flag:'wx'});
   });

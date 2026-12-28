@@ -3,6 +3,7 @@ import {verifyInitializationLive} from './initialization-live.ts';
 import {verifyInitializationSignature} from './initialization-signature.ts';
 import {normalizeLaunchMetadata} from './launch-metadata.ts';
 import {PUDGE_GATE2_GENESIS} from './pudge-public-registry.ts';
+import {pudgeJoyIdCandidateCodes} from './pudge-joyid-candidate-codes.ts';
 
 type Rpc = Parameters<typeof verifyInitializationLive>[0];
 type Cell = Parameters<typeof verifyInitializationLive>[2][number];
@@ -25,18 +26,30 @@ const table=(fields:ccc.Hex[])=>{
   const offsets=fields.map(field=>{const at=offset;offset+=ccc.bytesFrom(field).length;return le(BigInt(at),4);});
   return ccc.hexFrom(concat(le(BigInt(offset),4),...offsets,...fields));
 };
-export async function planAtomicLaunchV2(rpc:Rpc,request:{
+type AtomicLaunchRequest = {
   isolatedDevelopment?:true; publicQualification?:true; metadata:unknown; genesis:string; anchor:Cell; funding:Cell[]; supply:bigint; base:bigint; step:bigint; quantity:bigint; fee:bigint;
   dependencies:Record<keyof typeof atomicV2Codes | 'secp',Dependency>;
   proof:(domain:{genesis_hash:string;market_script_hash:string;xudt_type_script_hash:string;custody_marker_type_hash:string},owner:string,quantity:bigint,price:bigint)=>Promise<{witness:string;newRoot:string}>;
-}, isolatedCodes?: Readonly<Record<AtomicCode,string>>){
+};
+
+export async function planAtomicLaunchV2(rpc:Rpc,request:AtomicLaunchRequest,isolatedCodes?:Readonly<Record<AtomicCode,string>>){
+  if(isolatedCodes&&(request.isolatedDevelopment!==true||request.publicQualification||request.genesis===PUDGE_GATE2_GENESIS||isolatedCodes.xudt!==atomicV2Codes.xudt))throw Error('Candidate code pins require an isolated network and the pinned token type');
+  return planAtomicLaunch(rpc,request,isolatedCodes||atomicV2Codes);
+}
+
+/** Build an unsigned, operator-reviewed plan for this opt-in Pudge profile. */
+export async function planPudgeJoyIdCandidateLaunch(rpc:Rpc,request:AtomicLaunchRequest){
+  if(request.genesis!==PUDGE_GATE2_GENESIS||request.publicQualification!==true||request.isolatedDevelopment)throw Error('Pudge JoyID qualification profile is unavailable');
+  return planAtomicLaunch(rpc,request,pudgeJoyIdCandidateCodes);
+}
+
+async function planAtomicLaunch(rpc:Rpc,request:AtomicLaunchRequest,pinnedCodes:Readonly<Record<AtomicCode,string>>){
   const anchor={...request.anchor,lock:ccc.Script.from(request.anchor.lock).clone(),outPoint:{...request.anchor.outPoint}};
   const {genesis,quantity,fee,supply,base,step}=request;
   const inputs=[anchor,...request.funding.map(c=>({...c,lock:ccc.Script.from(c.lock).clone(),outPoint:{...c.outPoint}}))];
   if(!/^0x[0-9a-f]{64}$/.test(genesis)||
     (genesis===PUDGE_GATE2_GENESIS ? request.isolatedDevelopment===true||request.publicQualification!==true : request.isolatedDevelopment!==true||Boolean(request.publicQualification)))throw Error('Atomic qualification network/creator is not authorized');
-  if(isolatedCodes&&(request.isolatedDevelopment!==true||request.publicQualification||genesis===PUDGE_GATE2_GENESIS||isolatedCodes.xudt!==atomicV2Codes.xudt))throw Error('Candidate code pins require an isolated network and the pinned token type');
-  const codes={...(isolatedCodes||atomicV2Codes)};
+  const codes={...pinnedCodes};
   const owner=ccc.Script.from(anchor.lock);
   if(owner.codeHash!=='0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8'||owner.hashType!=='type'||!/^0x[0-9a-f]{40}$/.test(owner.args)||anchor.type||anchor.data!=='0x')throw Error('Unsupported atomic creator input');
   if(quantity<=0n||quantity>=supply||supply>0xffffffffn||base<=0n||step<=0n||base>0xffffffffffffffffn||step>0xffffffffffffffffn||fee<=0n||fee>1_000_000n)throw Error('Invalid atomic launch terms');
