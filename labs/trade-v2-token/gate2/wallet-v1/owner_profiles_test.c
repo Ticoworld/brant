@@ -84,12 +84,18 @@ int main(void) {
   assert(qualified_owner(0, CKB_SOURCE_INPUT));
   secp = 0;
 
-  setup(joy_dep_types, joy_deps, sizeof(joy_deps) / 32, 0, 1);
+  setup(BRANT_JOY_TYPES, joy_deps, sizeof(joy_deps) / 32, 0, 1);
   /* Mode bytes and issuer data only, no synthetic signature success claim. */
   const uint32_t header[] = {sizeof(witness), 16, 244, 244, 224};
   memcpy(witness, header, sizeof(header));
   witness[20] = 1;
   assert(qualified_owner(1, CKB_SOURCE_INPUT));
+#ifdef BRANT_ISOLATED_JOYID
+  memcpy(scripts[0]+16, joy_type, 32);
+  memcpy(scripts[1]+16, joy_type, 32);
+  assert(!qualified_owner(1, CKB_SOURCE_INPUT));
+  setup(BRANT_JOY_TYPES, joy_deps, sizeof(joy_deps) / 32, 0, 1);
+#endif
   witness[20] = 2;
   assert(!qualified_owner(1, CKB_SOURCE_INPUT));
   witness[20] = 1;

@@ -9,6 +9,8 @@ const { ccc } = require(process.env.TRADE_NATIVE_ROOT + '/node_modules/@ckb-ccc/
 const signGroup = require(process.env.TRADE_NATIVE_ROOT + '/node_modules/@nervosnetwork/ckb-sdk-core/lib/signWitnessGroup.js').default;
 const { fs, UNIT, fee, hex, hx, b, le, hash, locks, keys, U } = C;
 const ckbBin = process.env.CKB_BIN || path.join(C.ROOT, 'tools/ckb');
+const rpcPort = Number(process.env.TRADE_NATIVE_RPC_PORT || 19224);
+assert(Number.isInteger(rpcPort) && rpcPort >= 1024 && rpcPort <= 65535, 'invalid native RPC port');
 const OWNER_TARGET = Number(process.env.TRADE_GATE2_OWNER_TARGET || 128);
 const SUPPLY = BigInt(process.env.TRADE_GATE2_SUPPLY || '2000');
 assert(OWNER_TARGET >= 3 && OWNER_TARGET <= 1024);
@@ -39,7 +41,7 @@ let initializationTransactionHash;
 const eventPath = path.join(out, 'events.jsonl');
 function record(file, v) { fs.appendFileSync(path.join(out, file), JSON.stringify(v, (_, x) => typeof x === 'bigint' ? x.toString() : x) + '\n'); }
 async function rpc(method, params = [], signal) {
-  const res = await fetch('http://127.0.0.1:19224', {
+  const res = await fetch(`http://127.0.0.1:${rpcPort}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, signal,
     body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcSequence, method, params }),
   });
