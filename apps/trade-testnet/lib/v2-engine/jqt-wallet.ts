@@ -23,20 +23,26 @@ export async function signJqtReview(signer:ccc.Signer,review:ccc.Transaction,inp
     input.cellOutput=ccc.CellOutput.from(inputs[i] as ccc.CellOutputLike);
     input.outputData=inputs[i].data as ccc.Hex;
   });
-  if(profile==='joyid'){
-    return signPudgeJoyIdCandidateReview(signer.client,{
+  const signed=profile==='joyid'
+    ?await signPudgeJoyIdCandidateReview(signer.client,{
       getAddressObj:()=>signer.getRecommendedAddressObj(),
       getIdentity:()=>signer.getIdentity(),
       signOnlyTransaction:(reviewed)=>signer.signOnlyTransaction(reviewed),
-    },tx,owner,index,recheck);
-  }
-  await recheck();
-  const prepared=await signer.prepareTransaction(tx);
-  if(prepared.hash()!==review.hash()||prepared.witnesses.length!==review.witnesses.length||
-    review.witnesses.some((w,i)=>i!==index&&w!==prepared.witnesses[i]))throw Error('Wallet changed reviewed transaction during preparation');
-  const signed=await signer.signOnlyTransaction(prepared);
-  verifyInitializationSignature(review,signed,inputs as {lock:ccc.ScriptLike}[],index,owner.hash());
+    },tx,owner,index,recheck)
+    :await signStandardReview();
   await jqtWallet(signer,owner);
   await recheck();
+  const fee=inputs.reduce((sum,input)=>sum+input.capacity,0n)-signed.outputs.reduce((sum,output)=>sum+output.capacity,0n);
+  if(signed.estimateFee(await signer.client.getFeeRate())>fee)throw Error('Signed transaction exceeds the reviewed network fee');
   return signed;
+
+  async function signStandardReview(){
+    await recheck();
+    const prepared=await signer.prepareTransaction(tx);
+    if(prepared.hash()!==review.hash()||prepared.witnesses.length!==review.witnesses.length||
+      review.witnesses.some((w,i)=>i!==index&&w!==prepared.witnesses[i]))throw Error('Wallet changed reviewed transaction during preparation');
+    const result=await signer.signOnlyTransaction(prepared);
+    verifyInitializationSignature(review,result,inputs as {lock:ccc.ScriptLike}[],index,owner.hash());
+    return result;
+  }
 }

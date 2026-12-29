@@ -1,5 +1,11 @@
 # JQT preview hosting and recovery
 
+## Local preflight
+
+The JQT application path recovered the canonical Pudge market and generated live unsigned reviews for concurrent JoyID and UTXO Global Buy requests and a standard-lock withdrawal. The Next.js production build with JQT signing enabled passed, as did typechecking, wallet and accounting regressions, and the native competing Buy replay. The local Docker build stopped while downloading its Rust base image from Docker Hub after a DNS failure. The Railway project, volume, remote RPC and external sessions still require verification.
+
+## Deployment procedure
+
 Use a dedicated Railway project and service on the eligible account. Keep legacy services, domains, source integrations, volumes and deployed contracts in place. The JQT deployment is already canonical on Pudge. [Deployment record](P13C_PUDGE_JOYID_CANDIDATE_PLAN.md)
 
 1. Verify the old service's GitHub source settings and record whether autodeploy is disabled before any GitHub push. If the old account is inaccessible, recover access or obtain a current authenticated read of that setting. Configure the new service for explicit deployments with the repository-root Dockerfile. Upload a clean snapshot of the reviewed commit via `railway up` to the explicit project, environment and service. [Railway GitHub deployment controls](https://docs.railway.com/deployments/github-autodeploys) · [CLI deployment](https://docs.railway.com/cli/up)
