@@ -9,6 +9,7 @@ import {resolvePudgeJoyIdCandidate,pudgeJoyIdCodeHash,signReviewedJoyIdTransacti
 import {PUDGE_GATE2_GENESIS} from '../lib/v2-engine/pudge-public-registry.ts';
 import {pudgeJoyIdCandidateCodes as pins} from '../lib/v2-engine/pudge-joyid-candidate-codes.ts';
 import {buildWithdrawal} from '../lib/v2-engine/withdrawal.ts';
+import {verifyInitializationSignature} from '../lib/v2-engine/initialization-signature.ts';
 
 const [,,bundle,reviewFile,approved,digest,identityFile,port='3164']=process.argv;
 assert(/^\d{4,5}$/.test(port)&&Number(port)<=65535,'Invalid loopback port');
@@ -16,8 +17,8 @@ const rawReview=readFileSync(reviewFile);
 const review=JSON.parse(rawReview);
 const acceptance=Boolean(approved);
 const standard=review.wallet==='utxo-global';
-assert(!standard||!acceptance,'UTXO Global review is rejection-only');
 const withdrawal=review.side==='withdraw';
+assert(!standard||!withdrawal,'Unsupported UTXO Global withdrawal review');
 assert(review.side==='buy'||(acceptance&&(review.side==='sell'||withdrawal)),'Unsupported JQT review side');
 const fundingIndex=withdrawal?2:4;
 const attempt=join(bundle,`${review.side}-attempt.json`);
@@ -130,13 +131,17 @@ createServer(async(req,res)=>{
       let body='';
       for await(const chunk of req){body+=chunk;if(body.length>32000)throw Error('Signed response exceeds review size');}
       const signed=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(JSON.parse(body)));
-      const identity=JSON.parse(readFileSync(identityFile,'utf8'));
-      assert.equal(identity.hostedAddress,review.owner);
-      await signReviewedJoyIdTransaction({
-        getAddressObj:async()=>new ccc.Address(owner,'ckt'),
-        getIdentity:async()=>JSON.stringify({keyType:'main_key',publicKey:identity.publicKey}),
-        signOnlyTransaction:async()=>signed,
-      },tx,owner,fundingIndex,async()=>{});
+      if(standard){
+        verifyInitializationSignature(tx,signed,review.selected,fundingIndex,owner.hash());
+      }else{
+        const identity=JSON.parse(readFileSync(identityFile,'utf8'));
+        assert.equal(identity.hostedAddress,review.owner);
+        await signReviewedJoyIdTransaction({
+          getAddressObj:async()=>new ccc.Address(owner,'ckt'),
+          getIdentity:async()=>JSON.stringify({keyType:'main_key',publicKey:identity.publicKey}),
+          signOnlyTransaction:async()=>signed,
+        },tx,owner,fundingIndex,async()=>{});
+      }
       await verify();
       // The node validates the actual passkey witness, covenant and proof.
       const raw=cccA.JsonRpcTransformers.transactionFrom(signed);
