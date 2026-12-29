@@ -1,6 +1,6 @@
 # P1.4 controlled user-trial checklist
 
-**Status** Authorized from `e1b7a9f`. Trial sessions start after the hosted preflight passes. Trycove setup is separate.
+**Status** Authorized from `e1b7a9f`. The dedicated [JQT preview](https://brant-jqt-web-production.up.railway.app/market/0x6679ff1b9535968829a51acec3a30e3905afbe12c1126af09c10ab0593f75513) has passed the remote chain and unsigned proof checks. Hosted wallet ceremonies and self-serve independent recovery must pass before enrollment. Trycove setup is separate. [Hosting checkpoint](BRANT_P1_4_HOSTING.md#hosted-checkpoint)
 
 ## Public wallet scope for PM review
 
@@ -23,7 +23,7 @@ For each tester, collect a session label, browser and wallet versions, public te
 - Use CKB Pudge Testnet and testnet CKB only.
 - Publish only wallet and network combinations that have a completed P1.3 row.
 - Keep public qualification evidence separate from isolated-chain evidence.
-- Disable Railway auto-deploy before any push or hosted trial.
+- Use explicit uploads for the dedicated preview. Verify legacy Railway auto-deploy is disabled before pushing to GitHub.
 - Give each tester a disposable wallet and test asset allocation. Do not request seed phrases or private keys.
 
 ## Tester journey
@@ -35,8 +35,9 @@ For each tester, collect a session label, browser and wallet versions, public te
 5. Review and approve one Buy. Record the exact amount, fee, transaction hash, canonical block and reconciled entitlement.
 6. Review and approve one Sell from the resulting position. Record the same fields.
 7. Reload and confirm the position and Activity history recover from canonical state.
-8. Record whether the user understood the review, completed the first trade, abandoned the flow, or returned for a second session.
-9. Report issues with a reproducible step, wallet profile, network, transaction hash when applicable and evidence path.
+8. Withdraw the remaining JQT, verify the destination in the wallet, and record the withdrawal hash and resulting custody balance. For the independent recovery check, use the standalone recovery path with the Brant app backend unavailable.
+9. Record whether the user understood the review, completed the first trade, abandoned the flow, or returned for a second session.
+10. Report issues with a reproducible step, wallet profile, network, transaction hash when applicable and evidence path.
 
 ## Trial stop conditions
 

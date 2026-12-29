@@ -30,4 +30,4 @@ COPY --from=build /brant/apps/trade-testnet/node_modules ./node_modules
 COPY --from=build /brant/apps/trade-testnet/.next ./.next
 COPY --from=build /brant/apps/trade-testnet/public ./public
 COPY --from=build /brant/apps/trade-testnet/lib/v2-engine/pudge-recover.cjs ./lib/v2-engine/
-CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0"]
+CMD ["sh", "-ec", "if [ -n \"${BRANT_LAUNCH_SQLITE_PATH:-}\" ]; then mkdir -p -- \"$(dirname -- \"$BRANT_LAUNCH_SQLITE_PATH\")\"; fi; exec node node_modules/next/dist/bin/next start --hostname 0.0.0.0"]
