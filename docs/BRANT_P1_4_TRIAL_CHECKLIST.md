@@ -2,6 +2,16 @@
 
 **Status** PREPARATION ONLY. PM authorization is required before inviting independent users.
 
+## Public wallet scope for PM review
+
+| Wallet and market | Trial scope |
+| --- | --- |
+| JoyID Testnet main key on JQT/CKB | Candidate lifecycle verified with one disposable account in desktop Chrome through the hosted raw transaction ceremony. Prepare an operator-led pilot using individual reviews. Confirm the tester's actual account and funding before creating a transaction. [JQT qualification](P13C_PUDGE_JOYID_CANDIDATE_PLAN.md#confirmed-independent-withdrawal) |
+| UTXO Global standard CKB lock on legacy RVK/CKB | Legacy rejection, Buy, Sell and reload reconciliation verified in desktop Chrome. Keep any legacy baseline exercise separately scoped. JQT enrollment depends on the candidate acceptance result. [Legacy wallet evidence](BRANT_P1_3_C_ACCEPTANCE.md#utxo-global-signing-boundary) |
+| MetaMask isolated OmniLock | Retain as isolated P1.3 evidence. Public trial enrollment requires public profile qualification. |
+
+Proposed first cohort is two independent desktop Chrome testers, subject to PM approval and a repeatable operator-led review flow for each tester's distinct wallet. Agree on funding and a separate recovery exercise before scheduling. Record native capacity tied up in recovery cells separately from fees. Keep the trial local and uninvited until the candidate wallet scope and Railway deployment gate are reviewed.
+
 ## Trial environment
 
 - Use the reviewed Brant candidate build from the authoritative `main` checkout.

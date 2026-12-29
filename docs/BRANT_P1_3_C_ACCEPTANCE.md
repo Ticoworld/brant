@@ -2,6 +2,21 @@
 
 **Status PARTIAL.** PM authorized bounded isolated integration from `da89320df9f6ec407500c2d64d732e98d5f5a05f`. Founder wallet acceptance and the JoyID native lifecycle remain open.
 
+## Final acceptance checkpoint from `3a04d06`
+
+| Profile | Retained acceptance | Remaining founder checks |
+| --- | --- | --- |
+| JoyID Testnet main key on JQT | Rejection, Buy, Sell, canonical reconciliation and backend-off withdrawal. | Complete for this profile. [Canonical evidence](P13C_PUDGE_JOYID_CANDIDATE_PLAN.md#confirmed-independent-withdrawal) |
+| UTXO Global on legacy RVK | Installed extension rejection, Buy, Sell and reload reconciliation. | Retain as legacy evidence. |
+| UTXO Global standard CKB lock on JQT | Previously used Pudge account and its live 4,627.70235882 CKB cell checked. A rejection-only review was prepared from the confirmed JQT market and custody successors, with the Pudge secp dependency included. | Confirm real rejection, account and network lifecycle, separately approve Buy and Sell, then reconcile after reload. |
+| MetaMask isolated OmniLock | Installed extension Buy, Sell and independent withdrawal. | One observed signing rejection with live inputs and no submission. |
+
+The staged JQT UTXO Global rejection review for 1 JQT at 19 CKB plus 0.01 CKB fee is `0xa237d3b4591ec5a4785314f567aeff660ba6617a54d3572d313b2e81ad75a91f`. The review file is `%LOCALAPPDATA%\Brant-P13C\jqt-utxo-rejection-1798532887551.json`, SHA-256 `56bcacd8616cb795341174639a1ffcc26d0289e78de81e6c01875f1d2ba3eec6`. The loopback server validates live inputs and dependencies and exposes no submission route in this mode.
+
+The isolated MetaMask rejection review uses the retained `8dadccf6` chain and its ATM market. The documented block-assembler procedure funded the same MetaMask EVM account's isolated `data1` lock with native test capacity. The previous assembler settings were restored after funding. The app's normal review builder prepared an isolated Buy of 1 ATM for 21 CKB plus a 0.01 CKB fee. The review hash is `0x41f35ddfbe67668599bfcda4b0d49fe47fdc0b3e6b96e838cb9fcc9ac2515473`. All five inputs were live and the hash was unknown before the ceremony. The review is `%LOCALAPPDATA%\Brant-P13C\metamask-rejection-review-1798537561597.json`. The real rejection is pending.
+
+The production build and typecheck passed. Targeted regressions passed for curve and capacity accounting, unsigned transaction and withdrawal layout, local review, pinned candidate publication planning, standard-secp signature and wallet verification, the UTXO Global adapter with a disposable provider, JoyID raw transaction fixtures, production route gating, and canonical history recovery across restarts. The older isolated OmniLock integration check requires its own genesis at port 19234 and was unavailable in this run. The staged rejection review and eventual extension result are separate evidence.
+
 ## Local sessions
 
 | Session | Address | Scope |

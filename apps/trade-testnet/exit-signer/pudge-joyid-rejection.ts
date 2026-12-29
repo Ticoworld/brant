@@ -1,6 +1,7 @@
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
 import {JoyId} from '@ckb-ccc/joy-id';
+import {UtxoGlobal} from '@ckb-ccc/utxo-global';
 import {signReviewedJoyIdTransaction} from '../lib/v2-engine/pudge-joyid-candidate.ts';
 
 const button=document.querySelector<HTMLButtonElement>('#open')!;
@@ -15,6 +16,7 @@ async function liveReview(){
 async function setup(){
   const review=await liveReview();
   const acceptance=review.acceptance===true;
+  const standard=review.wallet==='utxo-global';
   const withdrawal=review.side==='withdraw';
   const action=withdrawal?'Withdrawal':review.side==='sell'?'Sell':'Buy';
   const ckb=(amount:string)=>ccc.fixedPointToString(BigInt(amount))+' CKB';
@@ -23,6 +25,11 @@ async function setup(){
     document.querySelector('h1')!.textContent=document.title;
     document.querySelector('#mode')!.textContent=`Pudge Testnet · Sign and submit the approved ${action} with JoyID.`;
     button.textContent=`Open approved ${action} in JoyID`;
+  }else if(standard){
+    document.title='JQT UTXO Global rejection test';
+    document.querySelector('h1')!.textContent=document.title;
+    document.querySelector('#mode')!.textContent='Pudge Testnet · Reject the signing request in UTXO Global.';
+    button.textContent='Open UTXO Global rejection prompt';
   }
   for(const [label,value] of [
     ['Market','JQT / CKB'],[withdrawal?'Withdrawal':acceptance?'Order':'Test order',withdrawal?review.quantity+' JQT to the JoyID address below':review.quantity+' JQT for '+ckb(review.amount)],
@@ -35,9 +42,10 @@ async function setup(){
   const client=new ccc.ClientPublicTestnet();
   const wallet=new JoyId.CkbSigner(client,acceptance?`Brant JQT ${action}`:'Brant JQT rejection test','','https://testnet.joyid.dev');
   const owner=(await ccc.Address.fromString(review.owner,client)).script;
+  const walletName=standard?'UTXO Global':'JoyID';
   if(review.attempted){status.textContent='A submission attempt was recorded. Await canonical reconciliation.';return;}
-  if(review.rejected){status.textContent='JoyID cancellation recorded. The reviewed transaction did not reach Pudge.';return;}
-  status.textContent=acceptance?`Approved ${action} verified. Review and confirm it in JoyID.`:'Ready to open JoyID. Cancel the transaction signing prompt.';
+  if(review.rejected){status.textContent=`${walletName} cancellation recorded. The reviewed transaction did not reach Pudge.`;return;}
+  status.textContent=acceptance?`Approved ${action} verified. Review and confirm it in JoyID.`:`Ready to open ${walletName}. Reject the transaction signing prompt.`;
   button.disabled=false;
   button.onclick=async()=>{
     button.disabled=true;
@@ -51,6 +59,29 @@ async function setup(){
       const current=await liveReview();
       const tx=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(current.transaction));
       if(tx.hash()!==review.hash||current.hash!==review.hash||current.acceptance!==acceptance||current.attempted)throw Error('Review changed or requires reconciliation');
+      for(const [i,input] of tx.inputs.entries()){
+        const cell=current.selected[i];
+        if(!input.previousOutput.eq(cell.outPoint))throw Error('Reviewed input changed');
+        input.cellOutput=ccc.CellOutput.from(cell);
+        input.outputData=cell.data;
+      }
+      if(standard){
+        const signer=UtxoGlobal.getUtxoGlobalSigners(client).find(row=>row.signer instanceof UtxoGlobal.SignerCkb)?.signer;
+        if(!(signer instanceof UtxoGlobal.SignerCkb)||typeof signer.provider?.signTransaction!=='function')throw Error('UTXO Global CKB extension unavailable');
+        status.textContent='Connect the reviewed Pudge account, then reject the transaction signing prompt.';
+        await signer.provider.connect();
+        if(await signer.provider.getNetwork()!=='nervos_testnet'||!(await signer.getRecommendedAddressObj()).script.eq(owner))
+          throw Error('Select the reviewed UTXO Global account on Pudge');
+        const prepared=await signer.prepareTransaction(tx.clone());
+        if(prepared.hash()!==tx.hash()||prepared.witnesses.length!==tx.witnesses.length||
+          tx.witnesses.some((w,i)=>i!==4&&w!==prepared.witnesses[i]))throw Error('Wallet preparation changed the reviewed transaction or proof');
+        status.textContent='Reject the transaction signing prompt in UTXO Global.';
+        signing=true;
+        await signer.signOnlyTransaction(prepared);
+        status.textContent='UTXO Global returned a signature. It was discarded. Repeat the test and reject in the wallet.';
+        button.disabled=false;
+        return;
+      }
       if(!await wallet.isConnected()){
         status.textContent=acceptance?'Connect the reviewed JoyID account.':'Confirm the JoyID connection. Then cancel the transaction signing prompt.';
         await wallet.connect();
@@ -60,12 +91,6 @@ async function setup(){
       if(!address.script.eq(owner)||identity.keyType!=='main_key'||
         !/^[0-9a-f]{128}$/i.test(identity.publicKey)||ccc.hashCkb('0x'+identity.publicKey).slice(2,42)!==owner.args.slice(6)){
         throw Error('JoyID connected a different account');
-      }
-      for(const [i,input] of tx.inputs.entries()){
-        const cell=current.selected[i];
-        if(!input.previousOutput.eq(cell.outPoint))throw Error('Reviewed input changed');
-        input.cellOutput=ccc.CellOutput.from(cell);
-        input.outputData=cell.data;
       }
       signing=true;
       if(acceptance){
@@ -86,10 +111,12 @@ async function setup(){
       status.textContent='JoyID returned a signature. It was discarded. Repeat the test and cancel in JoyID.';
       button.disabled=false;
     }catch(error){
-      const message=error instanceof Error?error.message:String(error);
-      if(!acceptance&&signing&&!localPopupRejected&&/reject|declin|denied|cancel|closed/i.test(message)){
+      const walletError=error as {code?:number|string;message?:string}|null;
+      const message=walletError?.message||(String(walletError?.code)==='4001'?'User rejected the signing request':String(error));
+      const rejected=standard?/reject|declin|denied|cancel/i.test(message):/reject|declin|denied|cancel|closed/i.test(message);
+      if(!acceptance&&signing&&!localPopupRejected&&rejected){
         const response=await fetch('/rejection',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hash:review.hash,message})});
-        if(response.ok){status.textContent='JoyID cancelled the request. The live inputs are still available.';return;}
+        if(response.ok){status.textContent=`${walletName} cancelled the request. The live inputs are still available.`;return;}
       }
       status.textContent=localPopupRejected?'The browser pop-up request was dismissed. Open the JoyID prompt again.':message;
       if(acceptance){try{button.disabled=Boolean((await liveReview()).attempted);}catch{button.disabled=true;}}
