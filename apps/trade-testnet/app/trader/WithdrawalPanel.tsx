@@ -9,6 +9,9 @@ import {prepareWithdrawal} from '../../lib/v2-engine/withdrawal-review.ts';
 import {verifyInitializationSignature} from '../../lib/v2-engine/initialization-signature.ts';
 import {jqtMarket,pudgeJoyIdCandidateCodes} from '../../lib/v2-engine/pudge-joyid-candidate-codes.ts';
 import {jqtWallet,jqtWritesEnabled,signJqtReview} from '../../lib/v2-engine/jqt-wallet.ts';
+import {pudgeJoyIdCodeHash} from '../../lib/v2-engine/pudge-joyid-candidate.ts';
+import {changeCapacity} from '../../lib/v2-engine/isolated-omnilock.ts';
+import {PUDGE_TRADE_FEE} from '../../lib/v2-engine/market-capacity.ts';
 import type {MarketData} from './types';
 import {formatCkb,pudgeRpc} from './rpc';
 import {formatTokenAmount,parseTokenAmount} from '../../lib/v2-engine/denomination';
@@ -35,6 +38,7 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
   const [stage,setStage]=useState('Submitted');
   const tracking=useRef(false);
   const label=(en:string,zh:string)=>locale==='zh-CN'?zh:en;
+  const approveInWallet=label('Approve in wallet','在钱包中批准');
 
   const reconcile=useCallback(async(silent=false)=>{
     if(!journalKey||tracking.current)return;
@@ -107,7 +111,7 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
         const current=active.current;if(!current||current!==signer||!await current.isConnected())throw Error('Wallet changed before approval');
         assertUnreserved(await fundingReservations(market.genesis,owner),prepared.inputs[2].outPoint);
         await validateFresh(prepared,current);
-        toast.loading(label('Approve in UTXO Global','在 UTXO Global 中批准'),{id:toastId});
+        toast.loading(approveInWallet,{id:toastId});
         let signed:ccc.Transaction;
         try{signed=jqt?await signJqtReview(current,prepared.transaction,prepared.inputs,ccc.Script.from(prepared.inputs[2].lock),2,()=>validateFresh(prepared,current))
           :await current.signTransaction(clone(prepared.transaction));}
@@ -140,15 +144,23 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
   const canPrepare=walletAvailable&&balanceReady&&balance>0n&&signer&&account.state==='ready'&&account.balanceState==='ready'&&account.owner.toLowerCase()===owner.toLowerCase()&&!attemptRaw&&!busy;
   const pendingHash=withdrawalHash(attemptRaw);
   let entered=0n;try{entered=parseTokenAmount(quantity,market.token.decimals??0);}catch{}
+  // Only the lock size matters for the funding estimate. The review uses the actual wallet lock.
+  const wallet=ccc.Script.from(account.profile==='joyid-main'
+    ?{codeHash:pudgeJoyIdCodeHash,hashType:'type',args:'0x0001'+'00'.repeat(20)}
+    :{codeHash:'0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8',hashType:'type',args:'0x'+'00'.repeat(20)});
+  const overhead=changeCapacity(wallet)+PUDGE_TRADE_FEE;
   let requiredFunding=0n;
-  try{const token=ccc.Script.from(market.manifest.scripts.token);const wallet=ccc.Script.from({codeHash:'0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8',hashType:'type',args:'0x'+'00'.repeat(20)});requiredFunding=BigInt(ccc.CellOutput.from({capacity:0,lock:wallet,type:token}).occupiedSize+16)*100_000_000n+61n*100_000_000n+1_000_000n;}catch{}
-  const maxCell=account.hasFundingCell&&account.availableToTrade!==''?BigInt(account.availableToTrade)+61n*100_000_000n+1_000_000n:0n;
+  try{
+    const token=ccc.Script.from(market.manifest.scripts.token);
+    requiredFunding=BigInt(ccc.CellOutput.from({capacity:0,lock:wallet,type:token}).occupiedSize+16)*100_000_000n+overhead;
+  }catch{}
+  const maxCell=account.hasFundingCell&&account.availableToTrade!==''?BigInt(account.availableToTrade)+overhead:0n;
   const insufficientFunding=account.balanceState==='ready'&&requiredFunding>0n&&maxCell<requiredFunding;
   return <section className="space-y-3 border-t border-[var(--hover)] pt-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="m-0 text-sm font-semibold">{label('Withdraw to wallet','提取到钱包')}</h2><p>{label('Move tokens from Brant custody to your connected Pudge wallet.','将 Brant 托管中的代币提取到已连接的 Pudge 钱包。')}</p>{(market.token.decimals??0)>0&&<p>{label('Brant displays fractional tokens; external wallets may show raw xUDT units.','Brant 显示小数代币；外部钱包可能显示原始 xUDT 单位。')}</p>}<p className="mb-0 mt-1 text-sm text-[var(--ink-2)]">{balanceReady?formatTokenAmount(balance,market.token.decimals??0)+' '+market.token.symbol:label('Custody balance unverified','托管余额未经验证')}</p></div></div>
     <div className="grid gap-3 sm:grid-cols-[minmax(180px,260px)_1fr] sm:items-end"><label htmlFor="withdraw-quantity" className="text-[11px] text-[var(--muted)]">{copy(locale,'quantity')}<input id="withdraw-quantity" inputMode="decimal" value={quantity} onChange={event=>{setQuantity(event.target.value);setReview(null);}} className="mt-1 min-h-10 w-full rounded-[3px] border border-[var(--line)] bg-[var(--sunken)] px-3 text-sm tabular-nums text-[var(--ink)] outline-none focus:border-[var(--muted)]" /></label>
       <div className="flex flex-wrap gap-2">{[25,50,75,100].map(percent=><button key={percent} type="button" disabled={!canPrepare} onClick={()=>{setQuantity(formatTokenAmount((balance*BigInt(percent))/100n,market.token.decimals??0));setReview(null);}} className="min-h-10 rounded-[3px] border border-[var(--line)] px-3 text-xs text-[var(--ink-2)] disabled:opacity-40">{percent}%</button>)}</div></div>
     {review&&<dl className="grid gap-2 border-y border-[var(--hover)] py-3 text-[11px] sm:grid-cols-3"><div><dt className="text-[var(--muted)]">{copy(locale,'amount')}</dt><dd className="m-0 mt-1 text-[var(--ink)]">{formatTokenAmount(review.quantity,market.token.decimals??0)} {market.token.symbol}</dd></div><div><dt className="text-[var(--muted)]">{copy(locale,'fee')}</dt><dd className="m-0 mt-1 text-[var(--ink)]">{formatCkb(review.fee)} CKB</dd></div><div><dt className="text-[var(--muted)]">{label('CKB capacity held in your token Cell','代币 Cell 中保留的 CKB 容量')}</dt><dd className="m-0 mt-1 text-[var(--ink)]">{formatCkb(review.tokenCapacity)} CKB<p>{label("This capacity becomes reusable when the Cell is validly spent.","有效花费 Cell 后可重新使用该容量。")}</p></dd></div><div className="sm:col-span-3"><dt>{label('Destination wallet','目标钱包')}</dt><dd className="m-0 break-all">{review.destination}</dd></div><div>{label('Internal balance after withdrawal','提取后内部余额')} · {formatTokenAmount(review.internalAfter,market.token.decimals??0)} {market.token.symbol}</div><div>{label('Expected external wallet balance','预计外部钱包余额')} · {formatTokenAmount(review.externalAfter,market.token.decimals??0)} {market.token.symbol}</div></dl>}
-    <div className="flex flex-wrap items-center gap-3"><button type="button" disabled={!canPrepare||entered<=0n||entered>balance} onClick={()=>void submit()} className="min-h-10 rounded-[3px] bg-[var(--buy)] px-4 text-xs font-semibold text-[var(--on-buy)] disabled:cursor-not-allowed disabled:opacity-40">{busy?(review?label('Approve in UTXO Global','在 UTXO Global 中批准'):label('Preparing withdrawal','正在准备提取')):attemptRaw?stage:review?label('Approve and withdraw','批准并提取'):label('Review withdrawal','审查提取')}</button></div>
+    <div className="flex flex-wrap items-center gap-3"><button type="button" disabled={!canPrepare||entered<=0n||entered>balance} onClick={()=>void submit()} className="min-h-10 rounded-[3px] bg-[var(--buy)] px-4 text-xs font-semibold text-[var(--on-buy)] disabled:cursor-not-allowed disabled:opacity-40">{busy?(review?approveInWallet:label('Preparing withdrawal','正在准备提取')):attemptRaw?stage:review?label('Approve and withdraw','批准并提取'):label('Review withdrawal','审查提取')}</button></div>
     {account.balanceState!=='ready'&&<p role="status">{label('Refresh verified wallet funding before withdrawing.','提取前请刷新并验证钱包资金。')} <button type="button" onClick={()=>void account.refresh()}>{label('Refresh','刷新')}</button></p>}
     {insufficientFunding&&<p role="status">{account.eligibleCapacity!==''&&BigInt(account.eligibleCapacity)>=requiredFunding?label('Withdrawal funding is split across Cells. Prepare trading funds before withdrawing.','提取资金分散在多个 Cell 中，请先准备交易资金。'):label('Not enough eligible CKB for the token Cell, change and fee.','合格 CKB 不足以支付代币 Cell、找零和手续费。')}</p>}
     {pendingHash&&<a className="block break-all text-xs text-[var(--buy)] underline" href={"https://pudge.explorer.nervos.org/transaction/"+pendingHash} target="_blank" rel="noreferrer">{pendingHash}</a>}

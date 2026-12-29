@@ -2,7 +2,7 @@
 
 P1.1 / WO2 and P1.2 / TP03 are closed. The founder accepted combined baseline `1b4c613` on 2026-12-12. See the [milestones](BRANT_MILESTONES.md) and [release evidence](ui-redesign/QUALIFICATION.md).
 
-PM authorized P1.3 closeout and P1.4 execution from `e1b7a9f`. Host a dedicated preview of the deployed JQT/CKB market, verify self-serve JoyID and UTXO Global journeys, collect two independent trial records and canonical receipts, resolve defects and run final regressions. [P1.3 wallet evidence](BRANT_P1_3_C_ACCEPTANCE.md) · [P1.4 trial plan](BRANT_P1_4_TRIAL_CHECKLIST.md)
+P1.3 is closed from `e1b7a9f`. For P1.4, run deployment smoke checks on the hosted JQT/CKB market and start with one independent tester using a qualified wallet profile. Collect their feedback and canonical receipts, resolve defects and run final regressions. Reuse the existing wallet qualification and deployed contracts. [P1.3 wallet evidence](BRANT_P1_3_C_ACCEPTANCE.md) · [P1.4 trial plan](BRANT_P1_4_TRIAL_CHECKLIST.md)
 
 The preview hosting authorization covers the application. Contract changes and deployments require separate authorization. Owner-controlled public Pudge signing and submission require individual approval for each exact transaction. Confirm the Railway production autodeploy gate before pushing. [Direction lock](../BRANT_DIRECTION_LOCK.md) · [Engineering rules](../AGENTS.md)
 
