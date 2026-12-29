@@ -15,7 +15,9 @@ async function liveReview(){
 async function setup(){
   const review=await liveReview();
   const acceptance=review.acceptance===true;
-  const action=review.side==='sell'?'Sell':'Buy';
+  const withdrawal=review.side==='withdraw';
+  const action=withdrawal?'Withdrawal':review.side==='sell'?'Sell':'Buy';
+  const ckb=(amount:string)=>ccc.fixedPointToString(BigInt(amount))+' CKB';
   if(acceptance){
     document.title=`JQT ${action} approval`;
     document.querySelector('h1')!.textContent=document.title;
@@ -23,8 +25,9 @@ async function setup(){
     button.textContent=`Open approved ${action} in JoyID`;
   }
   for(const [label,value] of [
-    ['Market','JQT / CKB'],[acceptance?'Order':'Test order',review.quantity+' JQT for '+ccc.fixedPointToString(BigInt(review.amount))+' CKB'],
-    ['Fee in review',ccc.fixedPointToString(BigInt(review.fee))+' CKB'],['JoyID owner',review.owner],['Transaction hash',review.hash],
+    ['Market','JQT / CKB'],[withdrawal?'Withdrawal':acceptance?'Order':'Test order',withdrawal?review.quantity+' JQT to the JoyID address below':review.quantity+' JQT for '+ckb(review.amount)],
+    ...(withdrawal?[['Token cell capacity',ckb(review.tokenCapacity)],['Plain change',ckb(review.change)]]:[]),
+    ['Fee in review',ckb(review.fee)],['JoyID owner',review.owner],['Transaction hash',review.hash],
   ]){
     const term=document.createElement('dt'),data=document.createElement('dd');
     term.textContent=label;data.textContent=value;details.append(term,data);
@@ -67,7 +70,7 @@ async function setup(){
       signing=true;
       if(acceptance){
         status.textContent=`Verify the ${action} in JoyID, then confirm with your passkey.`;
-        const signed=await signReviewedJoyIdTransaction(wallet,tx,owner,4,async()=>{
+        const signed=await signReviewedJoyIdTransaction(wallet,tx,owner,withdrawal?2:4,async()=>{
           const next=await liveReview();
           if(!next.acceptance||next.attempted||next.hash!==review.hash)throw Error('Review changed or requires reconciliation');
         });

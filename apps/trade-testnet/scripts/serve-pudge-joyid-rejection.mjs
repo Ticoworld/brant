@@ -8,19 +8,22 @@ import {cccA} from '@ckb-ccc/core/advanced';
 import {resolvePudgeJoyIdCandidate,pudgeJoyIdCodeHash,signReviewedJoyIdTransaction} from '../lib/v2-engine/pudge-joyid-candidate.ts';
 import {PUDGE_GATE2_GENESIS} from '../lib/v2-engine/pudge-public-registry.ts';
 import {pudgeJoyIdCandidateCodes as pins} from '../lib/v2-engine/pudge-joyid-candidate-codes.ts';
+import {buildWithdrawal} from '../lib/v2-engine/withdrawal.ts';
 
 const [,,bundle,reviewFile,approved,digest,identityFile]=process.argv;
 const rawReview=readFileSync(reviewFile);
 const review=JSON.parse(rawReview);
 const acceptance=Boolean(approved);
-assert(review.side==='buy'||(acceptance&&review.side==='sell'),'Unsupported JQT review side');
+const withdrawal=review.side==='withdraw';
+assert(review.side==='buy'||(acceptance&&(review.side==='sell'||withdrawal)),'Unsupported JQT review side');
+const fundingIndex=withdrawal?2:4;
 const attempt=join(bundle,`${review.side}-attempt.json`);
 if(acceptance){
   assert.equal(review.hash,approved);
   assert.equal(createHash('sha256').update(rawReview).digest('hex'),digest);
   assert(identityFile,'Expected a reviewed JoyID identity');
   if(review.side==='buy')assert(review.rejection?.reviewHash&&review.rejection.reviewHash!==approved,'Expected a separate approved Buy after rejection');
-  else assert(/^0x[0-9a-f]{64}$/.test(review.predecessor)&&review.predecessor!==approved,'Expected a confirmed predecessor Buy');
+  else assert(/^0x[0-9a-f]{64}$/.test(review.predecessor)&&review.predecessor!==approved,'Expected a confirmed predecessor');
 }
 const tx=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(review.transaction));
 const client=new ccc.ClientPublicTestnet({url:'https://testnet.ckbapp.dev/',fallbacks:['https://testnet.ckb.dev/'],timeout:15000});
@@ -30,8 +33,9 @@ const origin='http://127.0.0.1:3164';
 assert.equal(tx.hash(),review.hash);
 assert.equal(review.genesis,PUDGE_GATE2_GENESIS);
 assert(owner.codeHash===pudgeJoyIdCodeHash&&owner.hashType==='type'&&/^0x0001[0-9a-f]{40}$/.test(owner.args));
-assert(tx.inputs.length===5&&tx.outputs.length===5&&tx.witnesses.length===6&&tx.headerDeps[0]===review.genesis);
-assert(tx.outputs[4].lock.eq(owner)&&tx.outputs[0].lock.hash()===review.market);
+assert(tx.inputs.length===fundingIndex+1&&tx.outputs.length===(withdrawal?4:5)&&tx.witnesses.length===tx.inputs.length+1);
+assert(tx.headerDeps.length===1&&tx.headerDeps[0]===review.genesis);
+assert(withdrawal?tx.outputs[2].lock.eq(owner)&&tx.outputs[3].lock.eq(owner):tx.outputs[4].lock.eq(owner)&&tx.outputs[0].lock.hash()===review.market);
 const assets=new Map([['/',['text/html',readFileSync(join(bundle,'index.html'))]],['/signer.js',['text/javascript',readFileSync(join(bundle,'signer.js'))]]]);
 async function verify(){
   const [joy,known,inputs,dependencies,seen]=await Promise.all([
@@ -43,14 +47,13 @@ async function verify(){
   assert(!seen||seen.status==='unknown','Reviewed transaction is already known to the node');
   assert(known?.status==='committed'&&known.transaction.outputs[0].lock.hash()===review.market&&
     (await client.getHeaderByNumberNoCache(known.blockNumber))?.hash===known.blockHash,'JQT market initialization is not canonical');
-  if(review.side==='sell'){
-    const buy=await client.getTransaction(review.predecessor);
-    assert(buy?.status==='committed'&&buy.transaction.hash()===review.predecessor&&
-      (await client.getHeaderByNumberNoCache(buy.blockNumber))?.hash===buy.blockHash,'Predecessor Buy is not canonical');
-    assert(tx.inputs.every((input,i)=>input.previousOutput.txHash===review.predecessor&&input.previousOutput.index===BigInt(i)),
-      'Sell inputs do not match the reviewed Buy outputs');
-    assert.equal(inputs[0].cellOutput.capacity-tx.outputs[0].capacity,BigInt(review.amount),'Reviewed Sell payout changed');
-    assert.equal(tx.outputs[4].capacity-inputs[4].cellOutput.capacity,BigInt(review.amount)-BigInt(review.fee),'Reviewed net Sell payout changed');
+  if(acceptance&&review.side!=='buy'){
+    const predecessor=await client.getTransaction(review.predecessor);
+    assert(predecessor?.status==='committed'&&predecessor.transaction.hash()===review.predecessor&&
+      predecessor.transaction.outputs[0].lock.hash()===review.market&&
+      (await client.getHeaderByNumberNoCache(predecessor.blockNumber))?.hash===predecessor.blockHash,'Predecessor trade is not canonical');
+    assert(tx.inputs.every((input,i)=>input.previousOutput.txHash===review.predecessor&&input.previousOutput.index===BigInt(withdrawal?i+2:i)),
+      'Inputs do not match the reviewed predecessor outputs');
   }
   assert(dependencies.every(Boolean),'A reviewed dependency is unavailable');
   for(const {dep,dataHash} of joy){
@@ -58,18 +61,38 @@ async function verify(){
     assert(i>=0&&ccc.hashCkb(dependencies[i].outputData)===dataHash,'Reviewed JoyID dependency changed');
   }
   const hashes=tx.cellDeps.flatMap((dep,i)=>dep.depType==='code'?[ccc.hashCkb(dependencies[i].outputData)]:[]);
-  assert([pins.market,pins.marker,pins.custody,pins.custodyMarker,pins.xudt].every(hash=>hashes.includes(hash)),'Candidate executable changed');
+  const required=withdrawal?[pins.custody,pins.custodyMarker,pins.xudt]:[pins.market,pins.marker,pins.custody,pins.custodyMarker,pins.xudt];
+  assert(required.every(hash=>hashes.includes(hash)),'Candidate executable changed');
   for(const [i,cell] of inputs.entries()){
     const expected=review.selected[i];
     assert(cell?.outPoint.eq(expected.outPoint)&&cell.cellOutput.toHex()===ccc.CellOutput.from(expected).toHex()&&
       cell.outputData===expected.data,'A reviewed input changed');
   }
-  assert(inputs[4].cellOutput.lock.eq(owner)&&!inputs[4].cellOutput.type&&inputs[4].outputData==='0x');
-  assert.equal('0x'+inputs[2].outputData.slice(34),review.custodyRoot);
+  const funding=inputs[fundingIndex];
+  assert(funding.cellOutput.lock.eq(owner)&&!funding.cellOutput.type&&funding.outputData==='0x');
+  assert.equal('0x'+inputs[withdrawal?0:2].outputData.slice(34),review.custodyRoot);
   assert.equal(inputs.reduce((sum,c)=>sum+c.cellOutput.capacity,0n)-tx.outputs.reduce((sum,c)=>sum+c.capacity,0n),BigInt(review.fee));
+  if(withdrawal){
+    assert.equal(review.proof.old_root,review.custodyRoot);
+    assert.equal(review.proof.new_root,review.newCustodyRoot);
+    for(const [i,cell] of inputs.slice(0,2).entries()){
+      assert(cell.cellOutput.lock.eq(known.transaction.outputs[i+2].lock)&&cell.cellOutput.type.eq(known.transaction.outputs[i+2].type),
+        'Withdrawal custody identity changed');
+    }
+    const cells=inputs.map((c,i)=>({...review.selected[i],capacity:c.cellOutput.capacity}));
+    const rebuilt=buildWithdrawal(cells,BigInt(review.quantity),review.newCustodyRoot,review.proof.contract_witness.hex,
+      BigInt(review.fee),tx.cellDeps,review.genesis,owner.hash());
+    assert.equal(rebuilt.transaction.hash(),approved);
+    assert.deepEqual(rebuilt.transaction.witnesses,tx.witnesses);
+    assert.equal(rebuilt.tokenCapacity,BigInt(review.tokenCapacity));
+    assert.equal(tx.outputs[3].capacity,BigInt(review.change));
+  }else if(review.side==='sell'){
+    assert.equal(inputs[0].cellOutput.capacity-tx.outputs[0].capacity,BigInt(review.amount),'Reviewed Sell payout changed');
+    assert.equal(tx.outputs[4].capacity-funding.cellOutput.capacity,BigInt(review.amount)-BigInt(review.fee),'Reviewed net Sell payout changed');
+  }
   if(acceptance){
     const sized=tx.clone();
-    sized.setWitnessArgsAt(4,{lock:'0x'+'00'.repeat(1000)});
+    sized.setWitnessArgsAt(fundingIndex,{lock:'0x'+'00'.repeat(1000)});
     assert(sized.estimateFee(await client.getFeeRate())<=BigInt(review.fee),'Approved fee below current estimate');
   }
   return {genesis:review.genesis,reviewHash:review.hash,checkedAt:new Date().toISOString(),inputOutpoints:review.selected.map(c=>c.outPoint)};
@@ -89,7 +112,7 @@ createServer(async(req,res)=>{
       return;
     }
     if(acceptance&&req.method==='POST'&&req.url==='/submit'&&req.headers.origin===origin){
-      assert(!existsSync(attempt),'Existing trade attempt requires reconciliation');
+      assert(!existsSync(attempt),'Existing submission attempt requires reconciliation');
       let body='';
       for await(const chunk of req){body+=chunk;if(body.length>32000)throw Error('Signed response exceeds review size');}
       const signed=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(JSON.parse(body)));
@@ -99,7 +122,7 @@ createServer(async(req,res)=>{
         getAddressObj:async()=>new ccc.Address(owner,'ckt'),
         getIdentity:async()=>JSON.stringify({keyType:'main_key',publicKey:identity.publicKey}),
         signOnlyTransaction:async()=>signed,
-      },tx,owner,4,async()=>{});
+      },tx,owner,fundingIndex,async()=>{});
       await verify();
       // The node validates the actual passkey witness, covenant and proof.
       const raw=cccA.JsonRpcTransformers.transactionFrom(signed);
@@ -108,7 +131,7 @@ createServer(async(req,res)=>{
       assert(response.ok,'Pudge validation RPC failed');
       const result=await response.json();
       if(result.error)throw Error(result.error.message);
-      assert(result.result?.cycles,'Pudge did not validate the signed trade');
+      assert(result.result?.cycles,'Pudge did not validate the signed transaction');
       writeFileSync(attempt,JSON.stringify({hash:approved,attemptedAt:new Date().toISOString(),transaction:raw},null,2)+'\n',{flag:'wx'});
       const submitted=await fetch('https://testnet.ckb.dev/',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({jsonrpc:'2.0',id:1,method:'send_transaction',params:[raw,'passthrough']}),signal:AbortSignal.timeout(20000)});
