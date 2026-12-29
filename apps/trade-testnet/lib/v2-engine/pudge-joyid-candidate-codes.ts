@@ -1,5 +1,7 @@
 /** Separate public qualification build. Registration and publication are
  * gated independently of these immutable executable identities. */
+export const jqtMarket='0x6679ff1b9535968829a51acec3a30e3905afbe12c1126af09c10ab0593f75513';
+
 export const pudgeJoyIdCandidateCodes = {
   market: '0xc0b88d13a040f2bde84e7d687bd3e76b313d296c15865b9b2d0c8fc3ce85361d',
   marker: '0x340265ca7470ba8e06112681083bbef62126c55e4b957268ffececa11a3fae22',

@@ -1,10 +1,10 @@
-# Next work order — Phase 1 / P1.4 review
+# Active work order — Phase 1 / P1.4
 
 P1.1 / WO2 and P1.2 / TP03 are closed. The founder accepted combined baseline `1b4c613` on 2026-12-12. See the [milestones](BRANT_MILESTONES.md) and [release evidence](ui-redesign/QUALIFICATION.md).
 
-P1.3-C engineering acceptance is complete within the scope in the [wallet evidence](BRANT_P1_3_C_ACCEPTANCE.md). Submit that scope to PM for closeout and review the [operator-led Pudge trial plan](BRANT_P1_4_TRIAL_CHECKLIST.md) for separate P1.4 authorization.
+PM authorized P1.3 closeout and P1.4 execution from `e1b7a9f`. Host a dedicated preview of the deployed JQT/CKB market, verify self-serve JoyID and UTXO Global journeys, collect two independent trial records and canonical receipts, resolve defects and run final regressions. [P1.3 wallet evidence](BRANT_P1_3_C_ACCEPTANCE.md) · [P1.4 trial plan](BRANT_P1_4_TRIAL_CHECKLIST.md)
 
-Contract changes and deployments require separate authorization. Public Pudge signing and submission require individual owner approval for each exact transaction. The [direction lock](../BRANT_DIRECTION_LOCK.md) and [engineering rules](../AGENTS.md) govern Phase 1. P1.4 remains queued.
+The preview hosting authorization covers the application. Contract changes and deployments require separate authorization. Owner-controlled public Pudge signing and submission require individual approval for each exact transaction. Confirm the Railway production autodeploy gate before pushing. [Direction lock](../BRANT_DIRECTION_LOCK.md) · [Engineering rules](../AGENTS.md)
 
 ## 2026-12-29 UTXO Global candidate settlement
 

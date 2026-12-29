@@ -1,17 +1,21 @@
 # P1.4 controlled user-trial checklist
 
-**Status** PREPARATION ONLY. PM authorization is required before inviting independent users.
+**Status** Authorized from `e1b7a9f`. Trial sessions start after the hosted preflight passes. Trycove setup is separate.
 
 ## Public wallet scope for PM review
 
 | Wallet and market | Trial scope |
 | --- | --- |
-| JoyID Testnet main key on JQT/CKB | Candidate lifecycle verified with one disposable account in desktop Chrome through the hosted raw transaction ceremony. Prepare an operator-led pilot using individual reviews. Confirm the tester's actual account and funding before creating a transaction. [JQT qualification](P13C_PUDGE_JOYID_CANDIDATE_PLAN.md#confirmed-independent-withdrawal) |
-| UTXO Global standard CKB lock on JQT/CKB | Installed-extension rejection, Buy, Sell, account switching and reload verified on Pudge. Eligible for the proposed operator-led pilot. [JQT UTXO Global evidence](BRANT_P1_3_C_ACCEPTANCE.md#browser-account-switch-and-reload-completed) |
+| JoyID Testnet main key on JQT/CKB | Use a disposable Testnet main key in desktop Chrome. Verify hosted integration and self-serve recovery before enrollment. [JQT qualification](P13C_PUDGE_JOYID_CANDIDATE_PLAN.md#confirmed-independent-withdrawal) |
+| UTXO Global standard CKB lock on JQT/CKB | Use the installed CKB extension in desktop Chrome. Verify hosted integration and self-serve recovery before enrollment. [JQT UTXO Global evidence](BRANT_P1_3_C_ACCEPTANCE.md#browser-account-switch-and-reload-completed) |
 | UTXO Global standard CKB lock on legacy RVK/CKB | Legacy rejection, Buy, Sell and reload reconciliation verified in desktop Chrome. Keep any legacy baseline exercise separately scoped. [Legacy wallet evidence](BRANT_P1_3_C_ACCEPTANCE.md#utxo-global-signing-boundary) |
 | MetaMask isolated OmniLock | Retain as isolated P1.3 evidence. Public trial enrollment requires public profile qualification. |
 
-Proposed first cohort is two independent desktop Chrome testers, subject to PM approval and a repeatable operator-led review flow for each tester's distinct wallet. Agree on funding and a separate recovery exercise before scheduling. Record native capacity tied up in recovery cells separately from fees. Keep the trial local and uninvited until the candidate wallet scope and Railway deployment gate are reviewed.
+Prepare two independent desktop Chrome sessions, one per JQT wallet profile. Each tester creates a disposable wallet and funds the exact displayed Pudge address using the official [Nervos testnet faucet](https://faucet.nervos.org/). Verify one plain, spendable cell with at least 300 testnet CKB per tester before starting. If the faucet cannot supply an eligible cell, hold the session and prepare a separately approved transfer. Record token cell capacity separately from fees.
+
+Give testers the verified hosted JQT URL once available. Have each reject a Buy, buy two JQT, sell one, reload and withdraw the remaining one. Ask them to check the quote and fee before each wallet confirmation. To observe contention, have both prepare from the same market state and submit from their separate devices. One stale quote may require a fresh review and signature. Success means both users can finish with canonical receipts and reconciled balances, including recovery from any stale quote without operator intervention.
+
+For each tester, collect a session label, browser and wallet versions, public testnet address, elapsed time to first Buy, completion or abandonment reason, the three successful transaction hashes, and the rejected review hash if displayed. Ask what they expected on rejection, what was unclear about funding or recovery, and whether they would return. Verify receipts, block hashes, asset quantities, fees and output ownership against Pudge RPC before marking a result passed.
 
 ## Trial environment
 

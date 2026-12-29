@@ -4,13 +4,13 @@ import {PUDGE_GATE2_ANCHOR,PUDGE_GATE2_GENESIS} from './pudge-public-registry.ts
 
 export type FundingHint={txHash:string;index:string;owner:string;genesis:string};
 
-export async function selectTradeFunding(rpc:Rpc,script:ccc.Script,minimum:bigint,hint?:FundingHint,protectedPoints:Set<string>=new Set(),genesis=PUDGE_GATE2_GENESIS){
+export async function selectTradeFunding(rpc:Rpc,script:ccc.Script,minimum:bigint,hint?:FundingHint,protectedPoints:Set<string>=new Set(),genesis=PUDGE_GATE2_GENESIS,market?:string){
   const owner=script.hash();
   const reserved=(point:{txHash:string;index:string})=>point.txHash.toLowerCase()===PUDGE_GATE2_ANCHOR.txHash.toLowerCase()&&BigInt(point.index)===BigInt(PUDGE_GATE2_ANCHOR.index)||protectedPoints.has(`${point.txHash.toLowerCase()}:${BigInt(point.index)}`);
   const check=async(point:{txHash:string;index:string})=>{
     try{
       if(reserved(point))return null;
-      const cell=await readFundingCell(rpc,point,owner,genesis);
+      const cell=await readFundingCell(rpc,point,owner,genesis,market);
       return cell.capacity>=minimum?cell:null;
     }catch(error){
       if(error instanceof Error&&['Funding cell is unavailable or not plain','Funding cell does not belong to connected wallet','Gate 2 requires a standard CKB secp owner'].includes(error.message))return null;

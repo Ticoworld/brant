@@ -16,6 +16,8 @@ import PreviewChart, {RecentTrades} from './PreviewChart';
 import PrepareTradingFunds from './PrepareTradingFunds';
 import {BatchBuyPanel} from './BatchBuyPanel';
 import {RefreshIcon} from '../design/icons';
+import {jqtMarket} from '../../lib/v2-engine/pudge-joyid-candidate-codes.ts';
+import {jqtWritesEnabled} from '../../lib/v2-engine/jqt-wallet.ts';
 
 export default function TradePreview({marketId='pudge-xudt'}:{marketId?:string}) {
   const account=useAccount();
@@ -48,7 +50,10 @@ export function TradeV2({session, side, setSide}: {
   const symbol = market?.token.symbol ?? 'Token';
   const buying = side === 'buy';
   const omni=account.profile==='isolated-omnilock';
-  const changeCapacity=PUDGE_TRADE_CHANGE_CAPACITY+(omni?200_000_000n:0n);
+  const joy=account.profile==='joyid-main';
+  const jqt=market?.id===jqtMarket;
+  const walletAvailable=jqt?jqtWritesEnabled:!joy;
+  const changeCapacity=PUDGE_TRADE_CHANGE_CAPACITY+(omni||joy?200_000_000n:0n);
   let budgetAmount=0n;
   try{budgetAmount=parseCkb(budget);}catch{}
   let sellRaw=0n;
@@ -83,7 +88,7 @@ export function TradeV2({session, side, setSide}: {
   const fundingInsufficient = balanceCurrent && (!account.hasFundingCell || (buying && amount !== null && balance !== null && amount > balance));
   const ownershipInsufficient = !buying && holdings !== null && count > holdings;
   const blocked = !market || !!marketQuery.pendingIncorporation;
-  const canPrepare = walletReady && balanceCurrent && !blocked && !trade.busy && !trade.pending &&
+  const canPrepare = walletReady && walletAvailable && balanceCurrent && !blocked && !trade.busy && !trade.pending &&
     (shared||trade.readiness === 'ready') && amount !== null && !fundingInsufficient &&
     (buying || (holdings !== null && !ownershipInsufficient));
   const review = canPrepare && amount !== null ? trade.quoteStatus(side, count, amount) : '';
@@ -168,7 +173,9 @@ export function TradeV2({session, side, setSide}: {
                 : copy(locale, loading ? 'loading' : 'unavailable')}
             </p>}
             {walletReady && fundingInsufficient && <p role="alert" className="preview-note">{account.eligibleCapacity!=='' && amount!==null && BigInt(account.eligibleCapacity)>=amount+changeCapacity+PUDGE_TRADE_FEE ? (zh?'资金分散在多个 Cell 中，需要一个更大的资金 Cell。':'Funding is split across Cells; this trade needs one larger funding Cell.') : copy(locale, 'insufficientCkb')}</p>}
-            {walletReady&&!omni&&<PrepareTradingFunds/>}
+            {jqt&&!jqtWritesEnabled&&<p role="status" className="preview-note">{zh?'JQT 当前仅供查看。':'JQT trading is disabled on this preview.'}</p>}
+            {walletReady&&joy&&!jqt&&<p role="status" className="preview-note">{zh?'JoyID 交易仅适用于 JQT。':'JoyID trading is available on JQT.'}</p>}
+            {walletReady&&!omni&&!joy&&!jqt&&<PrepareTradingFunds/>}
             {walletReady && !balanceCurrent && <p className="preview-note">{account.error||copy(locale, 'balanceUnavailable')} <button type="button" onClick={() => void account.refresh()}>{copy(locale, 'retry')}</button></p>}
             {walletReady && !buying && holdings === null && <p className="preview-note">
               {copy(locale, position.state === 'unavailable' ? 'holdingsUnavailable' : 'checkingHoldings')}
@@ -187,7 +194,7 @@ export function TradeV2({session, side, setSide}: {
               {trade.error} {!trade.pending && <button type="button" onClick={trade.dismissError}>{zh ? '关闭' : 'Dismiss'}</button>}
             </p>}
           </TradeTicket>
-          {market&&<BatchBuyPanel market={market} onConfirmed={async hash=>{
+          {market&&!jqt&&!joy&&<BatchBuyPanel market={market} onConfirmed={async hash=>{
             await Promise.all([marketQuery.incorporate(hash),account.refresh()]);
           }}/>}
             <section className="preview-card preview-state" aria-labelledby="preview-state-title">

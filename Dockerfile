@@ -12,6 +12,8 @@ WORKDIR /brant/apps/trade-testnet
 COPY apps/trade-testnet/package*.json ./
 RUN npm ci
 COPY apps/trade-testnet/ ./
+ARG NEXT_PUBLIC_BRANT_JQT_TRADES=0
+ENV NEXT_PUBLIC_BRANT_JQT_TRADES=$NEXT_PUBLIC_BRANT_JQT_TRADES
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build && npm prune --omit=dev
 

@@ -1,6 +1,6 @@
 # Current state — evidence record
 
-P1.1 / WO2 is closed with PASS in `9168353`. P1.2 / TP03 is closed with PASS within its demonstrated scope. P1.3 bounded engineering acceptance is complete and PM closeout is pending. The [P1.3-C wallet evidence](BRANT_P1_3_C_ACCEPTANCE.md) records the qualified JQT/Pudge JoyID and UTXO Global flows and the isolated MetaMask result. The [P1.4 trial plan](BRANT_P1_4_TRIAL_CHECKLIST.md) awaits separate authorization.
+P1.1 / WO2 and P1.2 / TP03 are closed. PM closed P1.3 from `e1b7a9f` within the scope of the [wallet evidence](BRANT_P1_3_C_ACCEPTANCE.md). Execution of the [P1.4 trial plan](BRANT_P1_4_TRIAL_CHECKLIST.md) is authorized and Phase 1 remains open.
 
 ## P1.3 execution checkpoint — 2026-12-20
 

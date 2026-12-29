@@ -10,10 +10,12 @@ import {PUDGE_GATE2_ANCHOR} from '../../lib/v2-engine/pudge-public-registry.ts';
 import type {FundingHint} from '../../lib/v2-engine/multi-funding.ts';
 import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending.ts';
 import {fundingReservations} from '../../lib/v2-engine/funding-reservations-client.ts';
+import {isPudgeJoyIdMainKey} from '../../lib/v2-engine/pudge-joyid-candidate.ts';
+import {jqtWritesEnabled} from '../../lib/v2-engine/jqt-wallet.ts';
 
 type State='disconnected'|'connecting'|'connection-timeout'|'connection-rejected'|'checking'|'ready'|'wrong-network'|'unsupported'|'error';
 type BalanceState='idle'|'refreshing'|'ready'|'indexer-lag'|'error';
-type AccountValue={state:State;balanceState:BalanceState;address:string;owner:string;profile?:'isolated-omnilock';totalCapacity:string;eligibleCapacity:string;availableToTrade:string;fundingHint?:FundingHint;hasFundingCell:boolean;error:string;connect:()=>void;refresh:(minimumHeight?:bigint)=>Promise<void>};
+type AccountValue={state:State;balanceState:BalanceState;address:string;owner:string;profile?:'isolated-omnilock'|'joyid-main';totalCapacity:string;eligibleCapacity:string;availableToTrade:string;fundingHint?:FundingHint;hasFundingCell:boolean;error:string;connect:()=>void;refresh:(minimumHeight?:bigint)=>Promise<void>};
 const emptyBalance={totalCapacity:'',eligibleCapacity:'',availableToTrade:'',hasFundingCell:false,fundingHint:undefined as FundingHint|undefined};
 const AccountContext=createContext<AccountValue>({state:'disconnected',balanceState:'idle',address:'',owner:'',...emptyBalance,error:'',connect:()=>{},refresh:async()=>{}});
 const RESERVED_OUTPOINT=`${PUDGE_GATE2_ANCHOR.txHash.toLowerCase()}:${BigInt(PUDGE_GATE2_ANCHOR.index)}`;
@@ -141,11 +143,12 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
         ]);
         if(!current)return;
         const script=account.script,owner=script.hash(),address=account.toString();
+        const joy=jqtWritesEnabled&&signer.signType===ccc.SignerSignType.JoyId&&isPudgeJoyIdMainKey(script);
         const state=genesis?.hash?.toLowerCase()!==PUDGE_GENESIS||rpcGenesis?.toLowerCase()!==PUDGE_GENESIS
-          ?'wrong-network':supportedLock(script)?'ready':'unsupported';
+          ?'wrong-network':supportedLock(script)||joy?'ready':'unsupported';
         if(verifiedOwner!==owner)setBalance({...emptyBalance,state:'refreshing',error:''});
         verifiedOwner=state==='ready'?owner:'';
-        setIdentity({state,address,owner:verifiedOwner,error:'',profile:state==='ready'&&isPinnedOmniLock(script)?'isolated-omnilock':undefined});
+        setIdentity({state,address,owner:verifiedOwner,error:'',profile:state==='ready'?(joy?'joyid-main':isPinnedOmniLock(script)?'isolated-omnilock':undefined):undefined});
         if(state!=='ready'){
           setBalance({...emptyBalance,state:'idle',error:''});
           return;

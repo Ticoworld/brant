@@ -1,4 +1,6 @@
 import {getIsolatedOmniMarket} from './isolated-omnilock-market.ts';
+import {getJqtMarket} from './jqt-market.ts';
+import {jqtMarket} from './pudge-joyid-candidate-codes.ts';
 import {getAtomicCatalogMarket,listAtomicCatalog} from './atomic-market-catalog.ts';
 import {marketNetwork} from './market-network-server.ts';
 import {verifyLaunchMetadata} from './launch-metadata.ts';
@@ -54,6 +56,10 @@ export async function getCatalogMarket(market: string, includeExecution = false)
   if (!marketHash.test(market)) return null;
   const isolated=await getIsolatedOmniMarket(readRpc);
   if(isolated?.market===market)return includeExecution?isolated:{...isolated,execution:undefined};
+  if(market===jqtMarket){
+    const jqt=await getJqtMarket(readRpc,genesis);
+    if(jqt)return includeExecution?jqt:{...jqt,execution:undefined};
+  }
   if(!process.env.BRANT_LAUNCH_SQLITE_PATH)return null;
   const store = openConfiguredSharedLaunchStore();
   try {
@@ -71,13 +77,15 @@ let listing: Promise<Awaited<ReturnType<typeof loadCatalog>>> | undefined;
 async function loadCatalog(after: string) {
   const isolated=await getIsolatedOmniMarket(readRpc);
   if(isolated){const {execution,...display}=isolated;return {markets:after<display.market?[display]:[],next:null};}
-  if (!process.env.BRANT_LAUNCH_SQLITE_PATH) return {markets: [], next: null};
+  const jqt=after<jqtMarket?await getJqtMarket(readRpc,genesis).catch(()=>null):null;
+  const jqtRows=jqt?[{...jqt,execution:undefined}]:[];
+  if (!process.env.BRANT_LAUNCH_SQLITE_PATH) return {markets:jqtRows,next:null};
   const store = openConfiguredSharedLaunchStore();
   try {
     const rows = store.publicationCandidates(genesis, after, 5);
     const results = await Promise.allSettled(rows.slice(0, 4).map(({market, encoded}) => verifyCandidate(store, market, encoded)));
     const atomic=await listAtomicCatalog(readRpc,after);
-    const merged=[...atomic.markets,...results.flatMap(result=>result.status==='fulfilled'&&result.value?[result.value]:[])].sort((a,b)=>a.market.localeCompare(b.market));
+    const merged=[...jqtRows,...atomic.markets,...results.flatMap(result=>result.status==='fulfilled'&&result.value?[result.value]:[])].sort((a,b)=>a.market.localeCompare(b.market));
     const markets=merged.slice(0,4);
     return {markets,next:merged.length>4||rows.length===5||atomic.next?markets.at(-1)?.market||atomic.next||rows[3]?.market||null:null};
   } finally {

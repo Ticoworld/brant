@@ -7,6 +7,8 @@ import {cccA} from '@ckb-ccc/core/advanced';
 import {toast} from 'sonner';
 import {prepareWithdrawal} from '../../lib/v2-engine/withdrawal-review.ts';
 import {verifyInitializationSignature} from '../../lib/v2-engine/initialization-signature.ts';
+import {jqtMarket,pudgeJoyIdCandidateCodes} from '../../lib/v2-engine/pudge-joyid-candidate-codes.ts';
+import {jqtWallet,jqtWritesEnabled,signJqtReview} from '../../lib/v2-engine/jqt-wallet.ts';
 import type {MarketData} from './types';
 import {formatCkb,pudgeRpc} from './rpc';
 import {formatTokenAmount,parseTokenAmount} from '../../lib/v2-engine/denomination';
@@ -24,6 +26,8 @@ const key=(genesis:string,owner:string,market?:string)=>`${JOURNAL}:${genesis.to
 
 export default function WithdrawalPanel({market,owner,balance,balanceReady,onConfirmed}:{market:MarketData;owner:string;balance:bigint;balanceReady:boolean;onConfirmed:()=>Promise<void>}){
   const signer=useSigner(),account=useAccount(),{locale}=useLocale();
+  const jqt=market.id===jqtMarket;
+  const walletAvailable=jqt?jqtWritesEnabled:account.profile!=='joyid-main';
   const [quantity,setQuantity]=useState(''),[review,setReview]=useState<Review|null>(null),[attemptRaw,setAttemptRaw]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
   const active=useRef(signer),working=useRef(false),onConfirmedRef=useRef(onConfirmed);active.current=signer;onConfirmedRef.current=onConfirmed;
   useEffect(()=>{active.current=signer;return()=>{active.current=undefined;};},[signer]);
@@ -82,7 +86,8 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
     if(walletGenesis?.hash?.toLowerCase()!==market.genesis.toLowerCase()||rpcGenesis.toLowerCase()!==market.genesis.toLowerCase())throw Error('Wallet network changed');
     const destination=await current.getRecommendedAddressObj();
     const started=performance.now();
-    const result=await prepareWithdrawal((method,params)=>pudgeRpc(method,params),market.manifest,owner,rawQuantity,destination.script,account.fundingHint,await fundingReservations(market.genesis,owner)) as Omit<Review,'destination'>;
+    if(jqt)await jqtWallet(current,destination.script);
+    const result=await prepareWithdrawal((method,params)=>pudgeRpc(method,params),market.manifest,owner,rawQuantity,destination.script,account.fundingHint,await fundingReservations(market.genesis,owner),current.client) as Omit<Review,'destination'>;
     console.info('Withdrawal review prepared',Math.round(performance.now()-started));
     if(result.quantity!==rawQuantity)throw Error('Withdrawal amount changed during preparation');
     setReview({...result,destination:destination.toString()});setMessage('');
@@ -104,7 +109,8 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
         await validateFresh(prepared,current);
         toast.loading(label('Approve in UTXO Global','在 UTXO Global 中批准'),{id:toastId});
         let signed:ccc.Transaction;
-        try{signed=await current.signTransaction(clone(prepared.transaction));}
+        try{signed=jqt?await signJqtReview(current,prepared.transaction,prepared.inputs,ccc.Script.from(prepared.inputs[2].lock),2,()=>validateFresh(prepared,current))
+          :await current.signTransaction(clone(prepared.transaction));}
         catch(error){
           const walletError=error as {code?:unknown;message?:unknown}|null;
           if(String(walletError?.code)==='4001'||/reject|denied|declined|cancel/i.test(String(walletError?.message??error))){
@@ -112,7 +118,7 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
           }
           throw error;
         }
-        verifyInitializationSignature(prepared.transaction,signed,prepared.inputs.map(cell=>({lock:cell.lock})),2,owner);
+        if(!jqt)verifyInitializationSignature(prepared.transaction,signed,prepared.inputs.map(cell=>({lock:cell.lock})),2,owner);
         await validateFresh(prepared,current);
         assertWalletFundingAvailable(localStorage,market.genesis,owner);
         assertUnreserved(await fundingReservations(market.genesis,owner),prepared.inputs[2].outPoint);
@@ -131,7 +137,7 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
     }finally{working.current=false;setBusy(false);}
   };
 
-  const canPrepare=balanceReady&&balance>0n&&signer&&account.state==='ready'&&account.balanceState==='ready'&&account.owner.toLowerCase()===owner.toLowerCase()&&!attemptRaw&&!busy;
+  const canPrepare=walletAvailable&&balanceReady&&balance>0n&&signer&&account.state==='ready'&&account.balanceState==='ready'&&account.owner.toLowerCase()===owner.toLowerCase()&&!attemptRaw&&!busy;
   const pendingHash=withdrawalHash(attemptRaw);
   let entered=0n;try{entered=parseTokenAmount(quantity,market.token.decimals??0);}catch{}
   let requiredFunding=0n;
@@ -158,7 +164,7 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
       const script=(value:any)=>value?ccc.Script.from({codeHash:value.code_hash,hashType:value.hash_type,args:value.args}).hash().toLowerCase():'';
       if(row?.status!=='live'||!row.cell||BigInt(row.cell.output.capacity)!==expected.capacity||row.cell.data.content.toLowerCase()!==expected.data.toLowerCase()||script(row.cell.output.lock)!==ccc.Script.from(expected.lock).hash().toLowerCase()||script(row.cell.output.type)!==(expected.type?ccc.Script.from(expected.type).hash().toLowerCase():''))throw Error('A reviewed withdrawal input changed; prepare again');
     }
-    for(const [name,expected] of [['custody_smt','0xeb824875d13277957fbca6b683cfb20d7a3232de4d1737fe5a3a20dbad858000'],['custody_marker','0x21c973369f41486cd7d45b6a8aac18894b0f8bab69aea1e023e6a639baa7eadc'],['xudt','0x50bd8d6680b8b9cf98b73f3c08faf8b2a21914311954118ad6609be6e78a1b95']] as const){
+    for(const [name,expected] of [['custody_smt',jqt?pudgeJoyIdCandidateCodes.custody:'0xeb824875d13277957fbca6b683cfb20d7a3232de4d1737fe5a3a20dbad858000'],['custody_marker',jqt?pudgeJoyIdCandidateCodes.custodyMarker:'0x21c973369f41486cd7d45b6a8aac18894b0f8bab69aea1e023e6a639baa7eadc'],['xudt','0x50bd8d6680b8b9cf98b73f3c08faf8b2a21914311954118ad6609be6e78a1b95']] as const){
       const dep=ccc.CellDep.from(market.manifest.deps[name]);
       const row=await pudgeRpc<any>('get_live_cell',[{tx_hash:dep.outPoint.txHash,index:ccc.numToHex(dep.outPoint.index)},true]);
       if(dep.depType!=='code'||row?.status!=='live'||!row.cell||ccc.hashCkb(row.cell.data.content).toLowerCase()!==expected)throw Error(`Unverified ${name} dependency`);

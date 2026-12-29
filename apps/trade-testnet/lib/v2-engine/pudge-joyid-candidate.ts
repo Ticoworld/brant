@@ -10,6 +10,9 @@ export const pudgeJoyIdPins = [
 ] as const;
 
 export const pudgeJoyIdCodeHash = '0x'+pudgeJoyIdPins[0][0];
+export function isPudgeJoyIdMainKey(script:{codeHash:string;hashType:string;args:string}){
+  return script.codeHash===pudgeJoyIdCodeHash&&script.hashType==='type'&&/^0x0001[0-9a-f]{40}$/.test(script.args);
+}
 
 /** Resolve current live cells by their canonical Type IDs. CCC fallback
  * outpoints are never enough to satisfy this candidate's identity checks. */

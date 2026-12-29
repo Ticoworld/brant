@@ -11,6 +11,9 @@ import {validateLiveSingletons} from '../../lib/v2-engine/live.ts';
 import {quote} from '../../lib/v2-engine/curve.ts';
 import {isIsolatedOmni,isolatedOmni,verifyIsolatedOmniSignature} from '../../lib/v2-engine/isolated-omnilock.ts';
 import {verifyInitializationSignature} from '../../lib/v2-engine/initialization-signature.ts';
+import {jqtMarket} from '../../lib/v2-engine/pudge-joyid-candidate-codes.ts';
+import {isPudgeJoyIdMainKey} from '../../lib/v2-engine/pudge-joyid-candidate.ts';
+import {jqtWallet,signJqtReview} from '../../lib/v2-engine/jqt-wallet.ts';
 import {makeTradeAttempt,parseTradeAttempt,recheckTradeSettlement,saveTradeSettlement,submitJournaledTrade,tradeKey,verifySettlementAnchor,verifyTradeInclusion} from '../../lib/v2-engine/pudge-trade-journal.ts';
 import {formatCkb,PUDGE_GENESIS,pudgeRpc,pudgeReadBatch} from './rpc';
 import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending.ts';
@@ -78,11 +81,12 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
     const review=(async()=>{
       const address=await signer.getRecommendedAddressObj();
       if(active.current!==signer||address.script.hash()!==account.owner)throw Error('Wallet changed during preparation');
+      if(market.id===jqtMarket)await jqtWallet(signer,address.script);
       const protectedPoints=await fundingReservations(market.genesis,account.owner);
       const signal=controller.signal;
       for(let attempt=0;;attempt++){
         try{return await prepareLocalReview(rpc,market.manifest,account.owner,side,quantity,address.script,
-          (stage,ms)=>{lastStage=stage;console.info('Brant quote stage',id,stage,Math.round(ms));},fundingHint,amount,signal,protectedPoints);}
+          (stage,ms)=>{lastStage=stage;console.info('Brant quote stage',id,stage,Math.round(ms));},fundingHint,amount,signal,protectedPoints,signer.client);}
         catch(error){
           const retry=error instanceof TradeProofError&&(error.status===429||(error.status===503&&error.retryAfterMs>0));
           if(signal.aborted||attempt||!retry||error.retryAfterMs>60000)throw error;
@@ -296,7 +300,9 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         tradeTiming(reviewedHash,'click',clickedAt);
         tradeTiming(reviewedHash,'wallet-handoff');
         let signed:ccc.Transaction;
-        try{signed=await current.signTransaction(clone(review.transaction));}
+        try{signed=market.id===jqtMarket
+          ?await signJqtReview(current,review.transaction,review.inputs,address.script,4,()=>validateReviewedInputs(review,side,quantity,quotedAmount))
+          :await current.signTransaction(clone(review.transaction));}
         catch(error){
           const walletError=error as {code?:unknown;message?:unknown}|null;
           const message=typeof error==='string'?error:typeof walletError?.message==='string'?walletError.message:'';
@@ -310,7 +316,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         tradeTiming(reviewedHash,'signature-received');
         const ownerLock=address.script;
         if(isIsolatedOmni(ownerLock,market.genesis))await verifyIsolatedOmniSignature(review.transaction,signed,ownerLock,4,current.client);
-        else verifyInitializationSignature(review.transaction,signed,review.inputs.map(cell=>({lock:ccc.Script.from(cell.lock as ccc.ScriptLike)})),4,owner);
+        else if(market.id!==jqtMarket)verifyInitializationSignature(review.transaction,signed,review.inputs.map(cell=>({lock:ccc.Script.from(cell.lock as ccc.ScriptLike)})),4,owner);
         const [againGenesis,againRpcGenesis]=await Promise.all([
           current.client.getHeaderByNumber(0),
           pudgeRpc<string>('get_block_hash',['0x0']),
@@ -319,6 +325,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         ]);
         if(!await current.isConnected()||(await current.getRecommendedAddressObj()).script.hash().toLowerCase()!==owner.toLowerCase()||active.current!==current||againGenesis?.hash?.toLowerCase()!==PUDGE_GENESIS||againRpcGenesis.toLowerCase()!==PUDGE_GENESIS)throw Error('Wallet or network changed after approval');
         if(currentKey.current!==key)throw Error('Market changed after approval');
+        if(market.id===jqtMarket)await jqtWallet(current,address.script);
         assertWalletFundingAvailable(localStorage,market.genesis,owner);
         assertUnreserved(await fundingReservations(market.genesis,owner),review.inputs[4].outPoint);
         const record=makeTradeAttempt(PUDGE_GENESIS,owner,signed,market.id==='pudge-xudt'?undefined:market.identity);
@@ -371,7 +378,8 @@ async function validateReviewedInputs(review:Awaited<ReturnType<typeof prepareLo
   }
   if(pool){
     const tx=clone(review.transaction);
-    tx.witnesses[4]=ccc.WitnessArgs.from({lock:'0x'+'00'.repeat(isIsolatedOmni(ccc.Script.from(funding.lock as ccc.ScriptLike),PUDGE_GENESIS)?85:65)}).toHex();
+    const owner=ccc.Script.from(funding.lock as ccc.ScriptLike);
+    tx.witnesses[4]=ccc.WitnessArgs.from({lock:'0x'+'00'.repeat(isPudgeJoyIdMainKey(owner)?1000:isIsolatedOmni(owner,PUDGE_GENESIS)?85:65)}).toHex();
     const rate=BigInt(pool.min_fee_rate)*2n;
     const fee=review.inputs.reduce((total,input)=>total+input.capacity,0n)-tx.outputs.reduce((total,output)=>total+output.capacity,0n);
     if(rate<2000n||rate>200000n||tx.estimateFee(rate)>fee)throw Error('Trade fee is insufficient or outside review bounds');

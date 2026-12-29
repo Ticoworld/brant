@@ -10,6 +10,9 @@ import {selectTradeFunding,type FundingHint} from './multi-funding.ts';
 import {cccA} from '@ckb-ccc/core/advanced';
 import {changeCapacity,isolatedOmni,isolatedOmniDep,isIsolatedOmni} from './isolated-omnilock.ts';
 import {PUDGE_TRADE_CHANGE_CAPACITY,PUDGE_TRADE_FEE} from './market-capacity.ts';
+import {jqtMarket,pudgeJoyIdCandidateCodes} from './pudge-joyid-candidate-codes.ts';
+import {PUDGE_GATE2_GENESIS} from './pudge-public-registry.ts';
+import {isPudgeJoyIdMainKey,resolvePudgeJoyIdCandidate} from './pudge-joyid-candidate.ts';
 
 export class TradeProofError extends Error {
   readonly status:number;
@@ -28,14 +31,15 @@ const pinned:Record<string,string> = {
   custody_marker:'0x21c973369f41486cd7d45b6a8aac18894b0f8bab69aea1e023e6a639baa7eadc',
   xudt:'0x50bd8d6680b8b9cf98b73f3c08faf8b2a21914311954118ad6609be6e78a1b95',
 };
-export async function prepareLocalReview(rpc:Rpc, config:Config, owner:string, side:'buy'|'sell', quantity:bigint, ownerScript?:ccc.Script, timing?:(stage:string,ms:number)=>void, hint?:FundingHint, quotedAmount?:bigint, signal?:AbortSignal,protectedPoints?:Set<string>) {
+export async function prepareLocalReview(rpc:Rpc, config:Config, owner:string, side:'buy'|'sell', quantity:bigint, ownerScript?:ccc.Script, timing?:(stage:string,ms:number)=>void, hint?:FundingHint, quotedAmount?:bigint, signal?:AbortSignal,protectedPoints?:Set<string>,walletClient?:ccc.Client) {
   let started=performance.now();
   const mark=(stage:string)=>{const now=performance.now();timing?.(stage,now-started);started=now;};
   const pudge=(config.format==='roveko-pudge-market-v1'||config.format==='brant-shared-pudge-market-v1');
   if(pudge&&(!ownerScript||ownerScript.hash()!==owner))throw Error('Connected wallet changed');
   const omni=Boolean(ownerScript&&isIsolatedOmni(ownerScript,config.genesis));
-  const minimum=(amount:bigint)=>(side==='buy'?amount:0n)+(omni?changeCapacity(ownerScript!):PUDGE_TRADE_CHANGE_CAPACITY)+PUDGE_TRADE_FEE;
-  const earlyFunding=pudge&&quotedAmount!==undefined?selectTradeFunding(rpc,ownerScript!,minimum(quotedAmount),hint,protectedPoints,config.genesis):undefined;
+  const joy=Boolean(ownerScript&&isPudgeJoyIdMainKey(ownerScript));
+  const minimum=(amount:bigint)=>(side==='buy'?amount:0n)+(omni||joy?changeCapacity(ownerScript!):PUDGE_TRADE_CHANGE_CAPACITY)+PUDGE_TRADE_FEE;
+  const earlyFunding=pudge&&!joy&&quotedAmount!==undefined?selectTradeFunding(rpc,ownerScript!,minimum(quotedAmount),hint,protectedPoints,config.genesis):undefined;
   void earlyFunding?.catch(()=>{});
   // Fee policy is independent of the proof and singleton reads.
   const poolInfo = pudge ? rpc('tx_pool_info', []) : undefined;
@@ -79,9 +83,12 @@ export async function prepareLocalReview(rpc:Rpc, config:Config, owner:string, s
     if(live.cells.some((c,i)=>script(c.output.lock)!==locks[i].hash()||!c.output.type||script(c.output.type)!==types[i].hash()))throw Error('Market singleton identity mismatch');
   }
   const candidate=verified&&config.atomic===true&&config.genesis===isolatedOmni.genesis;
+  const jqt=verified&&config.atomic===true&&config.genesis===PUDGE_GATE2_GENESIS&&body.market===jqtMarket;
   if(omni&&!candidate)throw Error('This market requires a standard CKB lock');
-  const marketCode=candidate?isolatedOmni.marketCode:verified&&config.atomic===true?atomicV2Codes.market:pinned.market_smt;
-  if (live.cells[0].output.lock.code_hash.toLowerCase() !== marketCode || live.cells[0].output.lock.hash_type !== 'data1' || live.cells[2].output.lock.code_hash.toLowerCase() !== (candidate?isolatedOmni.custodyCode:pinned.custody_smt) || live.cells[2].output.lock.hash_type !== 'data1') throw Error('Market or custody script is not the pinned Gate 2 binary');
+  if(joy&&(!jqt||!walletClient))throw Error('JoyID trading is available only on the verified JQT market');
+  const marketCode=jqt?pudgeJoyIdCandidateCodes.market:candidate?isolatedOmni.marketCode:verified&&config.atomic===true?atomicV2Codes.market:pinned.market_smt;
+  const custodyCode=jqt?pudgeJoyIdCandidateCodes.custody:candidate?isolatedOmni.custodyCode:pinned.custody_smt;
+  if (live.cells[0].output.lock.code_hash.toLowerCase() !== marketCode || live.cells[0].output.lock.hash_type !== 'data1' || live.cells[2].output.lock.code_hash.toLowerCase() !== custodyCode || live.cells[2].output.lock.hash_type !== 'data1') throw Error('Market or custody script is not the pinned Gate 2 binary');
   if (live.custodyRoot.toLowerCase() !== p.old_root.toLowerCase()) throw Error('Stale custody proof');
   const cells = live.cells.map((cell,i) => {
     const transform = (s: {code_hash:string;hash_type:string;args:string}) => ({codeHash:s.code_hash,hashType:s.hash_type,args:s.args});
@@ -89,7 +96,7 @@ export async function prepareLocalReview(rpc:Rpc, config:Config, owner:string, s
   });
   const amount = quote(live.curve,side,quantity);
   if(quotedAmount!==undefined&&amount!==quotedAmount)throw Error('The curve quote changed. Review the updated quote and try again.');
-  const funding=pudge?await (earlyFunding||selectTradeFunding(rpc,ownerScript!,minimum(amount),hint,protectedPoints,config.genesis)):await readFundingCell(rpc,config.funding,owner);
+  const funding=pudge?await (earlyFunding||selectTradeFunding(rpc,ownerScript!,minimum(amount),hint,protectedPoints,config.genesis,jqt?jqtMarket:undefined)):await readFundingCell(rpc,config.funding,owner);
   mark('fundingMs');
   const witness=p.witness+(side==='sell'?le64(quantity)+le64(amount):'');
   // The Pudge snapshot is network-bound. Its secp dep group
@@ -108,6 +115,7 @@ export async function prepareLocalReview(rpc:Rpc, config:Config, owner:string, s
   }
   const deps:ccc.CellDepLike[] = [{outPoint:{txHash:secpDepHash,index:'0x0'},depType:'depGroup'},...['market_smt','marker_candidate','custody_smt','custody_marker','xudt'].map(n=>config.deps[n])];
   if(omni)deps.push(isolatedOmniDep);
+  if(joy)deps.push(...(await resolvePudgeJoyIdCandidate(walletClient!)).map(({dep})=>dep));
   if (deps.some(x=>!x)) throw Error('Missing contract dependency');
   await Promise.all((verified?[]:Object.keys(pinned)).map(async name=>{
     const dep=ccc.CellDep.from(config.deps[name]);
@@ -123,7 +131,7 @@ export async function prepareLocalReview(rpc:Rpc, config:Config, owner:string, s
   const reviewed = buildReviewedTransaction({curve:live.curve,cells:inputs,custodyAmount:live.custodyAmount,newRoot:p.new_root,witness,fee,side,quantity},deps,config.genesis,owner);
   if(poolInfo){
     const placeholder=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(cccA.JsonRpcTransformers.transactionFrom(reviewed.transaction)));
-    placeholder.witnesses[4]=ccc.WitnessArgs.from({lock:'0x'+'00'.repeat(omni?85:65)}).toHex();
+    placeholder.witnesses[4]=ccc.WitnessArgs.from({lock:'0x'+'00'.repeat(joy?1000:omni?85:65)}).toHex();
     const pool=await poolInfo as {min_fee_rate:string};
     const rate=BigInt(pool.min_fee_rate)*2n;
     if(rate<2000n||rate>200000n||placeholder.estimateFee(rate)>fee)throw Error('Trade fee is insufficient or outside review bounds');

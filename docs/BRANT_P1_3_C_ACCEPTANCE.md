@@ -1,6 +1,6 @@
 # P1.3-C wallet-connected application acceptance
 
-**Bounded engineering acceptance complete.** PM closeout is pending. PM authorized the original isolated integration from `da89320df9f6ec407500c2d64d732e98d5f5a05f`. The final accepted scope is recorded below.
+**Closed within the demonstrated scope.** PM approved closeout from `e1b7a9f`. The original isolated integration was authorized from `da89320df9f6ec407500c2d64d732e98d5f5a05f`. The final accepted scope is recorded below.
 
 ## Final acceptance checkpoint from `3a04d06`
 
