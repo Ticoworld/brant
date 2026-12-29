@@ -6,6 +6,11 @@ P1.3-C isolated application integration was authorized from `da89320`. The [P1.3
 
 Contract changes and deployments require separate authorization. Public Pudge signing and submission require individual owner approval for each exact transaction. The [direction lock](../BRANT_DIRECTION_LOCK.md) and [engineering rules](../AGENTS.md) govern Phase 1. P1.4 remains queued.
 
+## 2026-12-29 JoyID acceptance
+
+- **Verified on the separate Pudge JQT candidate.** One real JoyID Testnet main key completed rejection without submission, Buy, Sell and independent withdrawal with the Brant application backend offline. Canonical reconciliation found 1 JQT in the JoyID-owned output and zero JQT in that owner's custody entitlement. See the [confirmed withdrawal and retained evidence](P13C_PUDGE_JOYID_CANDIDATE_PLAN.md#confirmed-independent-withdrawal).
+- **Open.** P1.3 remains partial. UTXO Global's legacy Pudge evidence is separate from candidate acceptance. The isolated MetaMask rejection evidence remains inconclusive. P1.4 requires separate authorization.
+
 ## 2026-12-28 JoyID decision
 
 - **Verified.** A real JoyID Testnet main key connected and was bound to the isolated lock. JoyID blocked the isolated Buy's transaction digest in its message-signing flow. The Buy was absent from the node and the 500 CKB funding cell remained live. The connection preview retains the review and disables approval. See the [connection checkpoint](P13C_ISOLATED_STARTUP.md#real-joyid-connection-checkpoint).
