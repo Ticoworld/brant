@@ -6,6 +6,11 @@ P1.3-C isolated application integration was authorized from `da89320`. The [P1.3
 
 Contract changes and deployments require separate authorization. Public Pudge signing and submission require individual owner approval for each exact transaction. The [direction lock](../BRANT_DIRECTION_LOCK.md) and [engineering rules](../AGENTS.md) govern Phase 1. P1.4 remains queued.
 
+## 2026-12-29 UTXO Global candidate settlement
+
+- **Verified on JQT/Pudge.** The installed UTXO Global extension rejected one request, then settled a separately approved Buy and Sell. The Sell reconciled to 18.99 CKB net and a 7 JQT custody entitlement. The standalone review service recovered the committed result after restart. The real browser reload and extension account and network lifecycle checks remain open. [Acceptance evidence](BRANT_P1_3_C_ACCEPTANCE.md#rejection-results-and-unsigned-jqt-buy)
+- **MetaMask.** The owner reported rejecting the isolated review. Independent node checks verified that all five inputs remained live and the reviewed transaction was unknown. The wallet callback was not retained. [Rejection record](BRANT_P1_3_C_ACCEPTANCE.md#rejection-results-and-unsigned-jqt-buy)
+
 ## 2026-12-29 JoyID acceptance
 
 - **Verified on the separate Pudge JQT candidate.** One real JoyID Testnet main key completed rejection without submission, Buy, Sell and independent withdrawal with the Brant application backend offline. Canonical reconciliation found 1 JQT in the JoyID-owned output and zero JQT in that owner's custody entitlement. See the [confirmed withdrawal and retained evidence](P13C_PUDGE_JOYID_CANDIDATE_PLAN.md#confirmed-independent-withdrawal).

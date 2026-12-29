@@ -7,6 +7,7 @@
 | Wallet and market | Trial scope |
 | --- | --- |
 | JoyID Testnet main key on JQT/CKB | Candidate lifecycle verified with one disposable account in desktop Chrome through the hosted raw transaction ceremony. Prepare an operator-led pilot using individual reviews. Confirm the tester's actual account and funding before creating a transaction. [JQT qualification](P13C_PUDGE_JOYID_CANDIDATE_PLAN.md#confirmed-independent-withdrawal) |
+| UTXO Global standard CKB lock on JQT/CKB | Installed extension rejection, Buy and Sell verified on Pudge, with canonical custody and payout reconciliation. Stage this for the operator-led pilot after the remaining real account, network and browser reload checks. [JQT UTXO Global evidence](BRANT_P1_3_C_ACCEPTANCE.md#rejection-results-and-unsigned-jqt-buy) |
 | UTXO Global standard CKB lock on legacy RVK/CKB | Legacy rejection, Buy, Sell and reload reconciliation verified in desktop Chrome. Keep any legacy baseline exercise separately scoped. JQT enrollment depends on the candidate acceptance result. [Legacy wallet evidence](BRANT_P1_3_C_ACCEPTANCE.md#utxo-global-signing-boundary) |
 | MetaMask isolated OmniLock | Retain as isolated P1.3 evidence. Public trial enrollment requires public profile qualification. |
 

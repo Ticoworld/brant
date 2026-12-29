@@ -27,6 +27,10 @@ The owner separately approved and signed the exact UTXO Global JQT Buy. Two Pudg
 
 The new unsigned Sell `0x1ff100aa8c780bac398654cf5e16ab40b13af1b2d74a7d72617611d4a2a7ec6f` sells 1 JQT for 19 CKB gross, 0.01 CKB fee and 18.99 CKB net. It uses the verified Buy successor cells and would return the custody entitlement to 7 JQT. The review is `%LOCALAPPDATA%\Brant-P13C\jqt-utxo-sell-review-1798551333128.json`, SHA-256 `7b24d7d4e3adb60290c4b0293a406cb81e2c278ff84142f3656c35a204a62b51`. Owner approval is pending.
 
+The owner separately approved and signed the exact Sell. Both Pudge nodes reported canonical commitment at block 23,546,965, hash `0x4767566e0c2d22cdcaa8c632af8f6190be7b954326a335b5ea79663651804fe2`. The standard-secp witness, replayed custody proof, live change cell, 18.99 CKB net payout and 7 JQT entitlement reconciled. The receipt is `%LOCALAPPDATA%\Brant-P13C\jqt-utxo-sell-confirmed-1798552044326.json`, SHA-256 `20197e2e2d738cca4b11d95ac4cd12e2ab5011b345b1494edefd32c08a20bbc6`.
+
+After restarting the loopback review service, a fresh HTTP read reconciled the signed receipt and all five live outputs. It returned the canonical block, 18.99 CKB net and 7 JQT in custody. A repeat submission request was stopped by the existing-attempt gate. The browser reload and real extension account and network lifecycle checks remain open. The read-only wallet check on the Sell page requires no signature.
+
 ## Local sessions
 
 | Session | Address | Scope |

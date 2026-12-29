@@ -113,6 +113,25 @@ async function verify(){
   return {genesis:review.genesis,reviewHash:review.hash,checkedAt:new Date().toISOString(),inputOutpoints:review.selected.map(c=>c.outPoint)};
 }
 const send=(res,status,value)=>res.writeHead(status,{'Content-Type':'application/json'}).end(JSON.stringify(value));
+async function reconcileStandardSell(){
+  const recorded=JSON.parse(readFileSync(attempt,'utf8'));
+  assert.equal(recorded.hash,approved);
+  const row=await client.getTransaction(approved);
+  if(row?.status!=='committed')return {state:row?.status??'unknown'};
+  assert.equal(row.transaction.hash(),approved);
+  assert.equal((await client.getHeaderByNumberNoCache(row.blockNumber))?.hash,row.blockHash);
+  const signed=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(recorded.transaction));
+  verifyInitializationSignature(tx,signed,review.selected,fundingIndex,owner.hash());
+  assert.deepEqual(row.transaction.witnesses,signed.witnesses);
+  const outputs=await Promise.all(tx.outputs.map((_,index)=>client.getCellLiveNoCache({txHash:approved,index},true)));
+  for(const [i,cell] of outputs.entries()){
+    assert(cell?.cellOutput.eq(tx.outputs[i])&&cell.outputData===tx.outputsData[i],'Settlement outputs changed');
+  }
+  const proof=Buffer.from(tx.witnesses.at(-1).slice(2),'hex');
+  assert.equal('0x'+proof.subarray(12,44).toString('hex'),owner.hash());
+  return {state:'committed',block:String(row.blockNumber),custody:String(proof.readBigUInt64LE(76)),
+    net:String(BigInt(review.amount)-BigInt(review.fee))};
+}
 createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -123,7 +142,8 @@ createServer(async(req,res)=>{
     if(req.method==='GET'&&req.url==='/review'){
       const attempted=acceptance&&existsSync(attempt);
       if(!attempted)await verify();
-      send(res,200,{...review,rejected:existsSync(evidence),acceptance,attempted});
+      const settlement=attempted&&standard&&review.side==='sell'?await reconcileStandardSell():undefined;
+      send(res,200,{...review,rejected:existsSync(evidence),acceptance,attempted,settlement});
       return;
     }
     if(acceptance&&req.method==='POST'&&req.url==='/submit'&&req.headers.origin===origin){

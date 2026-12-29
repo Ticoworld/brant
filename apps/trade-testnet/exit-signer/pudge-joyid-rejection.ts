@@ -21,6 +21,11 @@ async function submitSigned(signed:ccc.Transaction){
   if(!response.ok)throw Error(result.error);
   status.textContent='Submitted '+result.hash+'. Waiting for canonical confirmation.';
 }
+function utxoSigner(client:ccc.Client){
+  const signer=UtxoGlobal.getUtxoGlobalSigners(client).find(row=>row.signer instanceof UtxoGlobal.SignerCkb)?.signer;
+  if(!(signer instanceof UtxoGlobal.SignerCkb)||typeof signer.provider?.signTransaction!=='function')throw Error('UTXO Global CKB extension unavailable');
+  return signer;
+}
 async function setup(){
   const review=await liveReview();
   const acceptance=review.acceptance===true;
@@ -51,7 +56,28 @@ async function setup(){
   const client=new ccc.ClientPublicTestnet();
   const wallet=new JoyId.CkbSigner(client,acceptance?`Brant JQT ${action}`:'Brant JQT rejection test','','https://testnet.joyid.dev');
   const owner=(await ccc.Address.fromString(review.owner,client)).script;
-  if(review.attempted){status.textContent='A submission attempt was recorded. Await canonical reconciliation.';return;}
+  if(review.attempted){
+    if(standard&&review.settlement?.state==='committed'){
+      status.textContent=`Confirmed in Pudge block ${review.settlement.block}. ${ckb(review.settlement.net)} net. ${review.settlement.custody} JQT in custody.`;
+      const walletStatus=document.createElement('p');
+      walletStatus.setAttribute('role','status');
+      button.after(walletStatus);
+      button.textContent='Check connected UTXO Global account';
+      button.disabled=false;
+      button.onclick=async()=>{
+        try{
+          const signer=utxoSigner(client);
+          if(await signer.provider.getNetwork()!=='nervos_testnet')throw Error('Switch to Pudge Testnet.');
+          if(!await signer.isConnected())throw Error('Connect this site in UTXO Global.');
+          const address=await signer.getRecommendedAddressObj();
+          walletStatus.textContent=address.script.eq(owner)?`Reviewed account connected on Pudge: ${address}.`:`Different account connected: ${address}.`;
+        }catch(error){walletStatus.textContent=error instanceof Error?error.message:'Could not check the wallet account.';}
+      };
+      return;
+    }
+    status.textContent='A submission attempt was recorded. Await canonical reconciliation.';
+    return;
+  }
   if(review.rejected){status.textContent=`${walletName} cancellation recorded. The reviewed transaction did not reach Pudge.`;return;}
   status.textContent=acceptance?`Approved ${action} verified. Review and confirm it in ${walletName}.`:`Ready to open ${walletName}. Reject the transaction signing prompt.`;
   button.disabled=false;
@@ -74,8 +100,7 @@ async function setup(){
         input.outputData=cell.data;
       }
       if(standard){
-        const signer=UtxoGlobal.getUtxoGlobalSigners(client).find(row=>row.signer instanceof UtxoGlobal.SignerCkb)?.signer;
-        if(!(signer instanceof UtxoGlobal.SignerCkb)||typeof signer.provider?.signTransaction!=='function')throw Error('UTXO Global CKB extension unavailable');
+        const signer=utxoSigner(client);
         status.textContent=acceptance?'Connect the reviewed Pudge account.':'Connect the reviewed Pudge account, then reject the transaction signing prompt.';
         await signer.provider.connect();
         const checkAccount=async()=>{
