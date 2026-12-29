@@ -1,6 +1,7 @@
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
 import {JoyId} from '@ckb-ccc/joy-id';
+import {signReviewedJoyIdTransaction} from '../lib/v2-engine/pudge-joyid-candidate.ts';
 
 const button=document.querySelector<HTMLButtonElement>('#open')!;
 const status=document.querySelector('#status')!;
@@ -13,18 +14,26 @@ async function liveReview(){
 }
 async function setup(){
   const review=await liveReview();
+  const acceptance=review.acceptance===true;
+  if(acceptance){
+    document.title='JQT Buy approval';
+    document.querySelector('h1')!.textContent='JQT Buy approval';
+    document.querySelector('#mode')!.textContent='Pudge Testnet · Sign and submit the approved Buy with JoyID.';
+    button.textContent='Open approved Buy in JoyID';
+  }
   for(const [label,value] of [
-    ['Market','JQT / CKB'],['Test order',review.quantity+' JQT for '+ccc.fixedPointToString(BigInt(review.amount))+' CKB'],
+    ['Market','JQT / CKB'],[acceptance?'Order':'Test order',review.quantity+' JQT for '+ccc.fixedPointToString(BigInt(review.amount))+' CKB'],
     ['Fee in review',ccc.fixedPointToString(BigInt(review.fee))+' CKB'],['JoyID owner',review.owner],['Transaction hash',review.hash],
   ]){
     const term=document.createElement('dt'),data=document.createElement('dd');
     term.textContent=label;data.textContent=value;details.append(term,data);
   }
   const client=new ccc.ClientPublicTestnet();
-  const wallet=new JoyId.CkbSigner(client,'Brant JQT rejection test','','https://testnet.joyid.dev');
+  const wallet=new JoyId.CkbSigner(client,acceptance?'Brant JQT Buy':'Brant JQT rejection test','','https://testnet.joyid.dev');
   const owner=(await ccc.Address.fromString(review.owner,client)).script;
+  if(review.attempted){status.textContent='A submission attempt was recorded. Await canonical reconciliation.';return;}
   if(review.rejected){status.textContent='JoyID cancellation recorded. The reviewed transaction did not reach Pudge.';return;}
-  status.textContent='Ready to open JoyID. Cancel the transaction signing prompt.';
+  status.textContent=acceptance?'Approved Buy verified. Review and confirm it in JoyID.':'Ready to open JoyID. Cancel the transaction signing prompt.';
   button.disabled=false;
   button.onclick=async()=>{
     button.disabled=true;
@@ -37,9 +46,9 @@ async function setup(){
     try{
       const current=await liveReview();
       const tx=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(current.transaction));
-      if(tx.hash()!==review.hash||current.hash!==review.hash)throw Error('Review changed');
+      if(tx.hash()!==review.hash||current.hash!==review.hash||current.acceptance!==acceptance||current.attempted)throw Error('Review changed or requires reconciliation');
       if(!await wallet.isConnected()){
-        status.textContent='Confirm the JoyID connection. Then cancel the transaction signing prompt.';
+        status.textContent=acceptance?'Connect the reviewed JoyID account.':'Confirm the JoyID connection. Then cancel the transaction signing prompt.';
         await wallet.connect();
       }
       const [address,text]=await Promise.all([wallet.getAddressObj(),wallet.getIdentity()]);
@@ -54,21 +63,33 @@ async function setup(){
         input.cellOutput=ccc.CellOutput.from(cell);
         input.outputData=cell.data;
       }
-      // The supported raw transaction route handles the owner's full public
-      // lock. This page deliberately has no send, export or signing relay.
       signing=true;
+      if(acceptance){
+        status.textContent='Verify the Buy in JoyID, then confirm with your passkey.';
+        const signed=await signReviewedJoyIdTransaction(wallet,tx,owner,4,async()=>{
+          const next=await liveReview();
+          if(!next.acceptance||next.attempted||next.hash!==review.hash)throw Error('Review changed or requires reconciliation');
+        });
+        const response=await fetch('/submit',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify(cccA.JsonRpcTransformers.transactionFrom(signed))});
+        const result=await response.json();
+        if(!response.ok)throw Error(result.error);
+        status.textContent='Submitted '+result.hash+'. Waiting for canonical confirmation.';
+        return;
+      }
       status.textContent='Cancel the transaction signing prompt in JoyID.';
       await wallet.signOnlyTransaction(tx);
       status.textContent='JoyID returned a signature. It was discarded. Repeat the test and cancel in JoyID.';
       button.disabled=false;
     }catch(error){
       const message=error instanceof Error?error.message:String(error);
-      if(signing&&!localPopupRejected&&/reject|declin|denied|cancel|closed/i.test(message)){
+      if(!acceptance&&signing&&!localPopupRejected&&/reject|declin|denied|cancel|closed/i.test(message)){
         const response=await fetch('/rejection',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hash:review.hash,message})});
         if(response.ok){status.textContent='JoyID cancelled the request. The live inputs are still available.';return;}
       }
-      status.textContent=localPopupRejected?'The browser pop-up request was dismissed. Open the JoyID prompt, allow the pop-up, then cancel inside JoyID.':message;
-      button.disabled=false;
+      status.textContent=localPopupRejected?'The browser pop-up request was dismissed. Open the JoyID prompt again.':message;
+      if(acceptance){try{button.disabled=Boolean((await liveReview()).attempted);}catch{button.disabled=true;}}
+      else button.disabled=false;
     }finally{
       document.removeEventListener('click',trackPopupDecision,true);
     }
