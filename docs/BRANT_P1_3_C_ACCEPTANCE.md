@@ -1,15 +1,15 @@
 # P1.3-C wallet-connected application acceptance
 
-**Status PARTIAL.** PM authorized bounded isolated integration from `da89320df9f6ec407500c2d64d732e98d5f5a05f`. Founder wallet acceptance and the JoyID native lifecycle remain open.
+**Bounded engineering acceptance complete.** PM closeout is pending. PM authorized the original isolated integration from `da89320df9f6ec407500c2d64d732e98d5f5a05f`. The final accepted scope is recorded below.
 
 ## Final acceptance checkpoint from `3a04d06`
 
-| Profile | Retained acceptance | Remaining founder checks |
+| Profile | Retained acceptance | Final status |
 | --- | --- | --- |
 | JoyID Testnet main key on JQT | Rejection, Buy, Sell, canonical reconciliation and backend-off withdrawal. | Complete for this profile. [Canonical evidence](P13C_PUDGE_JOYID_CANDIDATE_PLAN.md#confirmed-independent-withdrawal) |
 | UTXO Global on legacy RVK | Installed extension rejection, Buy, Sell and reload reconciliation. | Retain as legacy evidence. |
-| UTXO Global standard CKB lock on JQT | Previously used Pudge account and its live 4,627.70235882 CKB cell checked. A rejection-only review was prepared from the confirmed JQT market and custody successors, with the Pudge secp dependency included. | Confirm real rejection, account and network lifecycle, separately approve Buy and Sell, then reconcile after reload. |
-| MetaMask isolated OmniLock | Installed extension Buy, Sell and independent withdrawal. | One observed signing rejection with live inputs and no submission. |
+| UTXO Global standard CKB lock on JQT | Installed-extension rejection, separately approved Buy and Sell, canonical payout and custody reconciliation, browser reload on Pudge and account switching. | Complete for the demonstrated local review flow on public Pudge. |
+| MetaMask isolated OmniLock | Installed-extension Buy, Sell and independent withdrawal. Owner-reported signing rejection corroborated by an unknown transaction and five live inputs on the isolated node. | Complete within the isolated scope. The wallet callback was unavailable for the rejection. |
 
 The staged JQT UTXO Global rejection review for 1 JQT at 19 CKB plus 0.01 CKB fee is `0xa237d3b4591ec5a4785314f567aeff660ba6617a54d3572d313b2e81ad75a91f`. The review file is `%LOCALAPPDATA%\Brant-P13C\jqt-utxo-rejection-1798532887551.json`, SHA-256 `56bcacd8616cb795341174639a1ffcc26d0289e78de81e6c01875f1d2ba3eec6`. The loopback server validates live inputs and dependencies and exposes no submission route in this mode.
 
@@ -29,7 +29,13 @@ The new unsigned Sell `0x1ff100aa8c780bac398654cf5e16ab40b13af1b2d74a7d72617611d
 
 The owner separately approved and signed the exact Sell. Both Pudge nodes reported canonical commitment at block 23,546,965, hash `0x4767566e0c2d22cdcaa8c632af8f6190be7b954326a335b5ea79663651804fe2`. The standard-secp witness, replayed custody proof, live change cell, 18.99 CKB net payout and 7 JQT entitlement reconciled. The receipt is `%LOCALAPPDATA%\Brant-P13C\jqt-utxo-sell-confirmed-1798552044326.json`, SHA-256 `20197e2e2d738cca4b11d95ac4cd12e2ab5011b345b1494edefd32c08a20bbc6`.
 
-After restarting the loopback review service, a fresh HTTP read reconciled the signed receipt and all five live outputs. It returned the canonical block, 18.99 CKB net and 7 JQT in custody. A repeat submission request was stopped by the existing-attempt gate. The browser reload and real extension account and network lifecycle checks remain open. The read-only wallet check on the Sell page requires no signature.
+After restarting the loopback review service, a fresh HTTP read reconciled the signed receipt and all five live outputs. It returned the canonical block, 18.99 CKB net and 7 JQT in custody. The existing-attempt gate stopped a repeat submission request. The Sell page provided a read-only wallet check for the browser acceptance step below.
+
+### Browser account switch and reload completed
+
+The supplied Chrome captures show the reviewed Pudge account ending `…ldwps`, the alternate account ending `…g8c5e` flagged as different, and the reviewed account recognized again. All three show canonical block 23,546,965, 18.99 CKB net and 7 JQT in custody for the reviewed Sell. The captures are archived under `%LOCALAPPDATA%\Brant-P13C\jqt-utxo-account-switch-1ff100aa` with SHA-256 values `657d24a8be4476d5af5de113e594e7bad12b5e7b528b0ef8d7218a1e3d53bf33`, `37da0e59c57f4143684882fab582810a47049ceefd10d4d28c4991ef6a20d8cc`, and `a5bfed6d8b4cb1009e0b73d685d9068b1573c1b27ad6abc7146bb062be673511` in capture order. A fresh review read corroborated the settlement. Qualification covers the installed extension on Pudge and the demonstrated switch and reload sequence. Wrong-network and disconnect behavior are supported by fixture regression evidence.
+
+The final production build and typecheck passed at code checkpoint `06a2808`. The final regression run passed curve and capacity accounting, unsigned trade and withdrawal layouts, local review, the UTXO Global adapter, JoyID raw transaction fixtures, production fixture gates, standard-lock witness verification and canonical market replay across restart and chain replacement.
 
 ## Local sessions
 

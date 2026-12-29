@@ -1,20 +1,20 @@
-# Next work order — Phase 1 / P1.3
+# Next work order — Phase 1 / P1.4 review
 
 P1.1 / WO2 and P1.2 / TP03 are closed. The founder accepted combined baseline `1b4c613` on 2026-12-12. See the [milestones](BRANT_MILESTONES.md) and [release evidence](ui-redesign/QUALIFICATION.md).
 
-P1.3-C isolated application integration was authorized from `da89320`. The [P1.3-C acceptance checklist](BRANT_P1_3_C_ACCEPTANCE.md) records the local previews, browser fixture trades, independent recovery preparation and remaining founder-operated checks. P1.3 remains partial.
+P1.3-C engineering acceptance is complete within the scope in the [wallet evidence](BRANT_P1_3_C_ACCEPTANCE.md). Submit that scope to PM for closeout and review the [operator-led Pudge trial plan](BRANT_P1_4_TRIAL_CHECKLIST.md) for separate P1.4 authorization.
 
 Contract changes and deployments require separate authorization. Public Pudge signing and submission require individual owner approval for each exact transaction. The [direction lock](../BRANT_DIRECTION_LOCK.md) and [engineering rules](../AGENTS.md) govern Phase 1. P1.4 remains queued.
 
 ## 2026-12-29 UTXO Global candidate settlement
 
-- **Verified on JQT/Pudge.** The installed UTXO Global extension rejected one request, then settled a separately approved Buy and Sell. The Sell reconciled to 18.99 CKB net and a 7 JQT custody entitlement. The standalone review service recovered the committed result after restart. The real browser reload and extension account and network lifecycle checks remain open. [Acceptance evidence](BRANT_P1_3_C_ACCEPTANCE.md#rejection-results-and-unsigned-jqt-buy)
+- **Verified on JQT/Pudge.** The installed UTXO Global extension rejected one request, then settled a separately approved Buy and Sell. The Sell reconciled to 18.99 CKB net and a 7 JQT custody entitlement. Restart, browser reload and account switching preserved the verified Sell. [Acceptance evidence](BRANT_P1_3_C_ACCEPTANCE.md#browser-account-switch-and-reload-completed)
 - **MetaMask.** The owner reported rejecting the isolated review. Independent node checks verified that all five inputs remained live and the reviewed transaction was unknown. The wallet callback was not retained. [Rejection record](BRANT_P1_3_C_ACCEPTANCE.md#rejection-results-and-unsigned-jqt-buy)
 
 ## 2026-12-29 JoyID acceptance
 
 - **Verified on the separate Pudge JQT candidate.** One real JoyID Testnet main key completed rejection without submission, Buy, Sell and independent withdrawal with the Brant application backend offline. Canonical reconciliation found 1 JQT in the JoyID-owned output and zero JQT in that owner's custody entitlement. See the [confirmed withdrawal and retained evidence](P13C_PUDGE_JOYID_CANDIDATE_PLAN.md#confirmed-independent-withdrawal).
-- **Open.** P1.3 remains partial. UTXO Global's legacy Pudge evidence is separate from candidate acceptance. The isolated MetaMask rejection evidence remains inconclusive. P1.4 requires separate authorization.
+- At the JoyID checkpoint, UTXO Global candidate acceptance and the isolated MetaMask rejection were still pending. The later [wallet checks](BRANT_P1_3_C_ACCEPTANCE.md#final-acceptance-checkpoint-from-3a04d06) record their results. P1.4 requires separate authorization.
 
 ## 2026-12-28 JoyID decision
 
