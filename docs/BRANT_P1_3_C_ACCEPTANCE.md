@@ -17,6 +17,12 @@ The isolated MetaMask rejection review uses the retained `8dadccf6` chain and it
 
 The production build and typecheck passed. Targeted regressions passed for curve and capacity accounting, unsigned transaction and withdrawal layout, local review, pinned candidate publication planning, standard-secp signature and wallet verification, the UTXO Global adapter with a disposable provider, JoyID raw transaction fixtures, production route gating, and canonical history recovery across restarts. The older isolated OmniLock integration check requires its own genesis at port 19234 and was unavailable in this run. The staged rejection review and eventual extension result are separate evidence.
 
+### Rejection results and unsigned JQT Buy
+
+- **UTXO Global on JQT.** The owner rejected the signing prompt. The review server retained the wallet callback “User rejected the request.” An independent Pudge RPC check found the exact review hash unknown and all five inputs live. The callback is retained at `%LOCALAPPDATA%\Brant-P13C\jqt-utxo-rejection-a237d3b4\rejection.json`.
+- **MetaMask isolated OmniLock.** The owner reported rejecting the wallet prompt. Independent RPC found the exact review hash unknown and all five inputs live on the verified isolated genesis. The supplied screenshot shows the correct account and the 21.01 CKB review in the ready state after the reported rejection. The provider callback was not captured. The chain checks for both reviews are retained in `%LOCALAPPDATA%\Brant-P13C\p13-verified-rejection-chain-checks-1798541533197.json`.
+- **Fresh UTXO Global Buy on JQT.** Unsigned transaction `0x6545ad46230c84f4cbe309a83072fc984043fc882e775e2363e9c139d28b22d4` purchases 1 JQT for 19 CKB plus a 0.0099 CKB fee and returns 4,608.69245882 CKB to the reviewed standard-lock account. The distinct hash uses the verified live JQT state and Pudge secp dependency. The review is `%LOCALAPPDATA%\Brant-P13C\jqt-utxo-buy-review-1798541963398.json`, SHA-256 `be5f0e0ff06c5df4265c5acea9def1446af05eb526ab26e95868c73db342f3ed`. The Buy requires separate owner approval before wallet signing.
+
 ## Local sessions
 
 | Session | Address | Scope |
