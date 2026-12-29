@@ -13,11 +13,14 @@ const [,,bundle,reviewFile,approved,digest,identityFile]=process.argv;
 const rawReview=readFileSync(reviewFile);
 const review=JSON.parse(rawReview);
 const acceptance=Boolean(approved);
-const attempt=join(bundle,'buy-attempt.json');
+assert(review.side==='buy'||(acceptance&&review.side==='sell'),'Unsupported JQT review side');
+const attempt=join(bundle,`${review.side}-attempt.json`);
 if(acceptance){
   assert.equal(review.hash,approved);
   assert.equal(createHash('sha256').update(rawReview).digest('hex'),digest);
-  assert(identityFile&&review.rejection?.reviewHash&&review.rejection.reviewHash!==approved,'Expected a separate approved Buy after rejection');
+  assert(identityFile,'Expected a reviewed JoyID identity');
+  if(review.side==='buy')assert(review.rejection?.reviewHash&&review.rejection.reviewHash!==approved,'Expected a separate approved Buy after rejection');
+  else assert(/^0x[0-9a-f]{64}$/.test(review.predecessor)&&review.predecessor!==approved,'Expected a confirmed predecessor Buy');
 }
 const tx=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(review.transaction));
 const client=new ccc.ClientPublicTestnet({url:'https://testnet.ckbapp.dev/',fallbacks:['https://testnet.ckb.dev/'],timeout:15000});
@@ -40,6 +43,15 @@ async function verify(){
   assert(!seen||seen.status==='unknown','Reviewed transaction is already known to the node');
   assert(known?.status==='committed'&&known.transaction.outputs[0].lock.hash()===review.market&&
     (await client.getHeaderByNumberNoCache(known.blockNumber))?.hash===known.blockHash,'JQT market initialization is not canonical');
+  if(review.side==='sell'){
+    const buy=await client.getTransaction(review.predecessor);
+    assert(buy?.status==='committed'&&buy.transaction.hash()===review.predecessor&&
+      (await client.getHeaderByNumberNoCache(buy.blockNumber))?.hash===buy.blockHash,'Predecessor Buy is not canonical');
+    assert(tx.inputs.every((input,i)=>input.previousOutput.txHash===review.predecessor&&input.previousOutput.index===BigInt(i)),
+      'Sell inputs do not match the reviewed Buy outputs');
+    assert.equal(inputs[0].cellOutput.capacity-tx.outputs[0].capacity,BigInt(review.amount),'Reviewed Sell payout changed');
+    assert.equal(tx.outputs[4].capacity-inputs[4].cellOutput.capacity,BigInt(review.amount)-BigInt(review.fee),'Reviewed net Sell payout changed');
+  }
   assert(dependencies.every(Boolean),'A reviewed dependency is unavailable');
   for(const {dep,dataHash} of joy){
     const i=tx.cellDeps.findIndex(d=>d.depType==='code'&&d.outPoint.eq(dep.outPoint));
@@ -77,7 +89,7 @@ createServer(async(req,res)=>{
       return;
     }
     if(acceptance&&req.method==='POST'&&req.url==='/submit'&&req.headers.origin===origin){
-      assert(!existsSync(attempt),'Existing Buy attempt requires reconciliation');
+      assert(!existsSync(attempt),'Existing trade attempt requires reconciliation');
       let body='';
       for await(const chunk of req){body+=chunk;if(body.length>32000)throw Error('Signed response exceeds review size');}
       const signed=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(JSON.parse(body)));
@@ -96,7 +108,7 @@ createServer(async(req,res)=>{
       assert(response.ok,'Pudge validation RPC failed');
       const result=await response.json();
       if(result.error)throw Error(result.error.message);
-      assert(result.result?.cycles,'Pudge did not validate the signed Buy');
+      assert(result.result?.cycles,'Pudge did not validate the signed trade');
       writeFileSync(attempt,JSON.stringify({hash:approved,attemptedAt:new Date().toISOString(),transaction:raw},null,2)+'\n',{flag:'wx'});
       const submitted=await fetch('https://testnet.ckb.dev/',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({jsonrpc:'2.0',id:1,method:'send_transaction',params:[raw,'passthrough']}),signal:AbortSignal.timeout(20000)});

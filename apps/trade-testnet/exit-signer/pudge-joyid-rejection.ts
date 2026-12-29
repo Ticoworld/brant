@@ -15,11 +15,12 @@ async function liveReview(){
 async function setup(){
   const review=await liveReview();
   const acceptance=review.acceptance===true;
+  const action=review.side==='sell'?'Sell':'Buy';
   if(acceptance){
-    document.title='JQT Buy approval';
-    document.querySelector('h1')!.textContent='JQT Buy approval';
-    document.querySelector('#mode')!.textContent='Pudge Testnet · Sign and submit the approved Buy with JoyID.';
-    button.textContent='Open approved Buy in JoyID';
+    document.title=`JQT ${action} approval`;
+    document.querySelector('h1')!.textContent=document.title;
+    document.querySelector('#mode')!.textContent=`Pudge Testnet · Sign and submit the approved ${action} with JoyID.`;
+    button.textContent=`Open approved ${action} in JoyID`;
   }
   for(const [label,value] of [
     ['Market','JQT / CKB'],[acceptance?'Order':'Test order',review.quantity+' JQT for '+ccc.fixedPointToString(BigInt(review.amount))+' CKB'],
@@ -29,11 +30,11 @@ async function setup(){
     term.textContent=label;data.textContent=value;details.append(term,data);
   }
   const client=new ccc.ClientPublicTestnet();
-  const wallet=new JoyId.CkbSigner(client,acceptance?'Brant JQT Buy':'Brant JQT rejection test','','https://testnet.joyid.dev');
+  const wallet=new JoyId.CkbSigner(client,acceptance?`Brant JQT ${action}`:'Brant JQT rejection test','','https://testnet.joyid.dev');
   const owner=(await ccc.Address.fromString(review.owner,client)).script;
   if(review.attempted){status.textContent='A submission attempt was recorded. Await canonical reconciliation.';return;}
   if(review.rejected){status.textContent='JoyID cancellation recorded. The reviewed transaction did not reach Pudge.';return;}
-  status.textContent=acceptance?'Approved Buy verified. Review and confirm it in JoyID.':'Ready to open JoyID. Cancel the transaction signing prompt.';
+  status.textContent=acceptance?`Approved ${action} verified. Review and confirm it in JoyID.`:'Ready to open JoyID. Cancel the transaction signing prompt.';
   button.disabled=false;
   button.onclick=async()=>{
     button.disabled=true;
@@ -65,7 +66,7 @@ async function setup(){
       }
       signing=true;
       if(acceptance){
-        status.textContent='Verify the Buy in JoyID, then confirm with your passkey.';
+        status.textContent=`Verify the ${action} in JoyID, then confirm with your passkey.`;
         const signed=await signReviewedJoyIdTransaction(wallet,tx,owner,4,async()=>{
           const next=await liveReview();
           if(!next.acceptance||next.attempted||next.hash!==review.hash)throw Error('Review changed or requires reconciliation');
