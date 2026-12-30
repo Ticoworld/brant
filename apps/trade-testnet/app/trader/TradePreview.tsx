@@ -126,7 +126,7 @@ export function TradeV2({session, side, setSide}: {
     proposed: zh ? '正在确认' : 'Confirming',
     rechecking: zh ? '正在确认' : 'Confirming',
   };
-  const progress = marketQuery.pendingIncorporation
+  const progress = marketQuery.pendingIncorporation && !marketQuery.error
     ? (zh ? '正在更新市场' : 'Updating market')
     : (trade.busy || trade.pending) && statusLabels[trade.status]
       || (review === 'updating' ? (zh ? '正在准备' : 'Preparing') : '');
@@ -168,7 +168,7 @@ export function TradeV2({session, side, setSide}: {
             disabled={walletOpening || trade.busy || (walletReady && (!canPrepare || review === 'updating'))}
           >
             {omni&&<p className="preview-note break-all">Isolated MetaMask OmniLock (data1). Fund this address only on the isolated CKB chain. Standard CCC MetaMask uses a different CKB address. <strong>{account.address}</strong></p>}
-            {walletReady&&(trade.busy||trade.pending)&&<TradeProgress status={trade.status} zh={zh} uncertain={trade.uncertain}/>}
+            {walletReady&&(trade.busy||trade.pending||trade.status==='confirmed')&&<TradeProgress status={trade.status} zh={zh} uncertain={trade.uncertain}/>}
             {issue && <p role="alert" className="preview-note">{jqt&&account.state==='unsupported'
               ? (zh?'此 Pudge 市场支持 JoyID 测试网主密钥或 UTXO Global CKB 账户。':'Use JoyID Testnet, UTXO Global CKB or a MetaMask EVM account on Pudge.')
               : copy(locale, issue)}</p>}
@@ -179,12 +179,15 @@ export function TradeV2({session, side, setSide}: {
               {catchingUp ? (zh ? '正在重新验证市场状态' : 'Rechecking verified market state')
                 : stale ? (zh ? '正在更新市场数据' : 'Updating market data.')
                 : copy(locale, loading ? 'loading' : 'unavailable')}
+              {marketQuery.error&&<> <button type="button" onClick={()=>void marketQuery.refresh()}>{copy(locale,'retry')}</button></>}
             </p>}
             {walletReady && !jqt && fundingInsufficient && <p role="alert" className="preview-note">{account.eligibleCapacity!=='' && amount!==null && BigInt(account.eligibleCapacity)>=amount+changeCapacity+PUDGE_TRADE_FEE ? (zh?'资金分散在多个 Cell 中，需要一个更大的资金 Cell。':'Funding is split across Cells; this trade needs one larger funding Cell.') : copy(locale, 'insufficientCkb')}</p>}
             {jqt&&!jqtWritesEnabled&&<p role="status" className="preview-note">{zh?'JQT 当前仅供查看。':'JQT trading is disabled on this preview.'}</p>}
             {walletReady&&joy&&!jqt&&<p role="status" className="preview-note">{zh?'JoyID 交易仅适用于 JQT。':'JoyID trading is available on JQT.'}</p>}
             {walletReady&&!omni&&!joy&&!publicOmni&&!jqt&&<PrepareTradingFunds/>}
-            {walletReady && !balanceCurrent && <p className="preview-note">{account.error||copy(locale, 'balanceUnavailable')} <button type="button" onClick={() => void account.refresh()}>{copy(locale, 'retry')}</button></p>}
+            {walletReady && !balanceCurrent && <p className="preview-note">{account.balanceState==='refreshing'
+              ? (zh?'正在验证钱包余额':'Checking wallet balance')
+              : <>{account.error||copy(locale, 'balanceUnavailable')} <button type="button" onClick={() => void account.refresh()}>{copy(locale, 'retry')}</button></>}</p>}
             {walletReady && !buying && holdings === null && <p className="preview-note">
               {copy(locale, position.state === 'unavailable' ? 'holdingsUnavailable' : 'checkingHoldings')}
               {position.state === 'unavailable' && <> <button type="button" onClick={position.retry}>{copy(locale, 'retry')}</button></>}
@@ -197,7 +200,6 @@ export function TradeV2({session, side, setSide}: {
             {trade.uncertain && <p role="status" className="preview-note">{copy(locale, 'unknown')}</p>}
             {trade.pending && (trade.uncertain || trade.error || trade.status === 'rechecking') &&
               <button type="button" onClick={() => void trade.reconcile(false)}>{copy(locale, 'reconcile')}</button>}
-            {trade.pending && !trade.uncertain && <button type="button" onClick={() => void trade.cancelUnsubmitted().catch(()=>{})}>{zh ? '取消未提交审核' : 'Cancel unsubmitted review'}</button>}
             {walletReady && trade.error && <p role="alert" className="preview-note">
               {trade.error} {!trade.pending && <button type="button" onClick={trade.dismissError}>{zh ? '关闭' : 'Dismiss'}</button>}
             </p>}
@@ -229,7 +231,7 @@ export function TradeV2({session, side, setSide}: {
 
 function TradeProgress({status,zh,uncertain}:{status:string;zh:boolean;uncertain:boolean}){
   const steps=zh?['准备','钱包批准','提交','链上确认']:['Prepare','Approve in wallet','Submit','Confirm on-chain'];
-  const at=status==='preparing'?0:status==='awaiting-wallet'?1:status==='broadcasting'?2:3;
+  const at=status==='confirmed'?steps.length:status==='preparing'?0:status==='awaiting-wallet'?1:status==='broadcasting'?2:3;
   return <ol className="trade-progress" aria-label={zh?'交易进度':'Trade progress'}>
     {steps.map((label,index)=><li key={label} data-state={index<at?'done':index===at?(uncertain?'uncertain':'active'):'todo'} aria-current={index===at?'step':undefined}><span aria-hidden="true">{index<at?'✓':index+1}</span>{label}</li>)}
   </ol>;
@@ -287,6 +289,9 @@ function TradeTicket({connect=false, market, balance, balanceCurrent, holdings, 
     </label>
   );
   const netProceeds = amount === null ? null : amount - PUDGE_TRADE_FEE;
+  const unusedBudget=buying&&amount!==null?budget-amount-PUDGE_TRADE_FEE:0n;
+  const nextWholeTotal=buying&&market&&decimals===0&&amount!==null&&unitPrice!==null&&count!==null&&count<BigInt(market.inventory)
+    ?amount+unitPrice+BigInt(market.curve.step)*count+PUDGE_TRADE_FEE:null;
   const ckbWell = (
     <div className="preview-well preview-estimate" key="ckb">
       <span>{zh ? '预计收到' : 'You receive (estimated)'}</span>
@@ -318,14 +323,14 @@ function TradeTicket({connect=false, market, balance, balanceCurrent, holdings, 
         {ckbWell}
       </div>
       <div className="preview-ticket-details">
-        {balance !== null && <p>{balanceCurrent ? (zh ? '最大单笔预算' : 'Maximum single-Cell budget') : (zh ? '上次验证的最大预算' : 'Last verified maximum budget')} <strong>{formatCkb(balance+PUDGE_TRADE_FEE)} CKB</strong></p>}
+        {buying && balance !== null && <p>{balanceCurrent ? (zh ? '最大单笔预算' : 'Maximum single-Cell budget') : (zh ? '上次验证的最大预算' : 'Last verified maximum budget')} <strong>{formatCkb(balance+PUDGE_TRADE_FEE)} CKB</strong></p>}
         {holdings !== null && <p>{zh ? '已验证托管余额' : 'Available token balance'} <strong>{formatTokenAmount(holdings,decimals)} {symbol}</strong></p>}
         <p>{zh ? '当前单价' : 'Price'} <strong>{unitPrice === null ? '—' : formatCkb(unitPrice*scale) + unit}</strong></p>
         <p>{zh ? '平均成交价' : 'Average price'} <strong>{amount === null || count === null ? '—' : formatCkb((amount*scale + count / 2n) / count) + unit}</strong></p>
         <p>{zh ? '价格影响' : 'Price impact'} <strong>{impact === null ? '—' : impact.toLocaleString(zh ? 'zh-CN' : 'en', {maximumFractionDigits: 2}) + '%'}</strong></p>
         {amount !== null && <>
           {buying&&<p>{zh?'实际购买金额':'Purchase cost'} <strong>{formatCkb(amount)} CKB</strong></p>}
-          {buying&&budget>=amount+PUDGE_TRADE_FEE&&<p>{zh?'未使用预算':'Unused purchase budget'} <strong>{formatCkb(budget-amount-PUDGE_TRADE_FEE)} CKB</strong></p>}
+          {buying&&decimals>0&&unusedBudget>0n&&<p>{zh?'未使用预算':'Unused purchase budget'} <strong>{formatCkb(unusedBudget)} CKB</strong></p>}
           <p>{zh ? '网络费用' : 'Network fee'} <strong>{formatCkb(PUDGE_TRADE_FEE)} CKB</strong></p>
           {buying && <p className="preview-total">{zh ? '应付总额' : 'Total to pay'} <strong>{formatCkb(amount + PUDGE_TRADE_FEE)} CKB</strong></p>}
           <details className="preview-funding">
@@ -336,6 +341,13 @@ function TradeTicket({connect=false, market, balance, balanceCurrent, holdings, 
           </details>
         </>}
       </div>
+      {buying&&decimals===0&&amount!==null&&unusedBudget>0n&&<p className="preview-note">{zh
+        ? `${symbol} 只能按整数购买。此次购买 ${quantity} ${symbol}，含手续费共支付 ${formatCkb(amount+PUDGE_TRADE_FEE)} CKB。剩余 ${formatCkb(unusedBudget)} CKB 留在钱包中。`
+        : `${symbol} trades in whole tokens. This buys ${quantity} ${symbol} for ${formatCkb(amount+PUDGE_TRADE_FEE)} CKB including the fee. The remaining ${formatCkb(unusedBudget)} CKB stays in your wallet.`}
+        {nextWholeTotal!==null&&(zh
+          ? ` 买入 ${BigInt(quantity)+1n} ${symbol} 共需 ${formatCkb(nextWholeTotal)} CKB。`
+          : ` Buying ${BigInt(quantity)+1n} ${symbol} would cost ${formatCkb(nextWholeTotal)} CKB including the fee.`)}
+      </p>}
       {highImpact && <div role="status" className="preview-impact-warning">
         <strong>{zh ? '价格影响较高' : 'High price impact'}</strong>
         <p>{zh ? '交易数量越大，成交价格沿曲线变化越多。此笔交易的平均成交价与当前单价相差至少 10%。' : 'This trade size moves along the curve. Its average execution price differs from the current unit price by at least 10%.'}</p>

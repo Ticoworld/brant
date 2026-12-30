@@ -22,7 +22,6 @@ const AccountContext=createContext<AccountValue>({state:'disconnected',balanceSt
 const RESERVED_OUTPOINT=`${PUDGE_GATE2_ANCHOR.txHash.toLowerCase()}:${BigInt(PUDGE_GATE2_ANCHOR.index)}`;
 const REFRESH_MS=30_000;
 const MAX_INDEXER_LAG=6n;
-class IndexerAdvanced extends Error {}
 
 async function checkWallet<T>(operation:Promise<T>,description:string):Promise<T>{
   let timer:ReturnType<typeof setTimeout>|undefined;
@@ -75,8 +74,9 @@ async function readBalance(script:{codeHash:string;hashType:string;args:string},
   const [nodeAfter,indexerAfter,anchor]=await Promise.all([pudgeRpc<{number:string}>('get_tip_header'),pudgeRpc<{block_number:string;block_hash:string}>('get_indexer_tip'),pudgeRpc<string|null>('get_block_hash',[indexerTip.block_number])]);
   const nodeHeightAfter=BigInt(nodeAfter.number);
   if(anchor?.toLowerCase()!==indexedHash||nodeHeightAfter<indexedHeight||nodeHeightAfter-indexedHeight>MAX_INDEXER_LAG)throw Error('Wallet balance index is catching up');
-  if(BigInt(indexerAfter.block_number)>indexedHeight)throw new IndexerAdvanced('Wallet balance index advanced during refresh');
-  if(BigInt(indexerAfter.block_number)!==indexedHeight||indexerAfter.block_hash.toLowerCase()!==indexedHash)throw Error('Wallet balance index changed during refresh');
+  const indexedHeightAfter=BigInt(indexerAfter.block_number);
+  if(indexedHeightAfter<indexedHeight||indexedHeightAfter>nodeHeightAfter||(pages>1&&indexedHeightAfter!==indexedHeight)||
+    (indexedHeightAfter===indexedHeight&&indexerAfter.block_hash.toLowerCase()!==indexedHash))throw Error('Wallet balance index changed during refresh');
   assertWalletFundingAvailable(localStorage,PUDGE_GENESIS,owner);
   const afterReservations=await fundingReservations(PUDGE_GENESIS,owner);
   if(eligible.some(cell=>afterReservations.has(`${cell.out_point.tx_hash.toLowerCase()}:${BigInt(cell.out_point.index)}`)))throw Error('Funding reservations changed during balance refresh');
@@ -165,10 +165,7 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
           return;
         }
         identityVerified=true;
-        const result=await readBalance(script,minimumHeight).catch(error=>{
-          if(error instanceof IndexerAdvanced&&current&&!document.hidden)return readBalance(script,minimumHeight);
-          throw error;
-        });
+        const result=await readBalance(script,minimumHeight);
         if(!current)return;
         const connected=await checkWallet(signer.isConnected(),'rechecking the connection');
         const latest=connected?await checkWallet(signer.getRecommendedAddressObj(),'rechecking the account'):undefined;

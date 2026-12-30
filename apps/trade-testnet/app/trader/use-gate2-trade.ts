@@ -183,43 +183,30 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
       }
       if(!current())return;
       localStorage.setItem(key+':submitted',attempt.txHash);
+      if(!saveTradeSettlement(localStorage,key,raw,height))return;
       const notifiedKey=key+':notified';
       if(localStorage.getItem(notifiedKey)!==attempt.txHash){
         tradeTiming(attempt.txHash,'canonical-confirmation');
         localStorage.setItem(notifiedKey,attempt.txHash);
         toast.success(locale==='zh-CN'?'交易已确认':'Trade confirmed',{id:attempt.txHash});
       }
-      if(!saveTradeSettlement(localStorage,key,raw,height))return;
       // Funding selection independently verifies this committed output's lock,
       // data, capacity and liveness before it can enter a new review.
       changeHint.current={txHash:attempt.txHash,index:'0x4',owner:attempt.owner,genesis:attempt.genesis};
       setInclusion(previous=>previous?.key===key&&previous.hash===attempt.txHash&&previous.height===height?previous:{key,hash:attempt.txHash,height});
       cancelQuote();
       setReceipt(attempt.txHash);setStatus('confirmed');setUncertain(false);
-      prepared.current?.controller.abort();
-      prepared.current=null;
+      setFailure(null);setPending(false);setAttemptRaw('');setRevision(value=>value+1);
       try{
         await incorporate(attempt.txHash);
         tradeTiming(attempt.txHash,'execution-incorporated');
       }catch(error){
         if(currentKey.current===key)toast.error(error instanceof Error?error.message:'Market synchronization failed');
-      }finally{
-        if(currentKey.current===key){
-          setFailure(null);setPending(false);setAttemptRaw('');setRevision(value=>value+1);
-        }
       }
     }catch(error){
       if(current()&&!silent)toast.error('Unable to check trade status',{description:error instanceof Error?error.message:undefined});
     }finally{reconcileLock.current=false;}
   },[account.owner,key,locale,incorporate]);
-  const cancelUnsubmitted=useCallback(async()=>{
-    if(!key)return;
-    const raw=localStorage.getItem(key);if(!raw||localStorage.getItem(key+':submitted'))throw Error('This review may already have been submitted');
-    const attempt=parseTradeAttempt(raw);
-    const row=await pudgeRpc<{tx_status?:{status?:string}}|null>('get_transaction',[attempt.txHash]).catch(()=>null);
-    if(row?.tx_status?.status)throw Error('This review has a chain status and must be reconciled');
-    localStorage.removeItem(key);setPending(false);setAttemptRaw('');setUncertain(false);setStatus('cancelled');setFailure(null);
-  },[key]);
 
   useEffect(()=>{
     let generation=0;
@@ -352,7 +339,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
     }finally{broadcasting.current=false;setBusy(false);}
   },[account.owner,account.state,busy,key,locale,market,signer,preparation,revision,refreshMarket]);
 
-  return {inclusion:inclusion?.key===key?inclusion:null,trade,dismissError,prepareQuote,quoteStatus,quoteError,cancelQuote,cancelUnsubmitted,readiness,busy,pending,uncertain,attemptRaw,reconcile,revision,status,receipt:key?receipt:'',error:failure?.owner===account.owner?failure.message:''};
+  return {inclusion:inclusion?.key===key?inclusion:null,trade,dismissError,prepareQuote,quoteStatus,quoteError,cancelQuote,readiness,busy,pending,uncertain,attemptRaw,reconcile,revision,status,receipt:key?receipt:'',error:failure?.owner===account.owner?failure.message:''};
 }
 
 async function validateReviewedInputs(review:Awaited<ReturnType<typeof prepareLocalReview>>,side:Side,quantity:bigint,amount:bigint){

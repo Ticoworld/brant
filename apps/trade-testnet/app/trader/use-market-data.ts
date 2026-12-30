@@ -18,8 +18,12 @@ function publish(id:string,value:Snapshot){
   for(const listener of listeners.get(id)||[])listener(value);
 }
 
+function includesCommittedTrade(data:MarketData|null,hash:string){
+  return data?.historyState==='verified'&&data.executionPoints?.length===4&&data.history.some(event=>event.hash===hash);
+}
+
 function hasIncorporated(snapshot:Snapshot,hash:string){
-  return !snapshot.error&&!!snapshot.data?.executionVersion&&snapshot.data.incorporatedTrade===hash;
+  return !snapshot.error&&!snapshot.displayOnly&&includesCommittedTrade(snapshot.data,hash);
 }
 
 export function useMarketData(requestedId?:string, requireCanonical=false){
@@ -65,8 +69,9 @@ export function useMarketData(requestedId?:string, requireCanonical=false){
         const latest=readSnapshot(marketId).data;
         if(latest&&body.refreshedAt<latest.refreshedAt)return;
         const pending=readSnapshot(marketId).pendingIncorporation;
-        const incorporated=body.executionVersion&&body.incorporatedTrade===pending;
-        publish(marketId,{pendingIncorporation:incorporated?undefined:pending,data:body as MarketData,loading:false,error:'',lastSuccess:Date.now(),displayOnly:response.headers.get('X-Roveko-State')==='display-snapshot'||(!canonical&&body.historyState!=='verified')});
+        const displayOnly=response.headers.get('X-Roveko-State')==='display-snapshot'||(!canonical&&body.historyState!=='verified');
+        const incorporated=pending&&!displayOnly&&includesCommittedTrade(body as MarketData,pending);
+        publish(marketId,{pendingIncorporation:incorporated?undefined:pending,data:body as MarketData,loading:false,error:'',lastSuccess:Date.now(),displayOnly});
       }catch(cause){
         publish(marketId,{...readSnapshot(marketId),loading:false,error:cause instanceof Error?cause.message:'Market refresh failed'});
       }finally{requests.delete(marketId);}
@@ -89,6 +94,7 @@ export function useMarketData(requestedId?:string, requireCanonical=false){
   },[marketId,refresh,requestMarket,requireCanonical]);
   const data=state.data?.id===marketId&&(!requestedId||requestedId===marketId)?state.data:null;
   return {...state,data,refresh,refreshDisplay,incorporate:useCallback(async(hash:string)=>{
+    if(hasIncorporated(readSnapshot(marketId),hash))return;
     if(marketId!==DEFAULT_MARKET)publish(marketId,{...readSnapshot(marketId),pendingIncorporation:hash});
     for(let attempt=0;attempt<3;attempt++){
       await requestMarket(true,true,hash);
