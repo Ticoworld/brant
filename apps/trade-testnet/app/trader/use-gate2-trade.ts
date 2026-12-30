@@ -83,6 +83,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
       const address=await signer.getRecommendedAddressObj();
       if(active.current!==signer||address.script.hash()!==account.owner)throw Error('Wallet changed during preparation');
       if(market.id===jqtMarket)await jqtWallet(signer,address.script);
+      assertWalletFundingAvailable(localStorage,market.genesis,account.owner);
       const protectedPoints=await fundingReservations(market.genesis,account.owner);
       const signal=controller.signal;
       for(let attempt=0;;attempt++){

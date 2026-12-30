@@ -89,8 +89,10 @@ export function TradeV2({session, side, setSide}: {
   const fundingInsufficient = balanceCurrent && (!account.hasFundingCell || (buying && amount !== null && balance !== null && amount > balance));
   const ownershipInsufficient = !buying && holdings !== null && count > holdings;
   const blocked = !market || !!marketQuery.pendingIncorporation;
-  const canPrepare = walletReady && walletAvailable && balanceCurrent && !blocked && !trade.busy && !trade.pending &&
-    (shared||trade.readiness === 'ready') && amount !== null && !fundingInsufficient &&
+  // JQT's review verifies its own live, unreserved input and the committed custody proof.
+  const fundingReady = jqt || (balanceCurrent && !fundingInsufficient);
+  const canPrepare = walletReady && walletAvailable && fundingReady && !blocked && !trade.busy && !trade.pending &&
+    (shared||trade.readiness === 'ready') && amount !== null &&
     (buying || (holdings !== null && !ownershipInsufficient));
   const review = canPrepare && amount !== null ? trade.quoteStatus(side, count, amount) : '';
   const executionIdentity=JSON.stringify(market?.executionPoints);
@@ -178,7 +180,7 @@ export function TradeV2({session, side, setSide}: {
                 : stale ? (zh ? '正在更新市场数据' : 'Updating market data.')
                 : copy(locale, loading ? 'loading' : 'unavailable')}
             </p>}
-            {walletReady && fundingInsufficient && <p role="alert" className="preview-note">{account.eligibleCapacity!=='' && amount!==null && BigInt(account.eligibleCapacity)>=amount+changeCapacity+PUDGE_TRADE_FEE ? (zh?'资金分散在多个 Cell 中，需要一个更大的资金 Cell。':'Funding is split across Cells; this trade needs one larger funding Cell.') : copy(locale, 'insufficientCkb')}</p>}
+            {walletReady && !jqt && fundingInsufficient && <p role="alert" className="preview-note">{account.eligibleCapacity!=='' && amount!==null && BigInt(account.eligibleCapacity)>=amount+changeCapacity+PUDGE_TRADE_FEE ? (zh?'资金分散在多个 Cell 中，需要一个更大的资金 Cell。':'Funding is split across Cells; this trade needs one larger funding Cell.') : copy(locale, 'insufficientCkb')}</p>}
             {jqt&&!jqtWritesEnabled&&<p role="status" className="preview-note">{zh?'JQT 当前仅供查看。':'JQT trading is disabled on this preview.'}</p>}
             {walletReady&&joy&&!jqt&&<p role="status" className="preview-note">{zh?'JoyID 交易仅适用于 JQT。':'JoyID trading is available on JQT.'}</p>}
             {walletReady&&!omni&&!joy&&!publicOmni&&!jqt&&<PrepareTradingFunds/>}
