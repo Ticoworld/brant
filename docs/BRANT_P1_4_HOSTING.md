@@ -18,6 +18,18 @@ JQT is registered with zero decimals. The deployed curve prices integer raw unit
 
 ## Deployment procedure
 
+### Hosted reservation incident
+
+Deployment `f013a34a-9832-45ff-8341-1caffc4be67a` returned an empty HTTP 403 for `POST /api/v2/launch/funding-reservations` with the preview's own Origin. Railway request `9UuLZVYfSGChjy25_EyJ2g` reproduced it. The service had no `BRANT_LAUNCH_PROOF_ORIGIN`, so the Launch origin guard stopped the request before SQLite or the concurrency limiter. The volume was mounted at `/data` and the database path was `/data/brant/launch.sqlite`.
+
+Deployment `90aa9f5e-2622-42dd-85ae-c2a9444da7a1` moves the trading client to `/api/v2/funding-reservations`. Reads keep the owner and genesis checks and preserve submitted reservations and legacy anchors. Atomic journal startup initializes its shared process connection with WAL, FULL synchronization and a 5-second busy timeout. Cleanup archives expired unsigned reviews on a timer. Readiness probes SQLite and the configured chain genesis. Clients receive an HTTP status, error code and request ID for reservation failures.
+
+Headless Chrome used a simulated UTXO Global provider with public account addresses on the live preview. It used live reservations, balances and proof APIs, enabled Buy and Sell, and verified reload and account switching with no API errors in the passing run. A restart follow-up intermittently stalled on balance verification. Deployment `34d85b4a-287d-4544-bfb3-93916b73b5c1` batches live funding-cell checks and bounds browser RPC waits. The simulation did not sign or submit transactions. The legacy project remains inaccessible from the authorized Railway workspace, so the GitHub push gate remains open.
+
+CCC's Pudge OmniLock `type` identity (`0xf329effd…7752cb`) and the three live executable data hashes match the wallet-v1 source pins. The source explicitly admits Ethereum identity `0x12` with flags `0x00`. JQT's application gate still allows only JoyID main key and UTXO Global standard CKB. The source and live dependencies indicate an integration path with the existing contracts. A public MetaMask trade and withdrawal through that path have yet to be qualified. [Owner profile checks](../labs/trade-v2-token/gate2/wallet-v1/owner_profiles.h)
+
+### Recovery steps
+
 Use a dedicated Railway project and service on the eligible account. Keep legacy services, domains, source integrations, volumes and deployed contracts in place. The JQT deployment is already canonical on Pudge. [Deployment record](P13C_PUDGE_JOYID_CANDIDATE_PLAN.md)
 
 1. Verify the old service's GitHub source settings and record whether autodeploy is disabled before any GitHub push. If the old account is inaccessible, recover access or obtain a current authenticated read of that setting. Configure the new service for explicit deployments with the repository-root Dockerfile, one replica and `/api/health` as its health check. Set these service settings in Railway or its current project IaC, since `railway.toml` is deprecated. Stage only the tracked sources allowed by `.dockerignore` plus the Dockerfile and applicable Railway config. Upload that clean snapshot via `railway up` to the explicit project, environment and service. [Railway GitHub deployment controls](https://docs.railway.com/deployments/github-autodeploys) · [CLI deployment](https://docs.railway.com/cli/up) · [Railway IaC](https://docs.railway.com/infrastructure-as-code)

@@ -10,6 +10,7 @@ apps/trade-testnet/*
 !apps/trade-testnet/next-env.d.ts
 !apps/trade-testnet/postcss.config.mjs
 !apps/trade-testnet/tsconfig.json
+!apps/trade-testnet/instrumentation.ts
 !labs/
 !labs/trade-v2-token/
 !labs/trade-v2-token/gate2/

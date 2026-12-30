@@ -13,7 +13,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'C:/
 try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  let reservationFail=false,stale=false,wrong=false,lag=false,held,release;
- await page.route('**/api/v2/launch/funding-reservations',async route=>{const {owner,genesis}=route.request().postDataJSON();if(reservationFail)return route.fulfill({status:503});return route.fulfill({json:{owner,genesis,points:owner===locks[0].hash()?[`${cells[2].out_point.tx_hash}:0`]:[]}});});
+ await page.route('**/api/v2/funding-reservations',async route=>{const {owner,genesis}=route.request().postDataJSON();if(reservationFail)return route.fulfill({status:503});return route.fulfill({json:{owner,genesis,points:owner===locks[0].hash()?[`${cells[2].out_point.tx_hash}:0`]:[]}});});
  await page.route(/\/api\/v2\/pudge-rpc$|https:\/\/testnet\.ckb\.dev\//,async route=>{
   const request=route.request().postDataJSON();
   const response=async call=>{let result;const p=call.params||[];
@@ -28,7 +28,7 @@ try{
     case 'get_live_cell':{const c=cells.find(c=>c.out_point.tx_hash===p[0].tx_hash);result=p[0].tx_hash===dependency?{status:'live',cell:{data:{content:'0x1234'}}}:c&&!stale?{status:'live',cell:{output:c.output,data:{content:c.output_data}}}:{status:'dead'};break;}
     default:result={objects:[]};
    }return {jsonrpc:'2.0',id:call.id,result};};
-  await route.fulfill({json:Array.isArray(request)?await Promise.all(request.map(response)):await response(request)});
+  await route.fulfill({json:Array.isArray(request)?{result:(await Promise.all(request.map(response))).map(row=>row.result)}:await response(request)});
  });
  await page.addInitScript(addresses=>{let connected=false,current=0;const listeners=new Map();window.fixture={signs:0,accountUnavailable:false,switchAccount(n){current=n;listeners.get('accountsChanged')?.([addresses[n]]);},disconnect(){connected=false;listeners.get('accountsChanged')?.([]);}};window.utxoGlobal={ckbSigner:{connect:async()=>{connected=true;},isConnected:async()=>connected,getNetwork:async()=>'nervos_testnet',getAccount:async()=>{if(window.fixture.accountUnavailable)throw Error('Fixture account unavailable');return [addresses[current]];},getPublicKey:async()=>[],on:(n,f)=>listeners.set(n,f),removeListener:n=>listeners.delete(n),signTransaction:async()=>{window.fixture.signs++;throw Error('Fixture wallet rejection');}}};},addresses);
  await page.goto((process.env.ROVEKO_URL||'http://127.0.0.1:3029')+'/portfolio');
@@ -71,7 +71,7 @@ try{
  await page.getByText('Wallet funding Cell changed during balance refresh').waitFor();
  assert.equal(await balance('Eligible plain CKB capacity').getByText('200 CKB',{exact:true}).count(),0);
  stale=false;reservationFail=true;await page.clock.fastForward(31000);
- await page.getByText('Funding reservations unavailable. Retry before spending.').waitFor();
+ await page.getByText('Funding reservation check failed (HTTP 503, reservation_request_failed).').waitFor();
  assert.equal(await balance('Maximum single-Cell Buy budget').getByText('139 CKB',{exact:true}).count(),0);
  reservationFail=false;
  await page.evaluate(({genesis,owner})=>localStorage.setItem(`brant-consolidation-v1:${genesis}:${owner}`,'{}'),{genesis,owner:locks[1].hash()});

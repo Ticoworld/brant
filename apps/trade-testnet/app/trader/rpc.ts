@@ -18,7 +18,7 @@ export async function pudgeReadBatch(calls:PudgeRead[]){
 }
 
 export async function pudgeRpc<T=any>(method:string,params:unknown[]=[]):Promise<T>{
-  const response=await fetch('/api/v2/pudge-rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({method,params}),cache:'no-store'});
+  const response=await fetch('/api/v2/pudge-rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({method,params}),cache:'no-store',signal:AbortSignal.timeout(17000)});
   const body=await response.json();if(!response.ok)throw Error(body.error||'Pudge RPC unavailable');return body.result as T;
 }
 

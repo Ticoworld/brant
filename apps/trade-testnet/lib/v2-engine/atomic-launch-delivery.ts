@@ -1,4 +1,5 @@
 import {DatabaseSync} from 'node:sqlite';
+import {isAbsolute} from 'node:path';
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
 import {verifyInitializationSignature} from './initialization-signature.ts';
@@ -21,15 +22,19 @@ type Publication={
 };
 const verifiedPublications=new Map<string,{raw:string;publication:Publication}>();
 
-/** Durable atomic delivery in the application's existing SQLite database. All
- * transitions compare the immutable snapshot, including unknown submissions. */
-export function openAtomicLaunchDelivery(path:string,rpc:Rpc){
- const db=new DatabaseSync(path);db.exec(`PRAGMA busy_timeout=5000;
+const configuredDatabases = globalThis as typeof globalThis & {brantAtomicDatabases?: Map<string, DatabaseSync>};
+
+function initializeAtomicDatabase(db: DatabaseSync) {
+ db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
  CREATE TABLE IF NOT EXISTS atomic_launch_delivery(market TEXT PRIMARY KEY,tx_hash TEXT UNIQUE NOT NULL,snapshot TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS atomic_launch_funding(point TEXT PRIMARY KEY,market TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS atomic_launch_review_history(review_id TEXT PRIMARY KEY,market TEXT NOT NULL,snapshot TEXT NOT NULL,reason TEXT NOT NULL,recorded_at INTEGER NOT NULL);`);
  // Adopt old unsigned reviews once; never rewrite submitted or published data.
  db.prepare("UPDATE atomic_launch_delivery SET snapshot=json_set(snapshot,'$.reviewId',tx_hash,'$.expiresAt',?) WHERE json_extract(snapshot,'$.state')='reviewed' AND json_extract(snapshot,'$.signed') IS NULL AND json_extract(snapshot,'$.expiresAt') IS NULL").run(Date.now()+15*60*1000);
+ cleanupExpiredReviews(db);
+}
+
+function cleanupExpiredReviews(db: DatabaseSync) {
  db.exec('BEGIN IMMEDIATE');try{
   const expired=db.prepare("SELECT market,snapshot FROM atomic_launch_delivery WHERE json_extract(snapshot,'$.state')='reviewed' AND json_extract(snapshot,'$.signed') IS NULL AND json_extract(snapshot,'$.expiresAt')<=?").all(Date.now());
   for(const row of expired){
@@ -39,7 +44,40 @@ export function openAtomicLaunchDelivery(path:string,rpc:Rpc){
    db.prepare('DELETE FROM atomic_launch_funding WHERE market=?').run(row.market);
   }
   db.exec('COMMIT');
- }catch(error){db.exec('ROLLBACK');db.close();throw error;}
+ }catch(error){db.exec('ROLLBACK');throw error;}
+}
+
+export function configuredAtomicDatabase(): DatabaseSync {
+ const path=process.env.BRANT_LAUNCH_SQLITE_PATH;
+ if(!path || !isAbsolute(path))throw Error('Configure an absolute persistent BRANT_LAUNCH_SQLITE_PATH');
+ const databases=configuredDatabases.brantAtomicDatabases ??= new Map<string, DatabaseSync>();
+ const existing=databases.get(path);
+ if(existing)return existing;
+ const db=new DatabaseSync(path);
+ try{initializeAtomicDatabase(db);}catch(error){db.close();throw error;}
+ databases.set(path,db);
+ const cleanup=setInterval(()=>{
+  try{cleanupExpiredReviews(db);}catch(error){console.error('Atomic reservation cleanup failed',error);}
+ },60_000);
+ cleanup.unref();
+ return db;
+}
+
+export function readFundingReservations(db: DatabaseSync,genesis:string,owner:string){
+   if(!/^0x[0-9a-f]{64}$/.test(genesis)||!/^0x[0-9a-f]{64}$/.test(owner))throw Error('Invalid funding reservation identity');
+   const rows=db.prepare("SELECT f.point FROM atomic_launch_funding f JOIN atomic_launch_delivery d ON f.market=d.market WHERE json_extract(d.snapshot,'$.genesis')=? AND json_extract(d.snapshot,'$.owner')=? AND json_extract(d.snapshot,'$.state') IN ('reviewed','submitted')").all(genesis,owner);
+   const points=rows.map(row=>String(row.point).slice(genesis.length+1));
+   if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shared_launch'").get()){
+    points.push(...db.prepare("SELECT anchor_key FROM shared_launch WHERE anchor_key LIKE ? AND json_extract(journal,'$.owner')=?").all(genesis+':%',owner).map(row=>String(row.anchor_key).slice(genesis.length+1)));
+   }
+   return [...new Set(points)];
+}
+
+/** Compare each transition against the immutable snapshot, including unknown submissions. */
+export function openAtomicLaunchDelivery(path:string,rpc:Rpc){
+ const configured=path===process.env.BRANT_LAUNCH_SQLITE_PATH;
+ const db=configured?configuredAtomicDatabase():new DatabaseSync(path);
+ if(!configured){try{initializeAtomicDatabase(db);}catch(error){db.close();throw error;}}
  function load(market:string){const row=db.prepare('SELECT snapshot FROM atomic_launch_delivery WHERE market=?').get(market);if(typeof row?.snapshot!=='string')throw Error('Atomic review unavailable');return {raw:row.snapshot,value:JSON.parse(row.snapshot) as Snapshot};}
  function save(market:string,raw:string,value:Snapshot){if(db.prepare('UPDATE atomic_launch_delivery SET snapshot=? WHERE market=? AND snapshot=?').run(encode(value),market,raw).changes!==1)throw Error('Atomic session changed concurrently');}
  function inputs(value:Snapshot):Inputs{return value.inputs.map(raw=>{const c=raw as Inputs[number];return {...c,capacity:BigInt(c.capacity)};});}
@@ -54,20 +92,12 @@ export function openAtomicLaunchDelivery(path:string,rpc:Rpc){
    return {version:1,genesis:value.genesis,market,owner,token:signed.outputs[0].type!.hash(),metadata,receipt,transactionHash:signed.hash()};
  }
  return {
-  close:()=>db.close(),
+  close:()=>{if(!configured)db.close();},
   protectedLegacyAnchors(genesis:string){
    if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shared_launch'").get())return [];
    return db.prepare('SELECT anchor_key FROM shared_launch WHERE anchor_key LIKE ?').all(genesis+':%').map(row=>String(row.anchor_key).slice(genesis.length+1));
   },
-  fundingReservations(genesis:string,owner:string){
-   if(!/^0x[0-9a-f]{64}$/.test(genesis)||!/^0x[0-9a-f]{64}$/.test(owner))throw Error('Invalid funding reservation identity');
-   const rows=db.prepare("SELECT f.point FROM atomic_launch_funding f JOIN atomic_launch_delivery d ON f.market=d.market WHERE json_extract(d.snapshot,'$.genesis')=? AND json_extract(d.snapshot,'$.owner')=? AND json_extract(d.snapshot,'$.state') IN ('reviewed','submitted')").all(genesis,owner);
-   const points=rows.map(row=>String(row.point).slice(genesis.length+1));
-   if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shared_launch'").get()){
-    points.push(...db.prepare("SELECT anchor_key FROM shared_launch WHERE anchor_key LIKE ? AND json_extract(journal,'$.owner')=?").all(genesis+':%',owner).map(row=>String(row.anchor_key).slice(genesis.length+1)));
-   }
-   return [...new Set(points)];
-  },
+  fundingReservations:(genesis:string,owner:string)=>readFundingReservations(db,genesis,owner),
   cancel(market:string,owner:string,expectedReviewId:unknown){
    db.exec('BEGIN IMMEDIATE');try{
     const {raw,value}=load(market);

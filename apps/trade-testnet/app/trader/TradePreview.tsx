@@ -166,7 +166,12 @@ export function TradeV2({session, side, setSide}: {
           >
             {omni&&<p className="preview-note break-all">Isolated MetaMask OmniLock (data1). Fund this address only on the isolated CKB chain. Standard CCC MetaMask uses a different CKB address. <strong>{account.address}</strong></p>}
             {walletReady&&(trade.busy||trade.pending)&&<TradeProgress status={trade.status} zh={zh} uncertain={trade.uncertain}/>}
-            {issue && <p role="alert" className="preview-note">{copy(locale, issue)}</p>}
+            {issue && <p role="alert" className="preview-note">{jqt&&account.state==='unsupported'
+              ? (zh?'此 Pudge 市场支持 JoyID 测试网主密钥或 UTXO Global CKB 账户。':'This Pudge market supports JoyID Testnet main keys and UTXO Global CKB accounts.')
+              : copy(locale, issue)}</p>}
+            {jqt&&jqtWritesEnabled&&!walletReady&&!issue&&<p className="preview-note">
+              {zh?'请在钱包选择器中选择 JoyID 测试网或 UTXO Global CKB。':'Choose JoyID Testnet or UTXO Global CKB in the wallet picker.'}
+            </p>}
             {blocked && !progress && <p role="status" className="preview-note">
               {catchingUp ? (zh ? '正在重新验证市场状态' : 'Rechecking verified market state')
                 : stale ? (zh ? '正在更新市场数据' : 'Updating market data.')

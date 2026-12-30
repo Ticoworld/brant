@@ -3,7 +3,7 @@
 import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {useCcc,useSigner} from '@ckb-ccc/connector-react';
 import {ccc} from '@ckb-ccc/core';
-import {supportedLock,PUDGE_GENESIS,pudgeRpc,type RpcCell} from './rpc';
+import {supportedLock,PUDGE_GENESIS,pudgeReadBatch,pudgeRpc,type RpcCell} from './rpc';
 import {changeCapacity,isPinnedOmniLock} from '../../lib/v2-engine/isolated-omnilock';
 import {deriveTradeFunding,PUDGE_TRADE_FEE} from '../../lib/v2-engine/market-capacity.ts';
 import {PUDGE_GATE2_ANCHOR} from '../../lib/v2-engine/pudge-public-registry.ts';
@@ -53,7 +53,7 @@ async function readBalance(script:{codeHash:string;hashType:string;args:string},
   let eligibleCapacity=0n;
   for(let offset=0;offset<eligible.length;offset+=8){
     const batch=eligible.slice(offset,offset+8);
-    const checked=await Promise.all(batch.map(cell=>pudgeRpc<{status:string;cell?:{output:RpcCell['output'];data:{content:string}}}>('get_live_cell',[cell.out_point,true])));
+    const checked=await pudgeReadBatch(batch.map(cell=>({method:'get_live_cell',params:[cell.out_point,true]}))) as {status:string;cell?:{output:RpcCell['output'];data:{content:string}}}[];
     for(let i=0;i<batch.length;i++){
       const proposal=batch[i],live=checked[i];
       if(live?.status!=='live'||!live.cell||!matchesLock(live.cell.output.lock)||live.cell.output.type||live.cell.data.content!=='0x'||BigInt(live.cell.output.capacity)!==BigInt(proposal.output.capacity))throw Error('Wallet funding Cell changed during balance refresh');
