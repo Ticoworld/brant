@@ -7,6 +7,7 @@ import type { Cell } from './transaction.ts';
 import {jqtMarket,pudgeJoyIdCandidateCodes} from './pudge-joyid-candidate-codes.ts';
 import {PUDGE_GATE2_GENESIS} from './pudge-public-registry.ts';
 import {isPudgeJoyIdMainKey,resolvePudgeJoyIdCandidate} from './pudge-joyid-candidate.ts';
+import {isPudgeOmniLock,resolvePudgeOmniDeps} from './pudge-omnilock.ts';
 import {changeCapacity} from './isolated-omnilock.ts';
 type Rpc = (method:string,params:unknown[])=>Promise<unknown>;
 type Config = {genesis:string;funding?:{txHash:string;index:string};deps:Record<string,ccc.CellDepLike>;format?:string;scripts?:Record<string,ccc.ScriptLike>};
@@ -23,7 +24,8 @@ export async function prepareWithdrawal(rpc:Rpc, config:Config, owner:string, qu
     if(!config.scripts||body.token!==ccc.Script.from(config.scripts.token).hash()||body.market!==ccc.Script.from(config.scripts.market).hash())throw Error('Withdrawal market identity mismatch');
     const jqt=config.genesis===PUDGE_GATE2_GENESIS&&body.market===jqtMarket;
     const joy=Boolean(walletLock&&isPudgeJoyIdMainKey(walletLock));
-    if(joy&&(!jqt||!walletClient))throw Error('JoyID withdrawal requires the verified JQT market');
+    const omni=Boolean(walletLock&&isPudgeOmniLock(walletLock));
+    if((joy||omni)&&(!jqt||!walletClient))throw Error('This wallet requires the verified JQT contract profile');
     if(!body.manifest||['market','marker','owner','custody','custodyMarker','token'].some(name=>ccc.Script.from(config.scripts![name]).hash()!==ccc.Script.from(body.manifest.scripts[name]).hash()))throw Error('Withdrawal proof script identity mismatch');
     if(!p.tip_outpoint?.tx_hash||!p.tip_outpoint?.index||!p.old_root||!p.new_root||typeof p.witness!=='string'||!config.scripts)throw Error('Pudge withdrawal proof is incomplete');
     const [genesis,points]=await Promise.all([rpc('get_block_hash',['0x0']),discoverCustodyPair(rpc,p.tip_outpoint)]);if(typeof genesis!=='string'||genesis.toLowerCase()!==config.genesis.toLowerCase())throw Error('Wrong Pudge network');
@@ -44,7 +46,7 @@ export async function prepareWithdrawal(rpc:Rpc, config:Config, owner:string, qu
       if(dep.depType!=='code'||row.status!=='live'||!row.cell||ccc.hashCkb(row.cell.data.content).toLowerCase()!==expected)throw Error(`Unverified ${name} dependency`);
     }));
     const ownerScript=walletLock;
-    if(!ownerScript||(!joy&&(ownerScript.codeHash!=='0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8'||ownerScript.hashType!=='type'||ownerScript.args.length!==42)))throw Error('Withdrawal requires a supported CKB wallet');
+    if(!ownerScript||(!joy&&!omni&&(ownerScript.codeHash!=='0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8'||ownerScript.hashType!=='type'||ownerScript.args.length!==42)))throw Error('Withdrawal requires a supported CKB wallet');
     if(ownerScript.hash().toLowerCase()!==owner.toLowerCase())throw Error('Withdrawal requires a supported standard CKB wallet');
     const tokenType=ccc.Script.from(config.scripts.token);
     const rpcScript=(script:ccc.Script)=>({code_hash:script.codeHash,hash_type:script.hashType,args:script.args});
@@ -69,7 +71,7 @@ export async function prepareWithdrawal(rpc:Rpc, config:Config, owner:string, qu
     }
     const secp={outPoint:{txHash:secpHash,index:'0x0'},depType:'depGroup'} as const;
     const funding=await selectTradeFunding(rpc,ownerScript,minimum+changeCapacity(ownerScript),fundingHint,protectedPoints,config.genesis,jqt?jqtMarket:undefined);
-    const walletDeps=joy?(await resolvePudgeJoyIdCandidate(walletClient!)).map(({dep})=>dep):[secp];
+    const walletDeps=joy?(await resolvePudgeJoyIdCandidate(walletClient!)).map(({dep})=>dep):omni?await resolvePudgeOmniDeps(walletClient!):[secp];
     const review=buildWithdrawal([...cells,funding],quantity,p.new_root,p.witness,1_000_000n,[...walletDeps,config.deps.custody_smt,config.deps.custody_marker,config.deps.xudt],config.genesis,owner);
     return {...review,externalAfter:externalBalance+quantity,internalAfter:BigInt(p.owner.balance)-quantity,inputs:[...cells,funding] as [Cell,Cell,Cell]};
   }

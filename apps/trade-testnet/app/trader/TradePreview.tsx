@@ -51,9 +51,10 @@ export function TradeV2({session, side, setSide}: {
   const buying = side === 'buy';
   const omni=account.profile==='isolated-omnilock';
   const joy=account.profile==='joyid-main';
+  const publicOmni=account.profile==='pudge-omnilock';
   const jqt=market?.id===jqtMarket;
-  const walletAvailable=jqt?jqtWritesEnabled:!joy;
-  const changeCapacity=PUDGE_TRADE_CHANGE_CAPACITY+(omni||joy?200_000_000n:0n);
+  const walletAvailable=jqt?jqtWritesEnabled:!joy&&!publicOmni;
+  const changeCapacity=PUDGE_TRADE_CHANGE_CAPACITY+(omni||joy||publicOmni?200_000_000n:0n);
   let budgetAmount=0n;
   try{budgetAmount=parseCkb(budget);}catch{}
   let sellRaw=0n;
@@ -167,10 +168,10 @@ export function TradeV2({session, side, setSide}: {
             {omni&&<p className="preview-note break-all">Isolated MetaMask OmniLock (data1). Fund this address only on the isolated CKB chain. Standard CCC MetaMask uses a different CKB address. <strong>{account.address}</strong></p>}
             {walletReady&&(trade.busy||trade.pending)&&<TradeProgress status={trade.status} zh={zh} uncertain={trade.uncertain}/>}
             {issue && <p role="alert" className="preview-note">{jqt&&account.state==='unsupported'
-              ? (zh?'此 Pudge 市场支持 JoyID 测试网主密钥或 UTXO Global CKB 账户。':'This Pudge market supports JoyID Testnet main keys and UTXO Global CKB accounts.')
+              ? (zh?'此 Pudge 市场支持 JoyID 测试网主密钥或 UTXO Global CKB 账户。':'Use JoyID Testnet, UTXO Global CKB or a MetaMask EVM account on Pudge.')
               : copy(locale, issue)}</p>}
             {jqt&&jqtWritesEnabled&&!walletReady&&!issue&&<p className="preview-note">
-              {zh?'请在钱包选择器中选择 JoyID 测试网或 UTXO Global CKB。':'Choose JoyID Testnet or UTXO Global CKB in the wallet picker.'}
+              {zh?'请在钱包选择器中选择 JoyID 测试网或 UTXO Global CKB。':'Choose JoyID Testnet, UTXO Global CKB or MetaMask in the wallet picker.'}
             </p>}
             {blocked && !progress && <p role="status" className="preview-note">
               {catchingUp ? (zh ? '正在重新验证市场状态' : 'Rechecking verified market state')
@@ -180,7 +181,7 @@ export function TradeV2({session, side, setSide}: {
             {walletReady && fundingInsufficient && <p role="alert" className="preview-note">{account.eligibleCapacity!=='' && amount!==null && BigInt(account.eligibleCapacity)>=amount+changeCapacity+PUDGE_TRADE_FEE ? (zh?'资金分散在多个 Cell 中，需要一个更大的资金 Cell。':'Funding is split across Cells; this trade needs one larger funding Cell.') : copy(locale, 'insufficientCkb')}</p>}
             {jqt&&!jqtWritesEnabled&&<p role="status" className="preview-note">{zh?'JQT 当前仅供查看。':'JQT trading is disabled on this preview.'}</p>}
             {walletReady&&joy&&!jqt&&<p role="status" className="preview-note">{zh?'JoyID 交易仅适用于 JQT。':'JoyID trading is available on JQT.'}</p>}
-            {walletReady&&!omni&&!joy&&!jqt&&<PrepareTradingFunds/>}
+            {walletReady&&!omni&&!joy&&!publicOmni&&!jqt&&<PrepareTradingFunds/>}
             {walletReady && !balanceCurrent && <p className="preview-note">{account.error||copy(locale, 'balanceUnavailable')} <button type="button" onClick={() => void account.refresh()}>{copy(locale, 'retry')}</button></p>}
             {walletReady && !buying && holdings === null && <p className="preview-note">
               {copy(locale, position.state === 'unavailable' ? 'holdingsUnavailable' : 'checkingHoldings')}
@@ -199,7 +200,7 @@ export function TradeV2({session, side, setSide}: {
               {trade.error} {!trade.pending && <button type="button" onClick={trade.dismissError}>{zh ? '关闭' : 'Dismiss'}</button>}
             </p>}
           </TradeTicket>
-          {market&&!jqt&&!joy&&<BatchBuyPanel market={market} onConfirmed={async hash=>{
+          {market&&!jqt&&!joy&&!publicOmni&&<BatchBuyPanel market={market} onConfirmed={async hash=>{
             await Promise.all([marketQuery.incorporate(hash),account.refresh()]);
           }}/>}
             <section className="preview-card preview-state" aria-labelledby="preview-state-title">

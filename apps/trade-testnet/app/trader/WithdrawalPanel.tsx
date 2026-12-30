@@ -9,6 +9,7 @@ import {prepareWithdrawal} from '../../lib/v2-engine/withdrawal-review.ts';
 import {verifyInitializationSignature} from '../../lib/v2-engine/initialization-signature.ts';
 import {jqtMarket,pudgeJoyIdCandidateCodes} from '../../lib/v2-engine/pudge-joyid-candidate-codes.ts';
 import {jqtWallet,jqtWritesEnabled,signJqtReview} from '../../lib/v2-engine/jqt-wallet.ts';
+import {pudgeOmniCode} from '../../lib/v2-engine/pudge-omnilock';
 import {pudgeJoyIdCodeHash} from '../../lib/v2-engine/pudge-joyid-candidate.ts';
 import {changeCapacity} from '../../lib/v2-engine/isolated-omnilock.ts';
 import {PUDGE_TRADE_FEE} from '../../lib/v2-engine/market-capacity.ts';
@@ -147,6 +148,8 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
   // Only the lock size matters for the funding estimate. The review uses the actual wallet lock.
   const wallet=ccc.Script.from(account.profile==='joyid-main'
     ?{codeHash:pudgeJoyIdCodeHash,hashType:'type',args:'0x0001'+'00'.repeat(20)}
+    :account.profile==='pudge-omnilock'?
+    {codeHash:pudgeOmniCode,hashType:'type',args:'0x12'+'00'.repeat(21)}
     :{codeHash:'0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8',hashType:'type',args:'0x'+'00'.repeat(20)});
   const overhead=changeCapacity(wallet)+PUDGE_TRADE_FEE;
   let requiredFunding=0n;

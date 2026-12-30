@@ -75,9 +75,13 @@ export class IsolatedOmniClient extends ccc.ClientPublicTestnet {
 }
 
 export async function verifyIsolatedOmniSignature(reviewed:ccc.Transaction,signed:ccc.Transaction,owner:ccc.Script,index:number,client:ccc.Client){
-  if(!isIsolatedOmni(owner,isolatedOmni.genesis)||await client.getHeaderByNumber(0).then(h=>h?.hash)!==isolatedOmni.genesis||
-    signed.hash()!==reviewed.hash()||signed.witnesses.length!==reviewed.witnesses.length||
-    signed.witnesses.some((w,i)=>i!==index&&w!==reviewed.witnesses[i]))throw Error('Wallet changed the isolated transaction review');
+  if(!isIsolatedOmni(owner,isolatedOmni.genesis)||await client.getHeaderByNumber(0).then(h=>h?.hash)!==isolatedOmni.genesis)throw Error('Unexpected isolated OmniLock identity');
+  await verifyOmniSignature(reviewed,signed,owner,index,client);
+}
+
+export async function verifyOmniSignature(reviewed:ccc.Transaction,signed:ccc.Transaction,owner:ccc.Script,index:number,client:ccc.Client){
+  if(signed.hash()!==reviewed.hash()||signed.witnesses.length!==reviewed.witnesses.length||
+    signed.witnesses.some((w,i)=>i!==index&&w!==reviewed.witnesses[i]))throw Error('Wallet changed the OmniLock transaction review');
   const witness=signed.getWitnessArgs(index),original=reviewed.getWitnessArgs(index);
   const lock=witness?.lock;
   if(!lock||!/^0x5500000010000000550000005500000041000000[0-9a-f]{130}$/i.test(lock)||

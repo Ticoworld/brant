@@ -11,17 +11,27 @@ import type {FundingHint} from '../../lib/v2-engine/multi-funding.ts';
 import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending.ts';
 import {fundingReservations} from '../../lib/v2-engine/funding-reservations-client.ts';
 import {isPudgeJoyIdMainKey} from '../../lib/v2-engine/pudge-joyid-candidate.ts';
+import {isPudgeOmniLock} from '../../lib/v2-engine/pudge-omnilock';
 import {jqtWritesEnabled} from '../../lib/v2-engine/jqt-wallet.ts';
 
 type State='disconnected'|'connecting'|'connection-timeout'|'connection-rejected'|'checking'|'ready'|'wrong-network'|'unsupported'|'error';
 type BalanceState='idle'|'refreshing'|'ready'|'indexer-lag'|'error';
-type AccountValue={state:State;balanceState:BalanceState;address:string;owner:string;profile?:'isolated-omnilock'|'joyid-main';totalCapacity:string;eligibleCapacity:string;availableToTrade:string;fundingHint?:FundingHint;hasFundingCell:boolean;error:string;connect:()=>void;refresh:(minimumHeight?:bigint)=>Promise<void>};
+type AccountValue={state:State;balanceState:BalanceState;address:string;owner:string;profile?:'isolated-omnilock'|'joyid-main'|'pudge-omnilock';totalCapacity:string;eligibleCapacity:string;availableToTrade:string;fundingHint?:FundingHint;hasFundingCell:boolean;error:string;connect:()=>void;refresh:(minimumHeight?:bigint)=>Promise<void>};
 const emptyBalance={totalCapacity:'',eligibleCapacity:'',availableToTrade:'',hasFundingCell:false,fundingHint:undefined as FundingHint|undefined};
 const AccountContext=createContext<AccountValue>({state:'disconnected',balanceState:'idle',address:'',owner:'',...emptyBalance,error:'',connect:()=>{},refresh:async()=>{}});
 const RESERVED_OUTPOINT=`${PUDGE_GATE2_ANCHOR.txHash.toLowerCase()}:${BigInt(PUDGE_GATE2_ANCHOR.index)}`;
 const REFRESH_MS=30_000;
 const MAX_INDEXER_LAG=6n;
 class IndexerAdvanced extends Error {}
+
+async function checkWallet<T>(operation:Promise<T>,description:string):Promise<T>{
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{
+    return await Promise.race([operation,new Promise<never>((_,reject)=>{
+      timer=setTimeout(()=>reject(Error(`Wallet timed out while ${description}.`)),8000);
+    })]);
+  }finally{clearTimeout(timer);}
+}
 
 async function readBalance(script:{codeHash:string;hashType:string;args:string},minimumHeight:bigint){
   const owner=ccc.Script.from(script as ccc.ScriptLike).hash();
@@ -127,28 +137,29 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
     }
     finishConnection();
     setIdentity({state:'checking',address:'',owner:'',error:''});
-    const update=async()=>{
-      if(!current||document.hidden)return;
+    const update=async(manual:boolean)=>{
+      if(!current||(!manual&&document.hidden))return;
       let identityVerified=false;
       setBalance(previous=>({...previous,state:'refreshing',error:''}));
       try{
-        if(!await signer.isConnected()){
+        if(!await checkWallet(signer.isConnected(),'checking the connection')){
           if(current)setIdentity({state:'disconnected',address:'',owner:'',error:''});
           verifiedOwner='';
           if(current)setBalance({...emptyBalance,state:'idle',error:''});
           return;
         }
         const [account,genesis,rpcGenesis]=await Promise.all([
-          signer.getRecommendedAddressObj(),signer.client.getHeaderByNumber(0),pudgeRpc<string>('get_block_hash',['0x0']),
+          checkWallet(signer.getRecommendedAddressObj(),'reading the account'),checkWallet(signer.client.getHeaderByNumber(0),'checking the network'),pudgeRpc<string>('get_block_hash',['0x0']),
         ]);
         if(!current)return;
         const script=account.script,owner=script.hash(),address=account.toString();
         const joy=jqtWritesEnabled&&signer.signType===ccc.SignerSignType.JoyId&&isPudgeJoyIdMainKey(script);
+        const omni=jqtWritesEnabled&&signer.signType===ccc.SignerSignType.EvmPersonal&&signer.type===ccc.SignerType.EVM&&isPudgeOmniLock(script);
         const state=genesis?.hash?.toLowerCase()!==PUDGE_GENESIS||rpcGenesis?.toLowerCase()!==PUDGE_GENESIS
-          ?'wrong-network':supportedLock(script)||joy?'ready':'unsupported';
+          ?'wrong-network':supportedLock(script)||joy||omni?'ready':'unsupported';
         if(verifiedOwner!==owner)setBalance({...emptyBalance,state:'refreshing',error:''});
         verifiedOwner=state==='ready'?owner:'';
-        setIdentity({state,address,owner:verifiedOwner,error:'',profile:state==='ready'?(joy?'joyid-main':isPinnedOmniLock(script)?'isolated-omnilock':undefined):undefined});
+        setIdentity({state,address,owner:verifiedOwner,error:'',profile:state==='ready'?(joy?'joyid-main':omni?'pudge-omnilock':isPinnedOmniLock(script)?'isolated-omnilock':undefined):undefined});
         if(state!=='ready'){
           setBalance({...emptyBalance,state:'idle',error:''});
           return;
@@ -159,9 +170,8 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
           throw error;
         });
         if(!current)return;
-        identityVerified=false;
-        const connected=await signer.isConnected();
-        const latest=connected?await signer.getRecommendedAddressObj():undefined;
+        const connected=await checkWallet(signer.isConnected(),'rechecking the connection');
+        const latest=connected?await checkWallet(signer.getRecommendedAddressObj(),'rechecking the account'):undefined;
         if(!current)return;
         if(!latest||latest.script.hash()!==owner){
           verifiedOwner='';
@@ -185,16 +195,16 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
         setBalance(previous=>({...previous,state:/index/i.test(error)?'indexer-lag':'error',error}));
       }
     };
-    const run=(height=0n):Promise<void>=>{
+    const run=(height=0n,manual=false):Promise<void>=>{
       if(height>minimumHeight){
         minimumHeight=height;
         if(queued)return queued.then(()=>current?run():undefined);
       }
-      if(document.hidden)return Promise.resolve();
+      if(document.hidden&&!manual)return Promise.resolve();
       if(queued)return queued;
       clearTimeout(timer);
       const previous=inFlight.current;
-      const pending=Promise.resolve(previous).then(update).finally(()=>{
+      const pending=Promise.resolve(previous).then(()=>update(manual)).finally(()=>{
         lastFinished=Date.now();
         if(inFlight.current===pending)inFlight.current=undefined;
         queued=undefined;
@@ -205,7 +215,7 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
       inFlight.current=pending;
       return pending;
     };
-    requestRefresh.current=run;
+    requestRefresh.current=height=>run(height,true);
     const refreshIfStale=()=>{
       clearTimeout(timer);
       if(document.hidden||queued)return;

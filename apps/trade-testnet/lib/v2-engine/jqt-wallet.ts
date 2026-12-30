@@ -3,6 +3,8 @@ import {UtxoGlobal} from '@ckb-ccc/utxo-global';
 import {PUDGE_GATE2_GENESIS} from './pudge-public-registry.ts';
 import {isPudgeJoyIdMainKey,signPudgeJoyIdCandidateReview} from './pudge-joyid-candidate.ts';
 import {verifyInitializationSignature} from './initialization-signature.ts';
+import {verifyOmniSignature} from './isolated-omnilock.ts';
+import {isPudgeOmniLock,resolvePudgeOmniDeps} from './pudge-omnilock.ts';
 
 export const jqtWritesEnabled=process.env.NEXT_PUBLIC_BRANT_JQT_TRADES==='1';
 
@@ -12,7 +14,8 @@ export async function jqtWallet(signer:ccc.Signer,owner:ccc.Script){
   if(signer instanceof UtxoGlobal.SignerCkb&&await signer.provider.getNetwork()==='nervos_testnet'&&
     owner.codeHash==='0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8'&&owner.hashType==='type'&&/^0x[0-9a-f]{40}$/.test(owner.args))return 'utxo-global';
   if(signer.signType===ccc.SignerSignType.JoyId&&signer.type===ccc.SignerType.CKB&&isPudgeJoyIdMainKey(owner))return 'joyid';
-  throw Error('JQT requires UTXO Global CKB or a JoyID Testnet main key');
+  if(signer.signType===ccc.SignerSignType.EvmPersonal&&signer.type===ccc.SignerType.EVM&&isPudgeOmniLock(owner))return 'omnilock';
+  throw Error('Connect a supported Pudge wallet account');
 }
 
 export async function signJqtReview(signer:ccc.Signer,review:ccc.Transaction,inputs:{lock:unknown;type?:unknown;capacity:bigint;data:string}[],
@@ -37,12 +40,17 @@ export async function signJqtReview(signer:ccc.Signer,review:ccc.Transaction,inp
   return signed;
 
   async function signStandardReview(){
+    if(profile==='omnilock'){
+      const deps=await resolvePudgeOmniDeps(signer.client);
+      if(deps.some(dep=>!review.cellDeps.some(item=>item.eq(dep))))throw Error('Reviewed OmniLock dependencies changed');
+    }
     await recheck();
     const prepared=await signer.prepareTransaction(tx);
     if(prepared.hash()!==review.hash()||prepared.witnesses.length!==review.witnesses.length||
       review.witnesses.some((w,i)=>i!==index&&w!==prepared.witnesses[i]))throw Error('Wallet changed reviewed transaction during preparation');
     const result=await signer.signOnlyTransaction(prepared);
-    verifyInitializationSignature(review,result,inputs as {lock:ccc.ScriptLike}[],index,owner.hash());
+    if(profile==='omnilock')await verifyOmniSignature(review,result,owner,index,signer.client);
+    else verifyInitializationSignature(review,result,inputs as {lock:ccc.ScriptLike}[],index,owner.hash());
     return result;
   }
 }

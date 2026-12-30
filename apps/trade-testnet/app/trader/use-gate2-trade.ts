@@ -13,6 +13,7 @@ import {isIsolatedOmni,isolatedOmni,verifyIsolatedOmniSignature} from '../../lib
 import {verifyInitializationSignature} from '../../lib/v2-engine/initialization-signature.ts';
 import {jqtMarket} from '../../lib/v2-engine/pudge-joyid-candidate-codes.ts';
 import {isPudgeJoyIdMainKey} from '../../lib/v2-engine/pudge-joyid-candidate.ts';
+import {isPudgeOmniLock} from '../../lib/v2-engine/pudge-omnilock';
 import {jqtWallet,signJqtReview} from '../../lib/v2-engine/jqt-wallet.ts';
 import {makeTradeAttempt,parseTradeAttempt,recheckTradeSettlement,saveTradeSettlement,submitJournaledTrade,tradeKey,verifySettlementAnchor,verifyTradeInclusion} from '../../lib/v2-engine/pudge-trade-journal.ts';
 import {formatCkb,PUDGE_GENESIS,pudgeRpc,pudgeReadBatch} from './rpc';
@@ -287,9 +288,9 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         if(active.current!==current||!await current.isConnected()||(await current.getRecommendedAddressObj()).script.hash().toLowerCase()!==owner.toLowerCase())throw Error('Wallet changed during preparation');
         if(currentKey.current!==key)throw Error('Market changed before signing');
         const reviewedHash=review.transaction.hash();
-        if(isIsolatedOmni(address.script,market.genesis)){
+        if(isIsolatedOmni(address.script,market.genesis)||(market.id===jqtMarket&&isPudgeOmniLock(address.script))){
           const accepted=window.confirm([
-            'Isolated MetaMask OmniLock (data1)',
+            market.id===jqtMarket?'Pudge MetaMask OmniLock':'Isolated MetaMask OmniLock (data1)',
             `${side==='buy'?'Buy':'Sell'} ${quantity} ${market.token.symbol} for ${formatCkb(review.amount)} CKB`,
             `Fee ${formatCkb(review.fee)} CKB · returned capacity ${formatCkb(review.transaction.outputs[4].capacity)} CKB`,
             `Owner address ${address}`, `CKB transaction ${reviewedHash}`,
@@ -379,7 +380,7 @@ async function validateReviewedInputs(review:Awaited<ReturnType<typeof prepareLo
   if(pool){
     const tx=clone(review.transaction);
     const owner=ccc.Script.from(funding.lock as ccc.ScriptLike);
-    tx.witnesses[4]=ccc.WitnessArgs.from({lock:'0x'+'00'.repeat(isPudgeJoyIdMainKey(owner)?1000:isIsolatedOmni(owner,PUDGE_GENESIS)?85:65)}).toHex();
+    tx.witnesses[4]=ccc.WitnessArgs.from({lock:'0x'+'00'.repeat(isPudgeJoyIdMainKey(owner)?1000:(isIsolatedOmni(owner,PUDGE_GENESIS)||isPudgeOmniLock(owner))?85:65)}).toHex();
     const rate=BigInt(pool.min_fee_rate)*2n;
     const fee=review.inputs.reduce((total,input)=>total+input.capacity,0n)-tx.outputs.reduce((total,output)=>total+output.capacity,0n);
     if(rate<2000n||rate>200000n||tx.estimateFee(rate)>fee)throw Error('Trade fee is insufficient or outside review bounds');
