@@ -73,7 +73,7 @@ export async function verifyTradeNavigation(browser, base) {
         assert.equal(await page.getByText('CKB/RVK',{exact:true}).count(),2);
         await page.getByText('Where this data comes from',{exact:true}).click();
         await page.getByText(/Snapshot block/).waitFor();
-        await page.getByText(/Market read/).waitFor();
+        await page.getByText("Trade history is temporarily unavailable.", {exact:true}).waitFor();
         failDisplay = true;
         await page.getByRole('button',{name:'Refresh',exact:true}).click();
         await page.getByText('Refresh failed. Showing the previous market snapshot.').waitFor();
