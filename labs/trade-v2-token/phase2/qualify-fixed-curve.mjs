@@ -236,7 +236,8 @@ try {
     };
     market = await qualifyMarket({
       mintFunding: fund(point(created.txHash, probeOutputs.length), initial.capacity - probeCapacity * BigInt(probeOutputs.length) - fee),
-      secp, genesisHash: genesis.header.hash, commit, rpc, smtTool, indexerReady,
+      secp, genesisHash: genesis.header.hash, commit, rpc, smtTool, indexerReady, rpcAddress,
+      reservationPath: join(evidence, "funding.sqlite"),
       restart: async () => {
         await stopNode();
         node = startNode();

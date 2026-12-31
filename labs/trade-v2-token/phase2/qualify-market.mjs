@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
+import { DatabaseSync } from "node:sqlite";
 import { fixedCurveReserve } from "../../../apps/trade-testnet/lib/v2-engine/fixed-curve.ts";
 import { decodeFixedCustodyState } from "../../../apps/trade-testnet/lib/v2-engine/fixed-custody.ts";
 import { buildFixedMarketLaunch, buildFixedCustodyWithdrawal } from "../../../apps/trade-testnet/lib/v2-engine/fixed-market-transaction.ts";
 import { recoverFixedMarket } from "../../../apps/trade-testnet/lib/v2-engine/fixed-market-recovery.ts";
 import { prepareFixedMarketTrade } from "../../../apps/trade-testnet/lib/v2-engine/fixed-market-review.ts";
+import { fixedTradeReservations } from "../../../apps/trade-testnet/lib/v2-engine/fixed-trade-reservations.ts";
+import { signExchangeReview } from "../../../apps/trade-testnet/lib/v2-engine/exchange-wallet.ts";
 
 const require = createRequire(import.meta.url);
 const { U, b, hx, le, hex, hash, locks, keys, UNIT, fee } = require("../../rebuild/native/src/lib.cjs");
@@ -29,7 +32,7 @@ function sign(tx, first, count, key) {
 }
 
 export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash, commit, rpc, smtTool,
-                                      restart, indexerReady }) {
+                                      restart, indexerReady, rpcAddress, reservationPath }) {
   const tokenUnit = 10n ** 18n;
   const terms = {
     supply: 1_000_000_000n * tokenUnit,
@@ -80,27 +83,54 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
   const walletWitness = ccc.WitnessArgs.from({ lock: "0x" + "00".repeat(65) }).toHex();
   const feeRate = BigInt((await rpc("tx_pool_info")).min_fee_rate);
   const walletReview = { owner: wallet, deps: marketDeps, genesis: genesisHash, dependencies, feeRate, walletWitness };
+  class FixtureClient extends ccc.ClientPublicTestnet {
+    async getKnownScript(script) {
+      if (script === ccc.KnownScript.Secp256k1Blake160) {
+        return { codeHash: locks[0].codeHash, hashType: "type", cellDeps: [{ cellDep: ccc.CellDep.from(secp) }] };
+      }
+      return super.getKnownScript(script);
+    }
+  }
+  const signer = new ccc.SignerCkbPrivateKey(new FixtureClient({ url: rpcAddress, fallbacks: [] }), walletKey);
   const boughtAmount = 520_000n * tokenUnit + tokenUnit / 3n;
   const boughtPosition = position(boughtAmount, 1n);
   const buyDraft = { ...walletReview, side: "buy", quantity: boughtAmount,
     marketCells: mintedCells.slice(0, 4), proof: prove(1, undefined, boughtPosition) };
-  const fragmentPoint = `${fragments[0].outPoint.txHash}:${BigInt(fragments[0].outPoint.index)}`;
-  let reservedPoints = new Set([fragmentPoint]);
-  const reservations = async () => reservedPoints;
+  using db = new DatabaseSync(reservationPath);
+  const store = fixedTradeReservations(db);
+  const scope = { genesis: genesisHash, owner: ownerHash };
+  const earlierReview = store.reserve(scope, `0x${"01".repeat(32)}`, [fragments[0].outPoint]);
+  let handle;
+  const reservations = async () => store.points(scope, handle);
   await indexerReady();
   await assert.rejects(prepareFixedMarketTrade(rpc, buyDraft, reservations), /Insufficient unreserved/);
-  reservedPoints = new Set();
+  assert.throws(() => store.reserve(scope, `0x${"02".repeat(32)}`, fragments.slice(0, 2).map(cell => cell.outPoint)), /reserved/);
+  assert.equal(store.points(scope).size, 1);
+  store.releaseUnsigned(earlierReview);
   const buy = await prepareFixedMarketTrade(rpc, buyDraft, reservations);
   assert.equal(buy.wallet.length, 2);
   assert(buy.gross + buy.fee + 61n * UNIT > fragment, "Fixture must require both funding fragments");
-  reservedPoints = new Set([fragmentPoint]);
+  const newerReview = store.reserve(scope, `0x${"03".repeat(32)}`, [fragments[0].outPoint]);
   await assert.rejects(buy.recheck(), /reserved/);
-  reservedPoints = new Set();
-  await buy.recheck();
+  store.releaseUnsigned(newerReview);
+  handle = store.reserve(scope, buy.tx.hash(), buy.wallet.map(cell => cell.outPoint));
+  const buyInputs = [...mintedCells.slice(0, 4), ...buy.wallet];
+  const approved = await signExchangeReview(signer, buy.tx, { ...walletReview,
+    owner: ccc.Script.from(wallet), inputs: buyInputs, walletIndex: 4, verifyLive: buy.recheck });
   const rawBuy = nativeTx(buy.tx);
-  const signedBuy = sign(rawBuy, 4, 2, walletKey);
+  const signedBuy = nativeTx(approved);
   assert.equal(ccc.Transaction.from(signedBuy).estimateFee(feeRate), buy.fee);
+  store.markSubmitted(handle);
+  assert.throws(() => store.releaseUnsigned(handle), /canonical reconciliation/);
+  assert.equal(await store.reconcile(handle, rpc), false);
+  {
+    using reopen = new DatabaseSync(reservationPath);
+    assert.equal(fixedTradeReservations(reopen).points(scope).size, 2);
+  }
   const bought = await commit(signedBuy);
+  assert.equal(await store.reconcile(handle, rpc), true);
+  assert.equal(store.points(scope).size, 0);
+  handle = undefined;
   const boughtCells = rawBuy.outputs.map((cell, index) => committedCell(bought, cell, index, rawBuy.outputsData[index]));
   assert.equal(boughtCells[0].capacity, terms.capacityFloor + launch.reserve + buy.gross);
 

@@ -45,7 +45,9 @@ The isolated CKB probe committed initialization, a two-owner transfer and a with
 
 The follow-up's native Buy was `0x6772c6657e7234ec9fb77e4603d5c44e95226d79398e9428b870b6fad87c83c6`. Its Sell was `0x6b9335f50d0b88536a12b1e5c6098dded52eeee1b0905c13a23c7c04641f6d61`. Its withdrawal was `0x339d18bf7cd7bec6151785600373ea47727415e3c616d7354138a2c31625ae82`.
 
-**OPEN.** Phase 2 browser integration, durable trade reservation ownership, additional CCC profile qualification, concurrent settlement and economic fees still need implementation or evidence. The fixture exercised two standard-secp roles.
+**VERIFIED CCC and reservation follow-up.** The standard CCC signer approved a fragmented Buy through the exchange wallet review flow. Both reserved inputs persisted across a SQLite reopen after the attempt was marked submitted. Canonical inclusion released the group. The transaction was `0x79de527bf9dd334e86d4f0eb690b7a0ee7f2e23df1219a8914c368e600d836b1`.
+
+**OPEN.** Phase 2 browser integration, additional CCC profile qualification, concurrent settlement and economic fees still need implementation or evidence. The fixture exercised two standard-secp roles. The exchange signer resolves the existing OmniLock and JoyID profiles at the network and owner level, with qualification on this candidate still pending.
 
 ## Reproduce the arithmetic check
 
