@@ -41,7 +41,11 @@ The isolated CKB probe committed initialization, a two-owner transfer and a with
 | Fractional Sell | `0xa336be8086182084dda0dd19c4e514de0c895f0a0d5f36b194115498d3d026fe` | 4,057,506 |
 | Withdrawal | `0xf38f745cd91fe3b517aac17db17c3dbf4f5226b588750a897e74f9b770ef077c` | 2,983,485 |
 
-**OPEN.** Production funding discovery, signing-time reservation integration, fee-rate selection, exchange-wide wallet qualification, economic fees and independent canonical replay still need to be wired to the candidate. The fixture used two standard-secp roles and a fixed 0.01 CKB network fee. Its withdrawal used the locally known custody positions.
+**VERIFIED follow-up.** An indexed Buy selected two live fragments and a Sell selected the resulting change cell. The planner refused to proceed while a required fragment was reserved and refused the existing review after that reservation reappeared. The signed trade size matched the reviewed fee at the isolated node's minimum fee rate. After restarting CKB, the recovery path followed both Type ID pairs from the known initialization, replayed confirmed custody proofs, generated a withdrawal proof and settled the exit using only CKB RPC and the pinned proof tool. The final replay verified the trader's zero balance and third custody revision.
+
+The follow-up's native Buy was `0x6772c6657e7234ec9fb77e4603d5c44e95226d79398e9428b870b6fad87c83c6`. Its Sell was `0x6b9335f50d0b88536a12b1e5c6098dded52eeee1b0905c13a23c7c04641f6d61`. Its withdrawal was `0x339d18bf7cd7bec6151785600373ea47727415e3c616d7354138a2c31625ae82`.
+
+**OPEN.** Phase 2 browser integration, durable trade reservation ownership, additional CCC profile qualification, concurrent settlement and economic fees still need implementation or evidence. The fixture exercised two standard-secp roles.
 
 ## Reproduce the arithmetic check
 

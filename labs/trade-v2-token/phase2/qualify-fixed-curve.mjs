@@ -53,9 +53,24 @@ for (const [name, binary] of Object.entries(binaries)) {
 writeFileSync(spec, readFileSync(spec, "utf8").replace("[genesis.system_cells_lock]", systemCells + "[genesis.system_cells_lock]"));
 await Promise.all([rpcPort, p2pPort].map(server => new Promise(resolveClose => server.close(resolveClose))));
 
-const log = openSync(join(evidence, "node.log"), "wx");
-const node = spawn(ckb, ["run", "-C", chain, "--ba-advanced"], { stdio: ["ignore", log, log] });
-closeSync(log);
+function startNode() {
+  const log = openSync(join(evidence, "node.log"), "a");
+  try {
+    return spawn(ckb, ["run", "-C", chain, "--ba-advanced", "--indexer"], { stdio: ["ignore", log, log] });
+  } finally {
+    closeSync(log);
+  }
+}
+
+let node = startNode();
+async function stopNode() {
+  if (node.exitCode === null && node.signalCode === null) {
+    const stopped = once(node, "exit");
+    node.kill();
+    await stopped;
+  }
+}
+
 let rpcId = 0;
 async function rpc(method, params = []) {
   const response = await fetch(rpcAddress, {
@@ -67,6 +82,25 @@ async function rpc(method, params = []) {
   const { result, error } = await response.json();
   if (error) throw Error(`${method}: ${error.message}`);
   return result;
+}
+
+async function readGenesis() {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    assert.equal(node.exitCode, null, `CKB shut down, see ${evidence}/node.log`);
+    const genesis = await rpc("get_block_by_number", ["0x0"]).catch(() => undefined);
+    if (genesis) return genesis;
+    await delay(100);
+  }
+  throw Error("Isolated CKB startup timed out");
+}
+
+async function indexerReady() {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const [indexed, tip] = await Promise.all([rpc("get_indexer_tip"), rpc("get_tip_header")]);
+    if (indexed?.block_hash === tip.hash) return;
+    await delay(100);
+  }
+  throw Error("Isolated indexer did not catch up");
 }
 
 const { b, fee, hash, hex, hx, le, locks, keys, snake, U, UNIT } = native;
@@ -142,13 +176,7 @@ function custodyProofs(genesisHash) {
 }
 
 try {
-  let genesis;
-  for (let attempt = 0; !genesis && attempt < 100; attempt++) {
-    assert.equal(node.exitCode, null, `CKB shut down, see ${evidence}/node.log`);
-    genesis = await rpc("get_block_by_number", ["0x0"]).catch(() => undefined);
-    if (!genesis) await delay(100);
-  }
-  assert(genesis, "Isolated CKB startup timed out");
+  const genesis = await readGenesis();
   const genesisCellbase = genesis.transactions[0];
   const probeIndex = genesisCellbase.outputs_data.findIndex(data => hash(b(data)) === probeHash);
   assert(probeIndex >= 0, "Unexpected isolated genesis probe dependency");
@@ -208,7 +236,13 @@ try {
     };
     market = await qualifyMarket({
       mintFunding: fund(point(created.txHash, probeOutputs.length), initial.capacity - probeCapacity * BigInt(probeOutputs.length) - fee),
-      secp, genesisHash: genesis.header.hash, commit, rpc, smtTool,
+      secp, genesisHash: genesis.header.hash, commit, rpc, smtTool, indexerReady,
+      restart: async () => {
+        await stopNode();
+        node = startNode();
+        assert.equal((await readGenesis()).header.hash, genesis.header.hash);
+        await indexerReady();
+      },
       chainCodes: {
         market: lookupCode(binaries.market_lock),
         custody: lookupCode(binaries.custody_lock),
@@ -225,9 +259,5 @@ try {
   console.log(`${vectors.length} reserve vectors committed on isolated CKB: ${committed.txHash} (${BigInt(committed.cycles)} cycles)`);
 } finally {
   console.log(`Evidence: ${evidence}`);
-  if (node.exitCode === null) {
-    const stopped = once(node, "exit");
-    node.kill();
-    await stopped;
-  }
+  await stopNode();
 }

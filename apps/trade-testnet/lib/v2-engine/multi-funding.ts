@@ -85,6 +85,10 @@ export async function discoverLaunchFunding(rpc:Rpc,lock:ccc.Script,minimum:bigi
  * against the full node. Indexer omissions can understate the available funds. */
 export async function discoverFunding(indexer:Rpc, node:Rpc, lock:FundingCandidate['lock']): Promise<FundingCandidate[]> {
   if (lock.codeHash.toLowerCase() !== SECP || lock.hashType !== 'type' || !/^0x[0-9a-f]{40}$/i.test(lock.args)) throw Error('Standard secp wallet required');
+  return discoverFundingForLock(indexer, node, ccc.Script.from(lock));
+}
+
+export async function discoverFundingForLock(indexer:Rpc, node:Rpc, lock:ccc.Script): Promise<FundingCandidate[]> {
   const [start,indexed]=await Promise.all([
     node('get_tip_header',[]) as Promise<{hash?:string;number?:string}>,
     indexer('get_indexer_tip',[]) as Promise<{block_hash?:string;block_number?:string}>,
@@ -129,6 +133,23 @@ export async function discoverFunding(indexer:Rpc, node:Rpc, lock:FundingCandida
  * proposed input count, including the change output and signature placeholder. */
 export function selectFunding(cells: FundingCandidate[], ownerHash:string, outputCapacity:bigint, changeMinimum:bigint, feeForInputs:(count:number)=>bigint, protectedOutpoints:string[] = []) {
   if (!/^0x[0-9a-f]{64}$/i.test(ownerHash) || outputCapacity < 0n || changeMinimum <= 0n) throw Error('Invalid funding request');
+  return selectEligibleFunding(cells, lock =>
+    lock.codeHash.toLowerCase() === SECP && lock.hashType === 'type' && /^0x[0-9a-f]{40}$/i.test(lock.args) &&
+    ccc.Script.from(lock).hash().toLowerCase() === ownerHash.toLowerCase(),
+  outputCapacity, changeMinimum, feeForInputs, protectedOutpoints, cells.length);
+}
+
+export function selectFundingForLock(cells: FundingCandidate[], owner:ccc.Script, outputCapacity:bigint,
+                                     changeMinimum:bigint, feeForInputs:(count:number)=>bigint,
+                                     protectedOutpoints:string[], maxInputs:number) {
+  if (changeMinimum <= 0n || !Number.isSafeInteger(maxInputs) || maxInputs < 1) throw Error('Invalid funding request');
+  return selectEligibleFunding(cells, lock => owner.eq(lock), outputCapacity, changeMinimum,
+    feeForInputs, protectedOutpoints, maxInputs);
+}
+
+function selectEligibleFunding(cells: FundingCandidate[], owns:(lock:FundingCandidate['lock'])=>boolean,
+                               outputCapacity:bigint, changeMinimum:bigint, feeForInputs:(count:number)=>bigint,
+                               protectedOutpoints:string[], maxInputs:number) {
   const protectedSet = new Set(protectedOutpoints.map(x=>{
     const m=/^(0x[0-9a-f]{64}):(0x[0-9a-f]+|[0-9]+)$/i.exec(x);
     if(!m) throw Error('Invalid protected outpoint');
@@ -140,9 +161,9 @@ export function selectFunding(cells: FundingCandidate[], ownerHash:string, outpu
     const point = `${c.outPoint.txHash.toLowerCase()}:${BigInt(c.outPoint.index)}`;
     if (seen.has(point)) throw Error('Duplicate outpoint');
     seen.add(point);
-    if (protectedSet.has(point) || c.capacity <= 0n || c.type || c.data !== '0x' || c.lock.codeHash.toLowerCase() !== SECP || c.lock.hashType !== 'type' || !/^0x[0-9a-f]{40}$/i.test(c.lock.args)) return false;
-    return ccc.Script.from(c.lock).hash().toLowerCase() === ownerHash.toLowerCase();
-  }).sort((a,b)=>a.capacity === b.capacity ? a.outPoint.txHash.localeCompare(b.outPoint.txHash) || Number(BigInt(a.outPoint.index)-BigInt(b.outPoint.index)) : a.capacity > b.capacity ? -1 : 1);
+    return !protectedSet.has(point) && c.capacity > 0n && !c.type && c.data === '0x' && owns(c.lock);
+  }).sort((a,b)=>a.capacity === b.capacity ? a.outPoint.txHash.localeCompare(b.outPoint.txHash) || Number(BigInt(a.outPoint.index)-BigInt(b.outPoint.index)) : a.capacity > b.capacity ? -1 : 1)
+    .slice(0,maxInputs);
   let total = 0n;
   for (let i=0;i<eligible.length;i++) {
     total += eligible[i].capacity;
