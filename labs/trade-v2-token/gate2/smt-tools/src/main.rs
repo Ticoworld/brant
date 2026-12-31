@@ -71,9 +71,38 @@ struct Request {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct Position {
     owner: [u8; 32],
-    balance: u64,
+    balance: u128,
     revision: u64,
     active: bool,
+}
+
+#[derive(Clone, Copy)]
+enum ProofFormat {
+    Gate2,
+    Phase2,
+}
+
+impl ProofFormat {
+    fn max_balance(self) -> u128 {
+        match self {
+            Self::Gate2 => u64::MAX.into(),
+            Self::Phase2 => u128::MAX,
+        }
+    }
+
+    fn amount_bytes(self) -> usize {
+        match self {
+            Self::Gate2 => 8,
+            Self::Phase2 => 16,
+        }
+    }
+
+    fn owner_domain(self) -> &'static [u8] {
+        match self {
+            Self::Gate2 => b"TRADE-V2-XUDT-OWNER-KEY-v1",
+            Self::Phase2 => b"BRANT-PHASE2-XUDT-OWNER-KEY-v1",
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -108,7 +137,7 @@ fn fmt_h256(value: H256) -> String {
     format!("0x{}", hex::encode(value.as_slice()))
 }
 
-fn parse_balance(s: &str) -> Result<u64> {
+fn parse_balance(s: &str, format: ProofFormat) -> Result<u128> {
     ensure!(
         !s.is_empty(),
         "balance must be a canonical unsigned decimal string"
@@ -121,7 +150,9 @@ fn parse_balance(s: &str) -> Result<u64> {
         s.bytes().all(|b| b.is_ascii_digit()),
         "balance must be a canonical unsigned decimal string"
     );
-    s.parse::<u64>().context("balance exceeds u64")
+    let balance = s.parse::<u128>().context("balance exceeds xUDT range")?;
+    ensure!(balance <= format.max_balance(), "balance exceeds proof format range");
+    Ok(balance)
 }
 
 fn parse_revision(s: &str) -> Result<u64> {
@@ -161,23 +192,25 @@ fn hash_bytes(bytes: &[u8]) -> H256 {
     hasher.finish()
 }
 
-fn derive_key(domain: &[u8], owner: &[u8; 32]) -> H256 {
-    let mut preimage = b"TRADE-V2-XUDT-OWNER-KEY-v1".to_vec();
+fn derive_key(domain: &[u8], owner: &[u8; 32], format: ProofFormat) -> H256 {
+    let mut preimage = format.owner_domain().to_vec();
     preimage.extend_from_slice(domain);
     preimage.extend_from_slice(owner);
     hash_bytes(&preimage)
 }
 
-fn leaf_value(position: &Position) -> H256 {
+fn leaf_value(position: &Position, format: ProofFormat) -> H256 {
     let mut value = [0u8; 32];
-    value[..8].copy_from_slice(&position.balance.to_le_bytes());
-    value[8..16].copy_from_slice(&position.revision.to_le_bytes());
-    value[16] = if position.active { 1 } else { 2 };
+    let amount_end = format.amount_bytes();
+    let revision_end = amount_end + 8;
+    value[..amount_end].copy_from_slice(&position.balance.to_le_bytes()[..amount_end]);
+    value[amount_end..revision_end].copy_from_slice(&position.revision.to_le_bytes());
+    value[revision_end] = if position.active { 1 } else { 2 };
     H256::from(value)
 }
 
-fn parse_position(record: &PositionJson) -> Result<Position> {
-    let balance = parse_balance(&record.balance)?;
+fn parse_position(record: &PositionJson, format: ProofFormat) -> Result<Position> {
+    let balance = parse_balance(&record.balance, format)?;
     let revision = parse_revision(&record.revision)?;
     let owner = owner_bytes(&record.owner_lock_hash)?;
     ensure!(
@@ -192,10 +225,10 @@ fn parse_position(record: &PositionJson) -> Result<Position> {
     })
 }
 
-fn keyed_position(domain: &[u8], record: &PositionJson) -> Result<KeyedPosition> {
-    let position = parse_position(record)?;
-    let key = derive_key(domain, &position.owner);
-    let value = leaf_value(&position);
+fn keyed_position(domain: &[u8], record: &PositionJson, format: ProofFormat) -> Result<KeyedPosition> {
+    let position = parse_position(record, format)?;
+    let key = derive_key(domain, &position.owner, format);
+    let value = leaf_value(&position, format);
     ensure!(
         !value.is_zero(),
         "non-membership must use the reserved all-zero value"
@@ -208,14 +241,10 @@ fn keyed_position(domain: &[u8], record: &PositionJson) -> Result<KeyedPosition>
     })
 }
 
-fn add_total(total: u64, position: &Position) -> Result<u64> {
-    if position.active {
-        total
-            .checked_add(position.balance)
-            .ok_or_else(|| anyhow!("entitlement total overflows u64"))
-    } else {
-        Ok(total)
-    }
+fn add_total(total: u128, balance: u128, format: ProofFormat) -> Result<u128> {
+    total.checked_add(balance)
+        .filter(|sum| *sum <= format.max_balance())
+        .ok_or_else(|| anyhow!("entitlement total exceeds proof format range"))
 }
 
 fn position_json(position: Option<&Position>) -> JsonValue {
@@ -233,11 +262,12 @@ fn sorted_unique_positions(
     domain: &[u8],
     records: &[PositionJson],
     label: &str,
+    format: ProofFormat,
 ) -> Result<BTreeMap<H256, KeyedPosition>> {
     let mut by_key = BTreeMap::new();
     let mut owners = HashSet::new();
     for record in records {
-        let keyed = keyed_position(domain, record)?;
+        let keyed = keyed_position(domain, record, format)?;
         ensure!(
             owners.insert(keyed.owner),
             "duplicate owner identity in {label}"
@@ -252,14 +282,14 @@ fn sorted_unique_positions(
 }
 
 fn build_proof(request: &Request) -> Result<JsonValue> {
-    build_proof_with_revision_check(request, true)
+    build_proof_for_format(request, true, ProofFormat::Gate2)
 }
 
 fn build_adversarial_proof(request: &Request) -> Result<JsonValue> {
-    build_proof_with_revision_check(request, false)
+    build_proof_for_format(request, false, ProofFormat::Gate2)
 }
 
-fn build_proof_with_revision_check(request: &Request, check_revisions: bool) -> Result<JsonValue> {
+fn build_proof_for_format(request: &Request, check_revisions: bool, format: ProofFormat) -> Result<JsonValue> {
     let domain = domain_bytes(&request.domain)?;
     ensure!(
         request.op <= 8,
@@ -274,8 +304,8 @@ fn build_proof_with_revision_check(request: &Request, check_revisions: bool) -> 
         "transition exceeds the native contract's 16-update bound"
     );
 
-    let owners = sorted_unique_positions(&domain, &request.owners, "owners")?;
-    let updates = sorted_unique_positions(&domain, &request.updates, "updates")?;
+    let owners = sorted_unique_positions(&domain, &request.owners, "owners", format)?;
+    let updates = sorted_unique_positions(&domain, &request.updates, "updates", format)?;
     ensure!(
         updates.len() == request.updates.len(),
         "duplicate update owner"
@@ -286,12 +316,12 @@ fn build_proof_with_revision_check(request: &Request, check_revisions: bool) -> 
     }
 
     let mut tree = Tree::default();
-    let mut total_before = 0u64;
+    let mut total_before = 0u128;
     let mut active_before = 0usize;
     for entry in owners.values() {
         tree.update(entry.key, entry.value)
             .context("insert owner into SMT")?;
-        total_before = add_total(total_before, &entry.position)?;
+        total_before = add_total(total_before, entry.position.balance, format)?;
         active_before += usize::from(entry.position.active);
     }
     let old_root = *tree.root();
@@ -301,6 +331,16 @@ fn build_proof_with_revision_check(request: &Request, check_revisions: bool) -> 
     let mut update_rows = Vec::with_capacity(updates.len());
     let mut total_after = total_before;
     let mut active_after = active_before;
+
+    // Remove every changed balance before adding successors. A transfer at
+    // full supply remains valid regardless of which owner sorts first.
+    for key in updates.keys() {
+        if let Some(previous) = owners.get(key) {
+            total_after = total_after.checked_sub(previous.position.balance)
+                .ok_or_else(|| anyhow!("internal entitlement total underflow"))?;
+            active_after -= usize::from(previous.position.active);
+        }
+    }
 
     for (key, update) in &updates {
         let old = owners.get(key).map(|row| &row.position);
@@ -329,25 +369,7 @@ fn build_proof_with_revision_check(request: &Request, check_revisions: bool) -> 
         old_values.push((*key, old_value));
         new_values.push((*key, update.value));
 
-        if let Some(previous) = old {
-            if previous.active {
-                active_after -= 1;
-            }
-            total_after = if previous.active {
-                total_after
-                    .checked_sub(previous.balance)
-                    .ok_or_else(|| anyhow!("internal entitlement total underflow"))?
-            } else {
-                total_after
-            };
-        }
-        total_after = total_after
-            .checked_add(if update.position.active {
-                update.position.balance
-            } else {
-                0
-            })
-            .ok_or_else(|| anyhow!("entitlement total overflows u64"))?;
+        total_after = add_total(total_after, update.position.balance, format)?;
         if update.position.active {
             active_after += 1;
         }
@@ -429,7 +451,11 @@ fn build_proof_with_revision_check(request: &Request, check_revisions: bool) -> 
     let proof_len =
         u32::try_from(proof_bytes.len()).context("compiled proof length does not fit u32")?;
     let mut witness = Vec::with_capacity(12 + updates.len() * 96 + proof_bytes.len());
-    witness.extend_from_slice(b"TMS1");
+    let (magic, proof_format) = match format {
+        ProofFormat::Gate2 => ("TMS1", "trade-v2-smt-transition-v1"),
+        ProofFormat::Phase2 => ("B2SM", "brant-phase2-smt-transition-v1"),
+    };
+    witness.extend_from_slice(magic.as_bytes());
     witness.push(1); // contract witness version
     witness.push(request.op);
     witness.push(count);
@@ -451,7 +477,7 @@ fn build_proof_with_revision_check(request: &Request, check_revisions: bool) -> 
     );
 
     Ok(json!({
-        "format": "trade-v2-smt-transition-v1",
+        "format": proof_format,
         "tree": "nervos-sparse-merkle-tree-0.6.1",
         "tree_hash_personalization": "ckb-default-hash",
         "key_order": "sparse-merkle-tree-H256-Ord",
@@ -475,7 +501,7 @@ fn build_proof_with_revision_check(request: &Request, check_revisions: bool) -> 
             "csmt_new_root_verified": true,
         },
         "contract_witness": {
-            "encoding": "TMS1/version/op/count/reserved/proof_len/owner-oldValue-newValue/proof",
+            "encoding": format!("{magic}/version/op/count/reserved/proof_len/owner-oldValue-newValue/proof"),
             "hex": format!("0x{}", hex::encode(&witness)),
             "bytes": witness.len(),
         },
@@ -516,6 +542,7 @@ fn bench_request(owners: usize, updates: usize) -> Result<Request> {
         derive_key(
             &domain_bytes,
             &owner_bytes(&r.owner_lock_hash).expect("generated owner hash"),
+            ProofFormat::Gate2,
         )
     });
     let mut update_rows = Vec::with_capacity(updates);
@@ -536,6 +563,7 @@ fn bench_request(owners: usize, updates: usize) -> Result<Request> {
         derive_key(
             &domain_bytes,
             &owner_bytes(&r.owner_lock_hash).expect("generated owner hash"),
+            ProofFormat::Gate2,
         )
     });
     Ok(Request {
@@ -599,10 +627,14 @@ fn emit(value: &JsonValue, path: Option<&str>) -> Result<()> {
 fn run() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match args.first().map(String::as_str) {
-        Some("proof") if args.len() == 2 || args.len() == 3 => {
+        Some("proof" | "proof-phase2") if args.len() == 2 || args.len() == 3 => {
             let text = read_json(Some(&args[1]))?;
             let request: Request = serde_json::from_str(&text).context("parse transition JSON")?;
-            let proof = build_proof(&request)?;
+            let proof = if args[0] == "proof-phase2" {
+                build_proof_for_format(&request, true, ProofFormat::Phase2)?
+            } else {
+                build_proof(&request)?
+            };
             emit(&proof, args.get(2).map(String::as_str))
         }
         Some("proof-adversarial-revision") if args.len() == 2 || args.len() == 3 => {
@@ -613,10 +645,10 @@ fn run() -> Result<()> {
         }
         Some("bench") if args.len() <= 2 => emit(&benchmark()?, args.get(1).map(String::as_str)),
         Some("help") | Some("--help") | Some("-h") | None => {
-            println!("trade-v2-smt-tools\n  proof <input.json|-> [output.json|-]\n  proof-adversarial-revision <input.json|-> [output.json|-]\n  bench [output.json|-]\n\n`proof-adversarial-revision` is test-only and skips owner revision progression validation. Use `cargo test --locked` for deterministic vectors. `bench` reports proof bytes, not CKB-VM cycles.");
+            println!("trade-v2-smt-tools\n  proof <input.json|-> [output.json|-]\n  proof-phase2 <input.json|-> [output.json|-]\n  proof-adversarial-revision <input.json|-> [output.json|-]\n  bench [output.json|-]\n\n`proof-adversarial-revision` is test-only and skips owner revision progression validation. Use `cargo test --locked` for deterministic vectors. `bench` reports proof bytes, not CKB-VM cycles.");
             Ok(())
         }
-        _ => bail!("usage: trade-v2-smt-tools proof <input.json|-> [output.json|-] | proof-adversarial-revision <input.json|-> [output.json|-] | bench [output.json|-]"),
+        _ => bail!("usage: trade-v2-smt-tools proof <input.json|-> [output.json|-] | proof-phase2 <input.json|-> [output.json|-] | proof-adversarial-revision <input.json|-> [output.json|-] | bench [output.json|-]"),
     }
 }
 
@@ -721,7 +753,29 @@ mod tests {
         let d1 = domain_bytes(&domain("22")).expect("domain");
         let d2 = domain_bytes(&domain("23")).expect("domain");
         let who = owner_bytes(&owner(1)).expect("owner");
-        assert_ne!(derive_key(&d1, &who), derive_key(&d2, &who));
+        assert_ne!(derive_key(&d1, &who, ProofFormat::Gate2), derive_key(&d2, &who, ProofFormat::Gate2));
+    }
+
+    #[test]
+    fn phase2_custody_accepts_full_supply_and_conserves_large_transfers() {
+        let mut transfer = request();
+        transfer.op = 3;
+        transfer.owners.truncate(1);
+        transfer.owners[0].balance = u128::MAX.to_string();
+        let transferred = (1u128 << 100) + 429;
+        transfer.updates[0].balance = transferred.to_string();
+        transfer.updates[1].owner_lock_hash = transfer.owners[0].owner_lock_hash.clone();
+        transfer.updates[1].balance = (u128::MAX - transferred).to_string();
+        transfer.updates[1].revision = "1".into();
+        assert!(build_proof(&transfer).is_err());
+        let out = build_proof_for_format(&transfer, true, ProofFormat::Phase2).unwrap();
+        assert_eq!(out["total_before"], u128::MAX.to_string());
+        assert_eq!(out["total_after"], u128::MAX.to_string());
+        assert_eq!(out["format"], "brant-phase2-smt-transition-v1");
+        let witness = out["contract_witness"]["hex"].as_str().unwrap();
+        assert!(witness.starts_with("0x4232534d01030200"));
+        transfer.updates[0].balance = (transferred + 1).to_string();
+        assert!(build_proof_for_format(&transfer, true, ProofFormat::Phase2).is_err());
     }
 
     #[test]

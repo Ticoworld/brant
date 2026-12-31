@@ -8,12 +8,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { encodeFixedCurveTerms, fixedCurveReserve } from "../../../apps/trade-testnet/lib/v2-engine/fixed-curve.ts";
+import { decodeFixedCustodyLeaf, decodeFixedCustodyState, encodeFixedCustodyLeaf, encodeFixedCustodyState } from "../../../apps/trade-testnet/lib/v2-engine/fixed-custody.ts";
 
 const require = createRequire(import.meta.url);
 const native = require("../../rebuild/native/src/lib.cjs");
 const signGroup = require("../../rebuild/native/node_modules/@nervosnetwork/ckb-sdk-core/lib/signWitnessGroup.js").default;
-const [probePath, ckb = join(native.ROOT, "tools/ckb")] = process.argv.slice(2).map(p => resolve(p));
-if (!probePath) throw Error("Pass the freshly compiled fixed curve probe executable");
+const [probePath, smtTool, ckb = join(native.ROOT, "tools/ckb")] = process.argv.slice(2).map(p => resolve(p));
+if (!probePath) throw Error("Pass the compiled fixed curve probe and optionally the Phase 2 SMT tool");
 const probeBinary = readFileSync(probePath);
 const probeHash = native.hash(probeBinary);
 const evidence = mkdtempSync(join(tmpdir(), "brant-phase2-curve-"));
@@ -90,6 +91,51 @@ async function commit(transactionToCommit) {
   throw Error(`Transaction did not commit: ${txHash}`);
 }
 
+function custodyProofs(genesisHash) {
+  const domain = {
+    market_script_hash: U.scriptToHash(locks[0]),
+    xudt_type_script_hash: U.scriptToHash(locks[1]),
+    genesis_hash: genesisHash,
+    custody_marker_type_hash: U.scriptToHash(locks[2]),
+  };
+  const owner = (index, balance, revision) => ({
+    owner_lock_hash: U.scriptToHash(locks[index]),
+    balance: balance.toString(), revision: revision.toString(), active: balance > 0n,
+  });
+  const supply = (1n << 128n) - 1n;
+  const amount = (1n << 99n) + 123_456_789n;
+  const initial = owner(0, supply, 0n);
+  const remaining = owner(0, supply - amount, 1n);
+  const received = owner(1, amount, 1n);
+  const requests = [
+    { op: 0, owners: [], updates: [initial] },
+    { op: 3, owners: [initial], updates: [remaining, received] },
+    { op: 5, owners: [remaining, received], updates: [owner(1, 0n, 2n)] },
+  ];
+  let priorRoot = `0x${"00".repeat(32)}`;
+  return requests.map(request => {
+    const report = JSON.parse(execFileSync(smtTool, ["proof-phase2", "-"], {
+      input: JSON.stringify({ domain, ...request }),
+    }));
+    assert.equal(report.old_root, priorRoot);
+    priorRoot = report.new_root;
+    const before = encodeFixedCustodyState(BigInt(report.total_before), b(report.old_root));
+    const after = encodeFixedCustodyState(BigInt(report.total_after), b(report.new_root));
+    assert.equal(decodeFixedCustodyState(after).amount, request.op === 5 ? supply - amount : supply);
+    for (const update of report.updates) {
+      const { balance, revision, status } = decodeFixedCustodyLeaf(b(update.new_value));
+      assert.equal(balance.toString(), update.new.balance);
+      assert.equal(revision.toString(), update.new.revision);
+      assert.equal(status, update.new.active ? 1 : 2);
+      assert.equal(hx(Buffer.from(encodeFixedCustodyLeaf({ balance, revision, status }))), update.new_value);
+    }
+    const witness = hx(Buffer.concat([
+      Buffer.from([2]), ...Object.values(domain).map(b), before, after, b(report.contract_witness.hex),
+    ]));
+    return { report, witness };
+  });
+}
+
 try {
   let genesis;
   for (let attempt = 0; !genesis && attempt < 100; attempt++) {
@@ -110,9 +156,11 @@ try {
   const probeLock = { codeHash: probeHash, hashType: "data1", args: "0x" };
   for (let i = 0; i < 12; i++) await rpc("generate_block");
   const probeCapacity = 100n * UNIT;
+  const custodyCases = smtTool ? custodyProofs(genesis.header.hash) : [];
+  const probeOutputs = Array.from({ length: 1 + custodyCases.length }, () => output(probeCapacity, probeLock));
   const create = transaction(initial, [secp], [
-    output(probeCapacity, probeLock),
-    output(initial.capacity - probeCapacity - fee, locks[0]),
+    ...probeOutputs,
+    output(initial.capacity - probeCapacity * BigInt(probeOutputs.length) - fee, locks[0]),
   ]);
   create.witnesses = signGroup(keys[0], U.rawTransactionToHash(create), [{ lock: "", inputType: "", outputType: "" }]);
   const created = await commit(create);
@@ -134,7 +182,15 @@ try {
     Buffer.concat([encodeFixedCurveTerms(terms), le(sold, 16), le(expected)]))));
   const consume = transaction(fund(point(created.txHash, 0), probeCapacity), [probeDep], [output(probeCapacity - fee, locks[0])], witness);
   const committed = await commit(consume);
-  const result = { genesis: genesis.header.hash, probeHash, created, committed, vectors };
+  const custody = [];
+  for (const [index, sample] of custodyCases.entries()) {
+    const input = fund(point(created.txHash, index + 1), probeCapacity);
+    const consumeCustody = transaction(input, [probeDep], [output(probeCapacity - fee, locks[0])], sample.witness);
+    const checked = await commit(consumeCustody);
+    custody.push({ checked, report: sample.report });
+    console.log(`Custody proof for operation ${sample.report.operation} committed: ${checked.txHash} (${BigInt(checked.cycles)} cycles)`);
+  }
+  const result = { genesis: genesis.header.hash, probeHash, created, committed, vectors, custody };
   native.write(join(evidence, "qualification.json"), result);
   console.log(`${vectors.length} reserve vectors committed on isolated CKB: ${committed.txHash} (${BigInt(committed.cycles)} cycles)`);
 } finally {

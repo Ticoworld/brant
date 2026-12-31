@@ -44,14 +44,14 @@ export function fixedCurveQuote(terms: FixedCurveTerms, inventory: bigint, side:
   return side === "buy" ? after - before : before - after;
 }
 
-function writeLE(bytes: Uint8Array, offset: number, length: number, value: bigint) {
+export function writeFixedMarketLE(bytes: Uint8Array, offset: number, length: number, value: bigint) {
   for (let i = 0; i < length; i++) {
     bytes[offset + i] = Number(value & 255n);
     value >>= 8n;
   }
 }
 
-function readLE(bytes: Uint8Array, offset: number, length: number) {
+export function readFixedMarketLE(bytes: Uint8Array, offset: number, length: number) {
   let value = 0n;
   for (let i = length - 1; i >= 0; i--) value = (value << 8n) | BigInt(bytes[offset + i]);
   return value;
@@ -61,20 +61,20 @@ export function encodeFixedCurveTerms(terms: FixedCurveTerms) {
   validateTerms(terms);
   const bytes = new Uint8Array(TERMS_LENGTH);
   bytes[0] = FORMAT_VERSION;
-  writeLE(bytes, 1, 16, terms.supply);
-  writeLE(bytes, 17, 8, terms.linearReserve);
-  writeLE(bytes, 25, 8, terms.quadraticReserve);
-  writeLE(bytes, 33, 8, terms.capacityFloor);
+  writeFixedMarketLE(bytes, 1, 16, terms.supply);
+  writeFixedMarketLE(bytes, 17, 8, terms.linearReserve);
+  writeFixedMarketLE(bytes, 25, 8, terms.quadraticReserve);
+  writeFixedMarketLE(bytes, 33, 8, terms.capacityFloor);
   return bytes;
 }
 
 export function decodeFixedCurveTerms(bytes: Uint8Array): FixedCurveTerms {
   if (bytes.length !== TERMS_LENGTH || bytes[0] !== FORMAT_VERSION) throw Error("Invalid fixed curve terms format");
   const terms = {
-    supply: readLE(bytes, 1, 16),
-    linearReserve: readLE(bytes, 17, 8),
-    quadraticReserve: readLE(bytes, 25, 8),
-    capacityFloor: readLE(bytes, 33, 8),
+    supply: readFixedMarketLE(bytes, 1, 16),
+    linearReserve: readFixedMarketLE(bytes, 17, 8),
+    quadraticReserve: readFixedMarketLE(bytes, 25, 8),
+    capacityFloor: readFixedMarketLE(bytes, 33, 8),
   };
   validateTerms(terms);
   return terms;

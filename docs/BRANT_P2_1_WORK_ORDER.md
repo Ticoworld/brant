@@ -24,6 +24,12 @@ The native probe committed on a fresh isolated CKB 0.210.0 node and agreed with 
 
 **UNIMPLEMENTED at this checkpoint.** Phase 2 market launch, buy, sell, and custody settlement still need to consume the new math and wire format. The probe measures arithmetic, so its cycle count is only for that check. Decide the minimum payable trade from capacity and fee accounting during integration.
 
+## Custody proof checkpoint
+
+**VERIFIED.** The Phase 2 proof generator emits `B2SM` witnesses. The 32-byte leaf holds a 16-byte balance, an 8-byte revision, a 1-byte status and 7 reserved zero bytes. The 48-byte custody state holds a 16-byte asset amount and a 32-byte SMT root. The proof generator and CKB-VM verifier use the existing pinned Nervos SMT library with a Phase 2 owner-key domain. They reconcile entitlement totals without a signed delta or a temporary overflow during transfers.
+
+The isolated CKB probe committed initialization, a two-owner transfer and a withdrawal proof using the full unsigned 128-bit supply. The TypeScript leaf and state codecs matched the Rust proof output byte for byte. The three transactions authenticated proof data in the probe. They did not move market xUDT cells or qualify an independent market exit. All eight Rust tests passed, including the Gate 2 regressions.
+
 ## Reproduce the arithmetic check
 
 Run the TypeScript tests from the repository root with Node.js 24.
@@ -48,4 +54,13 @@ clang --target=riscv64-unknown-elf -march=rv64imc -mabi=lp64 -O2 \
 ld.lld -m elf64lriscv --gc-sections -e _start --strip-all --image-base=0x10000 \
   -o "$out/fixed_curve_probe" "$out/fixed_curve_probe.o" "$out/fixed_curve.o"
 node --experimental-strip-types "$src/qualify-fixed-curve.mjs" "$out/fixed_curve_probe"
+```
+
+Pass the pinned SMT tool as the second argument to include the custody checks.
+
+```sh
+cargo build --locked --target-dir "$out/rust" \
+  --manifest-path labs/trade-v2-token/gate2/smt-tools/Cargo.toml
+node --experimental-strip-types "$src/qualify-fixed-curve.mjs" \
+  "$out/fixed_curve_probe" "$out/rust/debug/trade-v2-smt-tools"
 ```
