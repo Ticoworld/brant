@@ -93,12 +93,13 @@ export function readFundedOrder(cell: OrderCell, codeHash: string, type: ccc.Scr
   plainTokenProfile(type);
   const order = decodeFundedOrder(cell, codeHash);
   const ask = order.side === "ask";
-  if (ccc.Script.from(type).hash() !== order.asset || (ask
-    ? !cell.type || ccc.Script.from(cell.type).hash() !== order.asset || tokenAmount(cell) !== order.remaining
+  const escrowed = ask ? order.remaining : order.total - order.remaining;
+  if (ccc.Script.from(type).hash() !== order.asset || (escrowed
+    ? !cell.type || ccc.Script.from(cell.type).hash() !== order.asset || tokenAmount(cell) !== escrowed
     : !!cell.type || cell.data !== "0x")) throw Error("Funded order asset or quantity differs from its terms");
   const before = cumulative(order, order.total - order.remaining);
   const floor = occupied(cell.lock, cell.type, cell.data);
-  const deposit = cell.capacity - (ask ? 0n : order.quote - before);
+  const deposit = cell.capacity - (ask ? before : order.quote - before);
   if (deposit < 0n || cell.capacity < floor || cell.capacity > MAX_CAPACITY) throw Error("Order collateral is insufficient");
   return { order, before, deposit, floor };
 }
@@ -112,15 +113,20 @@ export function quoteFundedOrder(cell: OrderCell, codeHash: string, type: ccc.Sc
   const terminal = quantity === order.remaining;
   if (!gross || (!terminal && after === order.quote)) throw Error("Fill rounds to zero or would leave a zero-gross remainder");
   const paymentType = ask ? undefined : type;
-  const paymentData = ask ? "0x" : `0x${le(quantity, 16)}`;
-  const paymentFloor = occupied(receiptLock(codeHash, order.maker, cell.outPoint, 0), paymentType, paymentData);
-  const makerDue = (ask ? gross : 0n) + (terminal ? deposit : 0n);
+  const paymentData = ask ? "0x" : `0x${le(order.total, 16)}`;
+  const retainsProceeds = !terminal;
+  const paymentFloor = retainsProceeds ? 0n : occupied(receiptLock(codeHash, order.maker, cell.outPoint, 0), paymentType, paymentData);
+  const makerDue = retainsProceeds ? 0n : ask ? cell.capacity + gross : terminal ? deposit : 0n;
   const paymentCapacity = makerDue > paymentFloor ? makerDue : paymentFloor;
   if (paymentCapacity > MAX_CAPACITY) throw Error("Maker payment exceeds a capacity field");
-  const successorCapacity = terminal ? 0n : cell.capacity - (ask ? 0n : gross);
-  if (!terminal && successorCapacity < floor) throw Error("The unfilled bid cannot occupy a successor cell after this fill");
+  const successorCapacity = terminal ? 0n : cell.capacity + (ask ? gross : -gross);
+  const successorFloor = ask ? floor : occupied(cell.lock, type, paymentData);
+  if (!terminal && (successorCapacity < successorFloor || successorCapacity > MAX_CAPACITY)) {
+    throw Error("The unfilled order does not fit in its successor cell");
+  }
   return { order, quantity, gross, terminal, deposit, paymentType, paymentData, paymentCapacity,
-    sponsoredCapacity: paymentCapacity - makerDue, successorCapacity };
+    sponsoredCapacity: paymentCapacity - makerDue, retainedCapacity: retainsProceeds && ask ? gross : 0n,
+    retainedTokens: retainsProceeds && !ask ? quantity : 0n, successorCapacity };
 }
 
 function assemble(input: Funding, fixed: readonly OrderCell[], outputs: Output[], witnesses: string[]) {
@@ -188,7 +194,7 @@ export function buildFundedOrder(input: Funding & { codeHash: string; type: ccc.
   const ask = side === "ask";
   const escrowType = ask ? type : undefined;
   const data = ask ? `0x${le(quantity, 16)}` : "0x";
-  const deposit = input.deposit ?? occupied(lock, escrowType, data);
+  const deposit = input.deposit ?? occupied(lock, type, `0x${le(quantity, 16)}`);
   if (deposit < 0n || (ask && deposit + quote > MAX_CAPACITY)) throw Error("Order deposit cannot cover settlement");
   const outputs: Output[] = [{ lock, type: escrowType, data, capacity: deposit + (ask ? 0n : quote) }];
   const movements = new Map([[asset, { type, amount: ask ? -quantity : 0n }]]);
@@ -204,16 +210,16 @@ export function buildFundedSweep(input: Funding & { codeHash: string;
   const quotes = input.fills.map(({ cell, type, quantity }) => {
     const quote = quoteFundedOrder(cell, input.codeHash, type, quantity);
     const { order, terminal, paymentCapacity, paymentType, paymentData, successorCapacity } = quote;
-    const payment = outputs.length;
-    outputs.push({ lock: receiptLock(input.codeHash, order.maker, cell.outPoint, payment),
+    const payment = paymentCapacity ? BigInt(outputs.length) : NO_SUCCESSOR;
+    if (paymentCapacity) outputs.push({ lock: receiptLock(input.codeHash, order.maker, cell.outPoint, Number(payment)),
       type: paymentType, data: paymentData, capacity: paymentCapacity });
     const successor = terminal ? NO_SUCCESSOR : BigInt(outputs.length);
     if (!terminal) {
       const remaining = order.remaining - quantity;
       outputs.push({ lock: orderLock(input.codeHash, { ...order, remaining, parent: cell.outPoint, slot: successor }),
-        type: cell.type, data: order.side === "ask" ? `0x${le(remaining, 16)}` : "0x", capacity: successorCapacity });
+        type, data: `0x${le(order.side === "ask" ? remaining : order.total - remaining, 16)}`, capacity: successorCapacity });
     }
-    witnesses.push(ccc.WitnessArgs.from({ lock: `0x00${le(quantity, 16)}${le(BigInt(payment), 4)}${le(successor, 4)}` }).toHex());
+    witnesses.push(ccc.WitnessArgs.from({ lock: `0x00${le(quantity, 16)}${le(payment, 4)}${le(successor, 4)}` }).toHex());
     const delta = order.side === "ask" ? quantity : -quantity;
     movements.set(order.asset, { type, amount: (movements.get(order.asset)?.amount ?? 0n) + delta });
     return quote;

@@ -56,22 +56,22 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
   const bidFill = { cell: bid.cells[0], type, quantity: bidQuantity };
   const build = buildFundedSweep({ ...params, owner: taker, wallet: issuedCells.slice(0, 3), fills: [askFill, bidFill] });
   const unsigned = nativeTx(build.tx);
-  const rejectOrder = async (transaction, code) => {
-    const fixture = sign(transaction, build.walletIndex, 3, keys[2]);
+  const rejectOrder = async (transaction, code, input = 0) => {
+    const fixture = await signed({ ...build, tx: ccc.Transaction.from(transaction) }, keys[2]);
     let rejection;
     await assert.rejects(rpc("estimate_cycles", [snake(fixture)]), error => {
       rejection = error.message;
-      return rejection.includes("Inputs[0].Lock") && rejection.includes(`${codeHash.slice(2)}.html#${code} `);
+      return rejection.includes(`Inputs[${input}].Lock`) && rejection.includes(`${codeHash.slice(2)}.html#${code} `);
     });
     return rejection;
   };
   const paymentRejection = await rejectOrder({ ...unsigned, outputs: unsigned.outputs.map((output, index) =>
-    index === 0 ? { ...output, lock: taker } : output) }, 11);
+    index === 1 ? { ...output, lock: taker } : output) }, 11, 1);
   const capacityRejection = await rejectOrder({ ...unsigned, outputs: unsigned.outputs.map((output, index) => {
-    const delta = index === 1 ? -1n : index === unsigned.outputs.length - 1 ? 1n : 0n;
+    const delta = index === 0 ? -1n : index === unsigned.outputs.length - 1 ? 1n : 0n;
     return { ...output, capacity: hex(BigInt(output.capacity) + delta) };
   }) }, 12);
-  const inflated = unsigned.outputsData.map((data, index) => index === 3 ? hx(le(askFill.quantity + 1n, 16)) : data);
+  const inflated = unsigned.outputsData.map((data, index) => index === 2 ? hx(le(askFill.quantity + 1n, 16)) : data);
   const assetRejection = await rejectOrder({ ...unsigned, outputsData: inflated }, 9);
   const unauthorized = unsigned.witnesses.map((witness, index) => index === 0
     ? ccc.WitnessArgs.from({ lock: `0x01${hx(le(BigInt(build.walletIndex), 4)).slice(2)}` }).toHex() : witness);
@@ -80,8 +80,9 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
     fills: [{ ...askFill, quantity: 0n }] }), /quantity/);
   const swept = await measure(build, keys[2]);
   const makerCapacity = ask.cells[0].capacity + bid.cells[0].capacity + bid.cells.at(-1).capacity;
-  assert.equal(swept.cells[1].capacity, ask.cells[0].capacity);
-  const makerReceipts = [swept.cells[0], swept.cells[2]];
+  assert.equal(swept.cells[0].capacity, ask.cells[0].capacity + build.quotes[0].gross);
+  assert.equal(build.quotes[0].sponsoredCapacity + build.quotes[1].sponsoredCapacity, 0n);
+  const makerReceipt = swept.cells[1];
   await restart();
   const scope = { codeHash, genesis: genesisHash };
   const beforeRecovery = performance.now();
@@ -91,15 +92,15 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
   assert.equal(askRecovered.state, "live");
   assert.equal(bidRecovered.state, "filled");
   assert.equal(askRecovered.fills[0].gross, build.quotes[0].gross);
-  assert.deepEqual(askRecovered.latest.outPoint, swept.cells[1].outPoint);
+  assert.deepEqual(askRecovered.latest.outPoint, swept.cells[0].outPoint);
   const depth = await discoverFundedDepth(rpc, { ...scope, type: brantToken.type, side: "ask" });
   assert.equal(depth.entries.length, 1);
-  assert.deepEqual(depth.entries[0].cell.outPoint, swept.cells[1].outPoint);
+  assert.deepEqual(depth.entries[0].cell.outPoint, swept.cells[0].outPoint);
   const exit = buildFundedExit({ ...params, owner: wallet, wallet: [bid.cells.at(-1)],
-    recover: [askRecovered.latest, ...makerReceipts] });
+    recover: [askRecovered.latest, makerReceipt] });
   const cancelled = await measure(exit, walletKey);
   assert.equal(cancelled.cells.reduce((sum, cell) => sum + cell.capacity, 0n), makerCapacity - bid.cells[0].capacity +
-    makerReceipts.reduce((sum, cell) => sum + cell.capacity, 0n) - fee);
+    build.quotes[0].gross + makerReceipt.capacity - fee);
   await indexerReady();
   const closed = await recoverFundedOrder(rpc, { ...scope, root: ask.cells[0].outPoint, type: brantToken.type });
   assert.equal(closed.state, "cancelled");
@@ -113,17 +114,18 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
   const fragments = independentFunding.outputs.map((output, index) => committedCell(funded, output, index, "0x"));
   const isAsset = (cell, asset) => cell.type && U.scriptToHash(cell.type) === U.scriptToHash(asset) &&
     U.scriptToHash(cell.lock) === U.scriptToHash(taker);
-  const assets = [type, brantToken.type];
-  const independent = [];
-  for (const [index, asset] of assets.entries()) {
-    const quantity = 10n ** 17n;
-    const order = await measure(buildFundedOrder({ ...params, owner: wallet, wallet: [fragments[index]],
-      type: asset, side: "bid", quantity, quote: 15n * UNIT + 1n }), walletKey);
-    const tokens = swept.cells.find(cell => isAsset(cell, asset));
-    assert(tokens);
-    independent.push(buildFundedSweep({ ...params, owner: taker, wallet: [tokens, fragments[index + 2]],
-      fills: [{ cell: order.cells[0], type: asset, quantity }] }));
-  }
+  const quarter = 10n ** 17n;
+  const brantOwned = cancelled.cells.find(cell => cell.type && U.scriptToHash(cell.type) === U.scriptToHash(brantToken.type));
+  const takerExternal = swept.cells.find(cell => isAsset(cell, type));
+  assert(brantOwned && takerExternal);
+  const independentBid = await measure(buildFundedOrder({ ...params, owner: wallet, wallet: [fragments[0]],
+    type, side: "bid", quantity: 2n * quarter, quote: 15n * UNIT + 1n }), walletKey);
+  const independentAsk = await measure(buildFundedOrder({ ...params, owner: wallet, wallet: [brantOwned, fragments[1]],
+    type: brantToken.type, side: "ask", quantity: quarter, quote: 15n * UNIT + 1n }), walletKey);
+  const independent = [buildFundedSweep({ ...params, owner: taker, wallet: [takerExternal, fragments[2]],
+    fills: [{ cell: independentBid.cells[0], type, quantity: quarter }] }),
+  buildFundedSweep({ ...params, owner: taker, wallet: [fragments[3]],
+    fills: [{ cell: independentAsk.cells[0], type: brantToken.type, quantity: quarter }] })];
   const attempts = await Promise.all(independent.map(build => signed(build, keys[2])));
   assert.equal(new Set(attempts.flatMap(tx => tx.inputs.map(input => JSON.stringify(input.previousOutput)))).size,
     attempts.reduce((sum, tx) => sum + tx.inputs.length, 0));
@@ -144,7 +146,17 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
     assert.equal(await rpc("get_block_hash", [tx_status.block_number]), tx_status.block_hash);
   }
   const concurrent = { submitted, receipts: concurrentReceipts, estimated, elapsedMilliseconds: performance.now() - start,
+    sponsoredCapacity: independent.map(build => build.quotes[0].sponsoredCapacity),
     sameBlock: concurrentReceipts[0].tx_status.block_hash === concurrentReceipts[1].tx_status.block_hash };
+  await indexerReady();
+  const partialBid = await recoverFundedOrder(rpc, { ...scope, root: independentBid.cells[0].outPoint, type });
+  assert.equal(partialBid.state, "live");
+  assert.equal(partialBid.latest.data, hx(le(quarter, 16)));
+  assert.equal(partialBid.fills[0].retainedTokens, quarter);
+  assert.equal(partialBid.fills[0].gross, 750_000_000n);
+  const partialExit = await measure(buildFundedExit({ ...params, owner: wallet, wallet: [independentBid.cells.at(-1)],
+    recover: [partialBid.latest] }), walletKey);
+  assert.equal(partialExit.cells.find(cell => cell.type)?.data, hx(le(quarter, 16)));
 
   // Race an independently funded taker's fill against the maker's cancellation.
   const newBid = await measure(buildFundedOrder({ ...params, owner: wallet, wallet: [cancelled.cells.at(-1)],
@@ -159,9 +171,10 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
     fills: [{ cell: newBid.cells[0], type, quantity: bidQuantity }] });
   const race = await settleCompetingTrades(await signed(raceCancel, walletKey), await signed(raceFill, keys[2]));
   assert.equal(race.receipts.filter(record => record?.tx_status.status === "committed").length, 1);
-  return { issued, ask, bid, swept, cancelled, newBid, race, concurrent, paymentRejection, capacityRejection,
+  return { issued, ask, bid, swept, cancelled, partialExit, newBid, race, concurrent, paymentRejection, capacityRejection,
     assetRejection, cancellationRejection, recoveryMilliseconds,
     takerProfile: orderTakerSigner ? "OmniLock" : "secp256k1", depth: depth.entries.length,
     askQuantity, bidQuantity, fill: build.quotes.map(quote => ({ gross: quote.gross, deposit: quote.deposit,
-      sponsoredCapacity: quote.sponsoredCapacity, quantity: quote.quantity })) };
+      sponsoredCapacity: quote.sponsoredCapacity, retainedCapacity: quote.retainedCapacity,
+      retainedTokens: quote.retainedTokens, quantity: quote.quantity })) };
 }

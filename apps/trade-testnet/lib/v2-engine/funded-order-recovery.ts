@@ -76,7 +76,7 @@ export async function recoverFundedOrder(rpc: Rpc, request: { genesis: string; c
     }
   }
   if (!publishedByMaker) throw Error("The publication did not spend a maker-authorized input");
-  const fills: { txHash: string; payment: OrderCell; quantity: bigint; gross: bigint }[] = [];
+  const fills: { txHash: string; payment?: OrderCell; quantity: bigint; gross: bigint; retainedCapacity: bigint; retainedTokens: bigint }[] = [];
   let state: "live" | "filled" | "cancelled";
   for (;;) {
     const { order } = readFundedOrder(cell, request.codeHash, request.type);
@@ -98,8 +98,10 @@ export async function recoverFundedOrder(rpc: Rpc, request: { genesis: string; c
     if (witness.length !== 25 || witness[0] !== 0) throw Error("Unknown committed order transition");
     const quantity = uintLE(witness.slice(1, 17));
     const quote = quoteFundedOrder(cell, request.codeHash, request.type, quantity);
-    const payment = outputOf(tx, Number(uintLE(witness.slice(17, 21))));
-    fills.push({ txHash: tx.hash, payment, quantity, gross: quote.gross });
+    const paymentIndex = uintLE(witness.slice(17, 21));
+    const payment = paymentIndex === 0xffffffffn ? undefined : outputOf(tx, Number(paymentIndex));
+    fills.push({ txHash: tx.hash, payment, quantity, gross: quote.gross, retainedCapacity: quote.retainedCapacity,
+      retainedTokens: quote.retainedTokens });
     if (quote.terminal) {
       state = "filled";
       break;

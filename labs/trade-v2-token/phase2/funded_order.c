@@ -149,16 +149,17 @@ static int spend(uint8_t *script, size_t index) {
   const __uint128_t quantity = phase2_amount(witness + 1);
   const uint64_t price = rd(args + PRICE);
   const uint32_t payment = read_index(witness + 17), successor = read_index(witness + 21);
+  const int terminal = quantity == remaining;
+  const int retain_proceeds = !terminal;
   if (!price || !quantity || quantity > remaining || remaining > total ||
-      (quantity == remaining) != (successor == UINT32_MAX)) return 5;
+      terminal != (successor == UINT32_MAX) || retain_proceeds != (payment == UINT32_MAX)) return 5;
 
-  uint64_t capacity, payment_capacity;
-  if (phase2_capacity(index, CKB_SOURCE_INPUT, &capacity) ||
-      phase2_capacity(payment, CKB_SOURCE_OUTPUT, &payment_capacity)) return 6;
+  uint64_t capacity;
+  if (phase2_capacity(index, CKB_SOURCE_INPUT, &capacity)) return 6;
   const uint64_t before = cumulative(total - remaining, total, price, ask);
   const uint64_t after = cumulative(total - remaining + quantity, total, price, ask);
   const uint64_t gross = after - before;
-  const uint64_t reserve = ask ? 0 : price - before;
+  const uint64_t reserve = ask ? before : price - before;
   if (!gross || (quantity < remaining && after == price) || capacity < reserve) return 7;
   const uint64_t deposit = capacity - reserve;
   uint8_t data[16];
@@ -166,24 +167,35 @@ static int spend(uint8_t *script, size_t index) {
   if (ask) {
     if (!type_is(index, CKB_SOURCE_INPUT, asset) || !plain_token(index, CKB_SOURCE_INPUT) ||
         bytes(data, 16, index, CKB_SOURCE_INPUT) || phase2_amount(data) != remaining ||
-        !empty_output(payment)) return 8;
-  } else if (!plain(index, CKB_SOURCE_INPUT) || bytes(NULL, 0, index, CKB_SOURCE_INPUT) ||
-      !output_amount(payment, asset, quantity) || !plain_token(payment, CKB_SOURCE_OUTPUT)) return 8;
+        (terminal && !empty_output(payment))) return 8;
+  } else {
+    const __uint128_t earned = total - remaining;
+    if (earned) {
+      if (!type_is(index, CKB_SOURCE_INPUT, asset) || bytes(data, 16, index, CKB_SOURCE_INPUT) ||
+          phase2_amount(data) != earned) return 8;
+    } else if (!plain(index, CKB_SOURCE_INPUT) || bytes(NULL, 0, index, CKB_SOURCE_INPUT)) return 8;
+    const uint32_t token_output = terminal ? payment : successor;
+    if (!output_amount(token_output, asset, earned + quantity) || !plain_token(token_output, CKB_SOURCE_OUTPUT)) return 8;
+  }
   if (!preserves_asset(asset)) return 9;
 
   uint8_t parent[36];
   size = sizeof(parent);
   if (ckb_load_input_by_field(parent, &size, 0, index, CKB_SOURCE_INPUT, CKB_INPUT_FIELD_OUT_POINT) ||
       size != sizeof(parent)) return 10;
-  uint8_t receipt[SCRIPT_HEADER + RECEIPT_ARGS];
-  memcpy(receipt, script, SCRIPT_HEADER + 34);
-  set_args_length(receipt, RECEIPT_ARGS);
-  receipt[SCRIPT_HEADER + 1] = RECEIPT;
-  memcpy(receipt + SCRIPT_HEADER + RECEIPT_PARENT, parent, sizeof(parent));
-  memcpy(receipt + SCRIPT_HEADER + RECEIPT_SLOT, &payment, 4);
-  const __uint128_t due = (__uint128_t)(ask ? gross : 0) + (quantity == remaining ? deposit : 0);
-  if (payment_capacity < due || !matching_lock(payment, receipt, sizeof(receipt))) return 11;
-  if (quantity == remaining) return 0;
+  if (!retain_proceeds) {
+    uint8_t receipt[SCRIPT_HEADER + RECEIPT_ARGS];
+    memcpy(receipt, script, SCRIPT_HEADER + 34);
+    set_args_length(receipt, RECEIPT_ARGS);
+    receipt[SCRIPT_HEADER + 1] = RECEIPT;
+    memcpy(receipt + SCRIPT_HEADER + RECEIPT_PARENT, parent, sizeof(parent));
+    memcpy(receipt + SCRIPT_HEADER + RECEIPT_SLOT, &payment, 4);
+    const __uint128_t due = ask ? (__uint128_t)capacity + gross : terminal ? deposit : 0;
+    uint64_t payment_capacity;
+    if (phase2_capacity(payment, CKB_SOURCE_OUTPUT, &payment_capacity) ||
+        payment_capacity < due || !matching_lock(payment, receipt, sizeof(receipt))) return 11;
+    if (terminal) return 0;
+  }
 
   const __uint128_t next = remaining - quantity;
   memcpy(args + REMAINING, &next, 16);
@@ -192,8 +204,8 @@ static int spend(uint8_t *script, size_t index) {
   uint64_t successor_capacity;
   if (!matching_lock(successor, script, SCRIPT_HEADER + ORDER_ARGS) ||
       phase2_capacity(successor, CKB_SOURCE_OUTPUT, &successor_capacity) ||
-      successor_capacity != capacity - (ask ? 0 : gross)) return 12;
-  return (ask ? output_amount(successor, asset, next) : empty_output(successor)) ? 0 : 13;
+      successor_capacity != (ask ? (__uint128_t)capacity + gross : capacity - gross)) return 12;
+  return !ask || output_amount(successor, asset, next) ? 0 : 13;
 }
 
 int main(void) {
