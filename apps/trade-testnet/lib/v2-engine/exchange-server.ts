@@ -24,10 +24,10 @@ export async function openIsolatedExchange() {
 }
 
 export async function withExchangeJournal<T>(exchange: Awaited<ReturnType<typeof openIsolatedExchange>>,
-  run: (journal: ReturnType<typeof exchangeReviewJournal>) => Promise<T> | T) {
+  run: (journal: ReturnType<typeof exchangeReviewJournal>, db: DatabaseSync) => Promise<T> | T) {
   const db = new DatabaseSync(exchange.journalPath);
   try {
-    return await run(exchangeReviewJournal(db, exchange.rpc, exchange.manifest.genesis));
+    return await run(exchangeReviewJournal(db, exchange.rpc, exchange.manifest.genesis), db);
   } finally {
     db.close();
   }
