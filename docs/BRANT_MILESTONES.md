@@ -1,6 +1,6 @@
 # Brant delivery milestones
 
-Companion to [the sole direction lock](../BRANT_DIRECTION_LOCK.md). All milestones start OPEN unless documented as verified. Phase 1 is active; Phase 2–5 implementation is locked until Phase 1 passes and the founder authorizes the next scoped work order. Commercial discovery, feedback and non-transactional partner discussions may run throughout. A phase is not a calendar promise. Existing code is retained; qualify rather than rewrite.
+Companion to [the direction lock](../BRANT_DIRECTION_LOCK.md). P1.4 external testing and P2.1 isolated engineering are active in parallel under separate work orders. Commercial discovery, feedback and non-transactional partner discussions may run throughout. A phase is not a calendar promise.
 
 ## Phase 1 — Foundation: trust, speed, accessibility and early users
 | ID | Work | Acceptance evidence |
@@ -12,12 +12,13 @@ Companion to [the sole direction lock](../BRANT_DIRECTION_LOCK.md). All mileston
 
 P1.4 authorization covers a dedicated Pudge preview using the deployed JQT market and one independent tester session. Separate approval applies to owner-controlled signatures, contract deployment and legacy production cutover. Phase 1 closeout requires recorded tester evidence and founder sign-off. See the [active work order](NEXT_CODEX_TASK.md).
 
-## Phase 2 — Market growth and community
+## Phase 2 — Native exchange development
 | ID | Work | Acceptance evidence |
 | --- | --- | --- |
-| P2.1 | Improve existing launch/market discovery, realistic configurable terms. | Real supported public testnet creator journey, accurate reserve/fee/capacity accounting, native/compatible asset identity and no founder-funded trading liquidity. |
-| P2.2 | Validate tiered fee economics and community attribution. | Simulations of fee competition, reward viability and operating costs; exact accounting and bounded on-chain routing in testnet, disclosed terms, no self-referral or fake-volume reward claims. |
-| P2.3 | Community pages and campaigns. | Existing communities can curate existing markets without minting a token; attributable activity, opt-in time-bounded rankings, feedback and returning users. No social-app bloat. |
+| P2.1 | Native market foundation. | Fixed-point fractional markets, direct fragmented funding, exchange-wide CCC profiles, bounded fee routing and independently claimable proceeds. Qualify with isolated native settlement, concurrent trades, mixed wallets, restart recovery and backend-independent exits. |
+| P2.2 | Existing-token liquidity. | Verified asset identity, funded liquidity, executable quotes, capacity and fee accounting, and preserved holder and liquidity-provider recovery rights. |
+| P2.3 | Consumer and community functionality. | Launch and discovery, usable reviews and portfolio, community curation and auditable attribution. |
+| P2.4 | Public qualification. | Separately authorized public testnet testing with independent wallet users, canonical receipts, recovery evidence and feedback. |
 
 Gate: independent users can discover, trade and return; participants can explain the value; actual testnet results and commercial assumptions separately reported. No production fee freeze without review.
 

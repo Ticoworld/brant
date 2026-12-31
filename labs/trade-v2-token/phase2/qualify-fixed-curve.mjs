@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { closeSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { encodeFixedCurveTerms, fixedCurveReserve } from "../../../apps/trade-testnet/lib/v2-engine/fixed-curve.ts";
+
+const require = createRequire(import.meta.url);
+const native = require("../../rebuild/native/src/lib.cjs");
+const signGroup = require("../../rebuild/native/node_modules/@nervosnetwork/ckb-sdk-core/lib/signWitnessGroup.js").default;
+const [probePath, ckb = join(native.ROOT, "tools/ckb")] = process.argv.slice(2).map(p => resolve(p));
+if (!probePath) throw Error("Pass the freshly compiled fixed curve probe executable");
+const probeBinary = readFileSync(probePath);
+const probeHash = native.hash(probeBinary);
+const evidence = mkdtempSync(join(tmpdir(), "brant-phase2-curve-"));
+const chain = join(evidence, "chain");
+
+async function reserveLocalPort() {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return server;
+}
+
+const [rpcPort, p2pPort] = await Promise.all([reserveLocalPort(), reserveLocalPort()]);
+const rpcAddress = `http://127.0.0.1:${rpcPort.address().port}`;
+execFileSync(process.execPath, [join(native.ROOT, "src/setup.cjs"), chain], {
+  env: {
+    PATH: process.env.PATH,
+    CKB_BIN: ckb,
+    TRADE_NATIVE_RPC_PORT: String(rpcPort.address().port),
+    TRADE_NATIVE_P2P_PORT: String(p2pPort.address().port),
+  },
+});
+const spec = join(chain, "specs/dev.toml");
+writeFileSync(join(chain, "fixed_curve_probe"), probeBinary, { flag: "wx" });
+writeFileSync(spec, readFileSync(spec, "utf8").replace("[genesis.system_cells_lock]", `
+[[genesis.system_cells]]
+file = { file = "../fixed_curve_probe" }
+create_type_id = false
+capacity = 100_000_0000_0000
+
+[genesis.system_cells_lock]`));
+await Promise.all([rpcPort, p2pPort].map(server => new Promise(resolveClose => server.close(resolveClose))));
+
+const log = openSync(join(evidence, "node.log"), "wx");
+const node = spawn(ckb, ["run", "-C", chain, "--ba-advanced"], { stdio: ["ignore", log, log] });
+closeSync(log);
+let rpcId = 0;
+async function rpc(method, params = []) {
+  const response = await fetch(rpcAddress, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }),
+    signal: AbortSignal.timeout(5_000),
+  });
+  const { result, error } = await response.json();
+  if (error) throw Error(`${method}: ${error.message}`);
+  return result;
+}
+
+const { b, fee, hash, hex, hx, le, locks, keys, snake, U, UNIT } = native;
+const point = (txHash, index) => ({ txHash, index: hex(index) });
+const fund = (outPoint, capacity) => ({ outPoint, capacity });
+const output = (capacity, lock) => ({ capacity: hex(capacity), lock });
+function transaction(input, deps, outputs, witness = "0x") {
+  return {
+    version: "0x0", cellDeps: deps, headerDeps: [],
+    inputs: [{ previousOutput: input.outPoint, since: "0x0" }],
+    outputs, outputsData: outputs.map(() => "0x"), witnesses: [witness],
+  };
+}
+
+async function commit(transactionToCommit) {
+  const raw = snake(transactionToCommit);
+  const cycles = await rpc("estimate_cycles", [raw]);
+  const txHash = await rpc("send_transaction", [raw, "passthrough"]);
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const receipt = await rpc("get_transaction", [txHash]);
+    if (receipt?.tx_status.status === "committed") {
+      assert.equal(await rpc("get_block_hash", [receipt.tx_status.block_number]), receipt.tx_status.block_hash);
+      return { txHash, cycles: cycles.cycles, receipt };
+    }
+    await rpc("generate_block");
+  }
+  throw Error(`Transaction did not commit: ${txHash}`);
+}
+
+try {
+  let genesis;
+  for (let attempt = 0; !genesis && attempt < 100; attempt++) {
+    assert.equal(node.exitCode, null, `CKB shut down, see ${evidence}/node.log`);
+    genesis = await rpc("get_block_by_number", ["0x0"]).catch(() => undefined);
+    if (!genesis) await delay(100);
+  }
+  assert(genesis, "Isolated CKB startup timed out");
+  const genesisCellbase = genesis.transactions[0];
+  const probeIndex = genesisCellbase.outputs_data.findIndex(data => hash(b(data)) === probeHash);
+  assert(probeIndex >= 0, "Unexpected isolated genesis probe dependency");
+  const fundingIndex = genesisCellbase.outputs.findIndex(({ lock }) =>
+    lock.code_hash === locks[0].codeHash && lock.hash_type === locks[0].hashType && lock.args === locks[0].args);
+  assert(fundingIndex >= 0, "Disposable secp funding cell unavailable");
+  const initial = fund(point(genesisCellbase.hash, fundingIndex), BigInt(genesisCellbase.outputs[fundingIndex].capacity));
+  const secp = { outPoint: point(genesis.transactions[1].hash, 0), depType: "depGroup" };
+  const probeDep = { outPoint: point(genesisCellbase.hash, probeIndex), depType: "code" };
+  const probeLock = { codeHash: probeHash, hashType: "data1", args: "0x" };
+  for (let i = 0; i < 12; i++) await rpc("generate_block");
+  const probeCapacity = 100n * UNIT;
+  const create = transaction(initial, [secp], [
+    output(probeCapacity, probeLock),
+    output(initial.capacity - probeCapacity - fee, locks[0]),
+  ]);
+  create.witnesses = signGroup(keys[0], U.rawTransactionToHash(create), [{ lock: "", inputType: "", outputType: "" }]);
+  const created = await commit(create);
+
+  const maxAmount = (1n << 128n) - 1n;
+  const maxCapacity = (1n << 64n) - 1n;
+  const markets = [
+    { supply: 10n ** 27n, capacityFloor: 300n * UNIT, linearReserve: 100_000n * UNIT, quadraticReserve: 900_000n * UNIT },
+    { supply: maxAmount, capacityFloor: 1n, linearReserve: maxCapacity / 2n, quadraticReserve: maxCapacity / 2n },
+    { supply: maxAmount - 35n, capacityFloor: 1n, linearReserve: 0n, quadraticReserve: maxCapacity - 1n },
+    { supply: (1n << 96n) - 31n, capacityFloor: 1n, linearReserve: 7_542_324_567_234_345_678n, quadraticReserve: 0n },
+  ];
+  const vectors = markets.flatMap(terms => {
+    const { supply } = terms;
+    const samples = [0n, 1n, supply / 29n, (supply * 5n) / 11n + 76n, supply / 2n, supply - 2n, supply - 1n, supply];
+    return samples.map(sold => ({ terms, sold, expected: fixedCurveReserve(terms, sold) }));
+  });
+  const witness = hx(Buffer.concat(vectors.map(({ terms, sold, expected }) =>
+    Buffer.concat([encodeFixedCurveTerms(terms), le(sold, 16), le(expected)]))));
+  const consume = transaction(fund(point(created.txHash, 0), probeCapacity), [probeDep], [output(probeCapacity - fee, locks[0])], witness);
+  const committed = await commit(consume);
+  const result = { genesis: genesis.header.hash, probeHash, created, committed, vectors };
+  native.write(join(evidence, "qualification.json"), result);
+  console.log(`${vectors.length} reserve vectors committed on isolated CKB: ${committed.txHash} (${BigInt(committed.cycles)} cycles)`);
+} finally {
+  console.log(`Evidence: ${evidence}`);
+  if (node.exitCode === null) {
+    const stopped = once(node, "exit");
+    node.kill();
+    await stopped;
+  }
+}

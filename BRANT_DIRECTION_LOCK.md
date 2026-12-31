@@ -1,5 +1,7 @@
 # Brant: Product Direction Lock
 
+The latest founder authorization opens isolated P2.1 development on `codex/brant-phase-2` alongside the hosted P1.4 trial. The [Phase 2 work order](docs/BRANT_P2_1_WORK_ORDER.md) governs that branch, with the release and public transaction gates below still in force.
+
 **Decision:** 2026-12-11. Founder-approved direction.  
 **Implementation baseline:** `64f3cc0cc808068a252ccad21d5b9dfe8c9ed141`. This is a preserved checkpoint, not a permanent freeze on the branch ref.  
 **Status:** Phase 1 OPEN; no new implementation or qualification implied by this document.
