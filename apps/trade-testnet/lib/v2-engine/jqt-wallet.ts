@@ -33,7 +33,6 @@ export async function signJqtReview(signer:ccc.Signer,review:ccc.Transaction,inp
       signOnlyTransaction:(reviewed)=>signer.signOnlyTransaction(reviewed),
     },tx,owner,index,recheck)
     :await signStandardReview();
-  await jqtWallet(signer,owner);
   await recheck();
   const fee=inputs.reduce((sum,input)=>sum+input.capacity,0n)-signed.outputs.reduce((sum,output)=>sum+output.capacity,0n);
   if(signed.estimateFee(await signer.client.getFeeRate())>fee)throw Error('Signed transaction exceeds the reviewed network fee');

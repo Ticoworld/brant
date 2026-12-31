@@ -35,8 +35,7 @@ async function checkWallet<T>(operation:Promise<T>,description:string):Promise<T
 async function readBalance(script:{codeHash:string;hashType:string;args:string},minimumHeight:bigint){
   const owner=ccc.Script.from(script as ccc.ScriptLike).hash();
   assertWalletFundingAvailable(localStorage,PUDGE_GENESIS,owner);
-  const reservations=await fundingReservations(PUDGE_GENESIS,owner);
-  const [nodeTip,indexerTip]=await Promise.all([pudgeRpc<{number:string;hash:string}>('get_tip_header'),pudgeRpc<{block_number:string;block_hash:string}>('get_indexer_tip')]);
+  const [reservations,nodeTip,indexerTip]=await Promise.all([fundingReservations(PUDGE_GENESIS,owner),pudgeRpc<{number:string;hash:string}>('get_tip_header'),pudgeRpc<{block_number:string;block_hash:string}>('get_indexer_tip')]);
   const indexedHeight=BigInt(indexerTip.block_number),nodeHeight=BigInt(nodeTip.number);
   if(indexedHeight<minimumHeight||indexedHeight>nodeHeight||nodeHeight-indexedHeight>MAX_INDEXER_LAG)throw Error('Wallet balance index is catching up');
   const indexedHash=indexerTip.block_hash.toLowerCase();

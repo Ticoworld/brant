@@ -78,8 +78,9 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
   const zh = locale === 'zh-CN';
   const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
-  const term = markets.length + catalog.length > 1 ? search.trim().toLowerCase() : '';
-  const shown = markets.filter(({token, pair}) => [token.name, token.symbol, pair].some(value => value.toLowerCase().includes(term)));
+  const term = search.trim().toLowerCase();
+  const matchingCatalog = catalog.filter(({market,metadata}) => [market,metadata.name,metadata.ticker].some(value => value.toLowerCase().includes(term)));
+  const shown = markets.filter(({id, token, pair}) => [id, token.name, token.symbol, pair].some(value => value.toLowerCase().includes(term)));
   const labels = zh
     ? ['买入价格', '卖出价格', '可用曲线储备', '可用库存']
     : ['Buy price', 'Sell price', 'CKB reserve', 'Tokens for sale'];
@@ -97,9 +98,9 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
           <p className="discovery-sub">{total === 0 && (loading || error) ? (zh ? '市场数量未知' : 'Market count unavailable') : <>{total.toLocaleString(locale)} {zh ? '个已列出市场' : total === 1 ? 'listed market' : 'listed markets'} · {zh?'Pudge 测试网':'Pudge testnet'}</>}</p>
         </div>
         <div className="discovery-controls">
-          {total > 1 && <label className="discovery-search"><span className="sr-only">{copy(locale,'search')}</span><SearchIcon/>
+          <label className="discovery-search"><span className="sr-only">{copy(locale,'search')}</span><SearchIcon/>
             <input type="search" value={search} placeholder={copy(locale,'search')} onChange={event => setSearch(event.target.value)}/>
-          </label>}
+          </label>
           {refresh && <button type="button" className="b-btn" disabled={loading || refreshing} onClick={() => void refreshListing()}>
             <RefreshIcon/>{refreshing ? (zh ? '正在刷新…' : 'Refreshing…') : error ? copy(locale,'retry') : copy(locale,'reload')}
           </button>}
@@ -115,7 +116,7 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
           <span>{zh ? '市场' : 'Market'}</span>{labels.map(label => <span key={label}>{label}</span>)}<span/>
         </div>}
         {loading && shown.length === 0 && catalog.length === 0 && [0,1,2].map(i => <div key={i} className="discovery-row discovery-skeleton" aria-hidden="true"><span className="b-skeleton"/><span className="b-skeleton"/><span className="b-skeleton"/></div>)}
-        {catalog.filter(({metadata}) => [metadata.name, metadata.ticker].some(value => value.toLowerCase().includes(term))).map(({market, metadata, logo}) =>
+        {matchingCatalog.map(({market, metadata, logo}) =>
           <article key={market} className="discovery-market">
             <Link className="discovery-row discovery-catalog" href={'/market/' + market} aria-label={(zh ? '查看市场 ' : 'View market ') + metadata.ticker}>
               <div className="discovery-identity">
@@ -160,8 +161,8 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
             </div>
           </article>;
         })}
-        {shown.length === 0 && catalog.length === 0 && !loading && <p className="discovery-empty" role="status">
-          {error ? copy(locale,'unavailable') : term ? (zh ? '没有符合搜索条件的市场' : 'No markets match your search') : (zh ? '暂无已列出市场' : 'No listed markets')}
+        {shown.length === 0 && matchingCatalog.length === 0 && !loading && <p className="discovery-empty" role="status">
+          {error ? copy(locale,'unavailable') : term ? (zh ? '已加载的市场无匹配结果' : 'No loaded markets match your search') : (zh ? '暂无已列出市场' : 'No listed markets')}
         </p>}
         {loading && shown.length === 0 && catalog.length === 0 && <p className="discovery-empty" role="status">{copy(locale,'loading')}</p>}
       </section>

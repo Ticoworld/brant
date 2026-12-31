@@ -56,7 +56,7 @@ export function useMarketData(requestedId?:string, requireCanonical=false){
         if(marketId===DEFAULT_MARKET)response=await fetch(canonical?'/api/markets':'/api/markets?display=1',{cache:'no-store',signal:AbortSignal.timeout(30_000)});
         else{
           response=await fetch(`/api/markets/${encodeURIComponent(marketId)}${committed?"?committed="+encodeURIComponent(committed):canonical?"":"?display=1"}`,{cache:'no-store',signal:AbortSignal.timeout(30_000)});
-          if(!response.ok){
+          if(response.status===404){
             const manifest=localStorage.getItem(MARKET_MANIFEST_KEY);
             if(manifest){
               let saved;try{saved=JSON.parse(manifest);}catch{}
@@ -67,7 +67,10 @@ export function useMarketData(requestedId?:string, requireCanonical=false){
         const body=await response.json();if(!response.ok)throw Error(body.error||'Pudge market is unavailable');
         if(body.id!==marketId)throw Error('Market identity does not match the requested market');
         const latest=readSnapshot(marketId).data;
-        if(latest&&body.refreshedAt<latest.refreshedAt)return;
+        if(latest&&body.refreshedAt<latest.refreshedAt){
+          publish(marketId,{...readSnapshot(marketId),loading:false});
+          return;
+        }
         const pending=readSnapshot(marketId).pendingIncorporation;
         const displayOnly=response.headers.get('X-Roveko-State')==='display-snapshot'||(!canonical&&body.historyState!=='verified');
         const incorporated=pending&&!displayOnly&&includesCommittedTrade(body as MarketData,pending);

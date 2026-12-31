@@ -4,6 +4,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {useSigner} from '@ckb-ccc/connector-react';
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
+import {safeSigningError,waitForSubmission} from '../../lib/v2-engine/wallet-signing';
 import {toast} from 'sonner';
 import {prepareWithdrawal} from '../../lib/v2-engine/withdrawal-review.ts';
 import {verifyInitializationSignature} from '../../lib/v2-engine/initialization-signature.ts';
@@ -36,7 +37,8 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
   const active=useRef(signer),working=useRef(false),onConfirmedRef=useRef(onConfirmed);active.current=signer;onConfirmedRef.current=onConfirmed;
   useEffect(()=>{active.current=signer;return()=>{active.current=undefined;};},[signer]);
   const journalKey=owner?key(market.genesis,owner,market.id==='pudge-xudt'?undefined:market.identity):'';
-  const [stage,setStage]=useState('Submitted');
+  const [stage,setStage]=useState('Checking submission');
+  const [receipt,setReceipt]=useState<{key:string;hash:string}|null>(null);
   const tracking=useRef(false);
   const label=(en:string,zh:string)=>locale==='zh-CN'?zh:en;
   const approveInWallet=label('Approve in wallet','在钱包中批准');
@@ -55,7 +57,12 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
       if(row?.tx_status?.status==='rejected'){
         localStorage.removeItem(journalKey);setAttemptRaw('');setMessage(label('Withdrawal was rejected. Prepare a new review before retrying.','提取交易已被拒绝。重试前请重新准备审查。'));return;
       }
-      if(row?.tx_status?.status!=='committed'||!row.tx_status.block_hash||!row.transaction)throw Error('Withdrawal is not confirmed yet');
+      if(!['pending','proposed','committed'].includes(row?.tx_status?.status)){
+        setStage('Submission status unknown');
+        setMessage(label('Check this transaction before trying again.','重试前请核对此交易。'));
+        return;
+      }
+      if(row?.tx_status?.status!=='committed'||!row.tx_status.block_hash||!row.transaction)return;
       const tx=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(row.transaction));
       if(tx.hash().toLowerCase()!==record.txHash.toLowerCase()||tx.inputs.length!==3||tx.outputs.length!==4||tx.witnesses.length!==4)throw Error('Confirmed withdrawal differs from its review');
       const expected=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(record.transaction as never));
@@ -67,10 +74,11 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
       if(localStorage.getItem(journalKey)!==raw)throw Error('Withdrawal record changed during reconciliation');
       localStorage.setItem(journalKey+':settled',JSON.stringify({raw}));
       localStorage.setItem(journalKey+':confirmed',record.txHash);
-      localStorage.removeItem(journalKey);setAttemptRaw('');setReview(null);setMessage(label(`External ${market.token.symbol} withdrawal confirmed.`,`${market.token.symbol} 外部提取已确认。`));
+      localStorage.removeItem(journalKey);setAttemptRaw('');setReceipt({key:journalKey,hash:record.txHash});setReview(null);setMessage(label(`External ${market.token.symbol} withdrawal confirmed.`,`${market.token.symbol} 外部提取已确认。`));
       if(!silent)toast.success(label('Withdrawal confirmed','提取已确认'),{description:record.txHash});
-      await onConfirmedRef.current();
+      void onConfirmedRef.current().catch(()=>setMessage(label('Withdrawal confirmed. Refresh Portfolio to update balances.','提取已确认。请刷新投资组合以更新余额。')));
     }catch(error){
+      setStage('Checking withdrawal status');
       if(!silent)setMessage(error instanceof Error?error.message:label('Withdrawal is still awaiting confirmation.','提取仍在等待确认。'));
     }finally{tracking.current=false;}
   },[journalKey,market.genesis,market.token.typeHash,market.token.symbol,owner,locale]);
@@ -119,7 +127,8 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
         catch(error){
           const walletError=error as {code?:unknown;message?:unknown}|null;
           if(String(walletError?.code)==='4001'||/reject|denied|declined|cancel/i.test(String(walletError?.message??error))){
-            toast.dismiss(toastId);return;
+            const declined=label('Wallet signing was declined. Brant did not submit the withdrawal.','已拒绝签名。Brant 未提交提取交易。');
+            setMessage(declined);toast.info(declined,{id:toastId});return;
           }
           throw error;
         }
@@ -129,21 +138,24 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
         assertUnreserved(await fundingReservations(market.genesis,owner),prepared.inputs[2].outPoint);
         if(localStorage.getItem(journalKey))throw Error('A previous withdrawal requires reconciliation');
         const record:Attempt={...(market.id==='pudge-xudt'?{}:{market:market.identity}),version:1,genesis:market.genesis,owner,txHash:signed.hash(),quantity:prepared.quantity.toString(),transaction:cccA.JsonRpcTransformers.transactionFrom(signed)};
-        const raw=JSON.stringify(record);localStorage.setItem(journalKey,raw);setStage('Submitted');setAttemptRaw(raw);setReview(null);
+        const raw=JSON.stringify(record);localStorage.setItem(journalKey,raw);setStage('Submitting');setAttemptRaw(raw);setReview(null);
         toast.loading(label('Broadcasting approved withdrawal','正在广播已批准的提取交易'),{id:toastId});
-        const submitted=await current.client.sendTransaction(signed);
+        const submitted=await waitForSubmission(()=>current.client.sendTransaction(signed));
         if(submitted.toLowerCase()!==record.txHash.toLowerCase())throw Error('Wallet returned a different transaction hash; reconcile before retrying');
         toast.success(label('Withdrawal submitted','提取交易已提交'),{id:toastId,description:record.txHash});
         setMessage(label('Waiting for Pudge confirmation.','正在等待 Pudge 确认。'));
         await reconcile(true);
       });
     }catch(error){
-      const text=error instanceof Error?error.message:label('Withdrawal failed.','提取失败。');setMessage(text);toast.error(label('Withdrawal not completed','提取未完成'),{id:toastId,description:text});
+      const unresolved=!!localStorage.getItem(journalKey);
+      if(unresolved)setStage('Submission status unknown');
+      const text=unresolved?label('Check the recorded withdrawal before trying again.','重试前请核对已记录的提取交易。'):safeSigningError(error).message;
+      setMessage(text);toast.error(unresolved?label('Submission status unknown','提交状态未知'):label('Withdrawal not submitted','未提交提取交易'),{id:toastId,description:text});
     }finally{working.current=false;setBusy(false);}
   };
 
-  const canPrepare=walletAvailable&&balanceReady&&balance>0n&&signer&&account.state==='ready'&&account.balanceState==='ready'&&account.owner.toLowerCase()===owner.toLowerCase()&&!attemptRaw&&!busy;
-  const pendingHash=withdrawalHash(attemptRaw);
+  const canPrepare=walletAvailable&&balanceReady&&balance>0n&&signer&&account.state==='ready'&&(jqt||account.balanceState==='ready')&&account.owner.toLowerCase()===owner.toLowerCase()&&!attemptRaw&&!busy;
+  const pendingHash=withdrawalHash(attemptRaw)||(receipt?.key===journalKey?receipt.hash:'');
   let entered=0n;try{entered=parseTokenAmount(quantity,market.token.decimals??0);}catch{}
   // Only the lock size matters for the funding estimate. The review uses the actual wallet lock.
   const wallet=ccc.Script.from(account.profile==='joyid-main'
@@ -166,6 +178,7 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
     <div className="flex flex-wrap items-center gap-3"><button type="button" disabled={!canPrepare||entered<=0n||entered>balance} onClick={()=>void submit()} className="min-h-10 rounded-[3px] bg-[var(--buy)] px-4 text-xs font-semibold text-[var(--on-buy)] disabled:cursor-not-allowed disabled:opacity-40">{busy?(review?approveInWallet:label('Preparing withdrawal','正在准备提取')):attemptRaw?stage:review?label('Approve and withdraw','批准并提取'):label('Review withdrawal','审查提取')}</button></div>
     {account.balanceState!=='ready'&&<p role="status">{label('Refresh verified wallet funding before withdrawing.','提取前请刷新并验证钱包资金。')} <button type="button" onClick={()=>void account.refresh()}>{label('Refresh','刷新')}</button></p>}
     {insufficientFunding&&<p role="status">{account.eligibleCapacity!==''&&BigInt(account.eligibleCapacity)>=requiredFunding?label('Withdrawal funding is split across Cells. Prepare trading funds before withdrawing.','提取资金分散在多个 Cell 中，请先准备交易资金。'):label('Not enough eligible CKB for the token Cell, change and fee.','合格 CKB 不足以支付代币 Cell、找零和手续费。')}</p>}
+    {attemptRaw&&!busy&&<button type="button" onClick={()=>void reconcile()}>{label('Check withdrawal status','核对提取状态')}</button>}
     {pendingHash&&<a className="block break-all text-xs text-[var(--buy)] underline" href={"https://pudge.explorer.nervos.org/transaction/"+pendingHash} target="_blank" rel="noreferrer">{pendingHash}</a>}
     {message&&<p role="status" className="m-0 break-words text-[11px] text-[var(--ink-2)]">{message}</p>}
   </section>;

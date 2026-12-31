@@ -1,5 +1,6 @@
 "use client";
 
+import {parseTradeAttempt} from '../../lib/v2-engine/pudge-trade-journal';
 import {NavigationHeader} from './navigation';
 import {useEffect, useRef, useState} from 'react';
 import {useLocale} from '../i18n-provider';
@@ -120,13 +121,20 @@ export function TradeV2({session, side, setSide}: {
   const statusLabels: Record<string, string> = {
     preparing: zh ? '正在准备' : 'Preparing',
     'awaiting-wallet': zh ? '在钱包中批准' : 'Approve in wallet',
+    verifying: zh ? '正在核对签名' : 'Checking signed trade',
+    unknown: zh ? '提交状态未知' : 'Submission status unknown',
     broadcasting: zh ? '正在提交' : 'Submitting',
     submitted: zh ? '正在确认' : 'Confirming',
     pending: zh ? '正在确认' : 'Confirming',
     proposed: zh ? '正在确认' : 'Confirming',
     rechecking: zh ? '正在确认' : 'Confirming',
   };
-  const progress = marketQuery.pendingIncorporation && !marketQuery.error
+  const trackedHash=trade.attemptRaw
+    ? (()=>{try{return parseTradeAttempt(trade.attemptRaw).txHash;}catch{return '';}})()
+    : trade.receipt;
+  const progress = trade.pending && statusLabels[trade.status]
+    ? statusLabels[trade.status]
+    : marketQuery.pendingIncorporation && !marketQuery.error
     ? (zh ? '正在更新市场' : 'Updating market')
     : (trade.busy || trade.pending) && statusLabels[trade.status]
       || (review === 'updating' ? (zh ? '正在准备' : 'Preparing') : '');
@@ -148,7 +156,7 @@ export function TradeV2({session, side, setSide}: {
         <header className="preview-market">
           <div className="preview-identity">
             <TokenMark symbol={symbol} logo={market?.token.logo}/>
-            <div><h1>{market?.pair ?? '— / CKB'}</h1><p>{market?.token.name ?? 'Loading market'}</p></div>
+            <div><h1>{market?.pair ?? '— / CKB'}</h1><p>{market?.token.name ?? (loading?'Loading market':'Market unavailable')}</p></div>
           </div>
           <dl className="preview-prices">
             <Metric label={zh ? `买入价 / ${symbol}` : `Buy price / ${symbol}`} value={market && market.inventory !== '0' ? formatCkb(BigInt(market.buyOneShannons)*tokenScale(market.token.decimals??0)) : '—'} unit="CKB" tone="mint" />
@@ -197,8 +205,14 @@ export function TradeV2({session, side, setSide}: {
               {trade.readiness === 'unavailable' ? (zh ? '交易状态暂不可用' : 'Trading state unavailable') : (zh ? '正在同步交易状态' : 'Synchronizing trading state')}
             </p>}
             {review==='unavailable'&&amount!==null&&<p role="alert" className="preview-note">{({busy:zh?'验证服务繁忙，请稍后重试。':'Trade verification is busy. Try again shortly.',timeout:zh?'验证超时，请重试。':'Trade verification timed out. Try again.',funding:zh?'合格资金不足，请检查钱包余额。':'Eligible wallet funding is unavailable. Check your spendable CKB.',changed:zh?'价格已更新，请刷新报价。':'The market changed. Refresh the quote.',proof:zh?'暂时无法验证交易，当前估算不可执行。':'Trade verification is temporarily unavailable. This estimate is not executable.'} as Record<string,string>)[trade.quoteError(side,count,amount)]}</p>}
+            {trade.status==='wallet-rejected'&&<p role="status" className="preview-note">
+              {zh?'已拒绝签名。Brant 未提交交易。':'Wallet signing was declined. Brant did not submit the trade.'}
+            </p>}
+            {trackedHash&&<p className="preview-note break-all">
+              {omni?<code>{trackedHash}</code>:<a href={`https://pudge.explorer.nervos.org/transaction/${trackedHash}`} target="_blank" rel="noreferrer">{trackedHash}</a>}
+            </p>}
             {trade.uncertain && <p role="status" className="preview-note">{copy(locale, 'unknown')}</p>}
-            {trade.pending && (trade.uncertain || trade.error || trade.status === 'rechecking') &&
+            {trade.pending && !trade.busy &&
               <button type="button" onClick={() => void trade.reconcile(false)}>{copy(locale, 'reconcile')}</button>}
             {walletReady && trade.error && <p role="alert" className="preview-note">
               {trade.error} {!trade.pending && <button type="button" onClick={trade.dismissError}>{zh ? '关闭' : 'Dismiss'}</button>}
@@ -231,7 +245,7 @@ export function TradeV2({session, side, setSide}: {
 
 function TradeProgress({status,zh,uncertain}:{status:string;zh:boolean;uncertain:boolean}){
   const steps=zh?['准备','钱包批准','提交','链上确认']:['Prepare','Approve in wallet','Submit','Confirm on-chain'];
-  const at=status==='confirmed'?steps.length:status==='preparing'?0:status==='awaiting-wallet'?1:status==='broadcasting'?2:3;
+  const at=status==='confirmed'?steps.length:status==='preparing'?0:status==='awaiting-wallet'?1:status==='verifying'?1:status==='broadcasting'?2:3;
   return <ol className="trade-progress" aria-label={zh?'交易进度':'Trade progress'}>
     {steps.map((label,index)=><li key={label} data-state={index<at?'done':index===at?(uncertain?'uncertain':'active'):'todo'} aria-current={index===at?'step':undefined}><span aria-hidden="true">{index<at?'✓':index+1}</span>{label}</li>)}
   </ol>;

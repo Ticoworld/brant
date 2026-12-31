@@ -28,6 +28,20 @@ export async function requestWalletTransactionSignature(
   return ccc.Transaction.from(returned);
 }
 
+export async function waitForSubmission(send: () => Promise<string>, timeoutMs = 15_000) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      send(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error('The node did not acknowledge submission in time')), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function safeSigningError(error: unknown) {
   const value = error && typeof error === 'object' ? error as {message?: unknown; code?: unknown} : {};
   const rawMessage = error instanceof Error ? error.message : typeof value.message === 'string' ? value.message : typeof error === 'string' ? error : 'Unknown signing error';

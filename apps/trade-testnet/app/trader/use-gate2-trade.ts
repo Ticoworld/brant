@@ -5,7 +5,7 @@ import {useSigner} from '@ckb-ccc/connector-react';
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
 import {toast} from 'sonner';
-import {safeSigningError} from '../../lib/v2-engine/wallet-signing.ts';
+import {safeSigningError,waitForSubmission} from '../../lib/v2-engine/wallet-signing.ts';
 import {TradeProofError,prepareLocalReview} from '../../lib/v2-engine/local-review.ts';
 import {validateLiveSingletons} from '../../lib/v2-engine/live.ts';
 import {quote} from '../../lib/v2-engine/curve.ts';
@@ -167,8 +167,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
       }
       if(state!=='committed'){
         setInclusion(null);setReceipt('');
-        const acknowledged=localStorage.getItem(key+':submitted')===attempt.txHash;
-        setStatus(acknowledged?'submitted':'unknown');setUncertain(!acknowledged);return;
+        setStatus('unknown');setUncertain(true);return;
       }
       tradeTiming(attempt.txHash,'commitment-detected',Date.now(),String(Math.round(performance.now()-statusReadStarted)));
       let height:string;
@@ -204,6 +203,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         if(currentKey.current===key)toast.error(error instanceof Error?error.message:'Market synchronization failed');
       }
     }catch(error){
+      if(current()&&silent){setStatus(previous=>previous==='rechecking'?previous:'unknown');setUncertain(true);}
       if(current()&&!silent)toast.error('Unable to check trade status',{description:error instanceof Error?error.message:undefined});
     }finally{reconcileLock.current=false;}
   },[account.owner,key,locale,incorporate]);
@@ -283,7 +283,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
             `Fee ${formatCkb(review.fee)} CKB · returned capacity ${formatCkb(review.transaction.outputs[4].capacity)} CKB`,
             `Owner address ${address}`, `CKB transaction ${reviewedHash}`,
           ].join('\n'));
-          if(!accepted)return;
+          if(!accepted){setStatus('wallet-rejected');return;}
         }
         setStatus('awaiting-wallet');
         tradeTiming(reviewedHash,'click',clickedAt);
@@ -296,12 +296,12 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
           const walletError=error as {code?:unknown;message?:unknown}|null;
           const message=typeof error==='string'?error:typeof walletError?.message==='string'?walletError.message:'';
           if(String(walletError?.code)==='4001'||/reject|denied|declined|cancel/i.test(message)){
-            setStatus('rejected');return;
+            setStatus('wallet-rejected');return;
           }
           throw Error(message||'Wallet approval failed. Open UTXO Global and try again.');
         }
         prepared.current=null;
-        setStatus('broadcasting');
+        setStatus('verifying');
         tradeTiming(reviewedHash,'signature-received');
         const ownerLock=address.script;
         if(isIsolatedOmni(ownerLock,market.genesis))await verifyIsolatedOmniSignature(review.transaction,signed,ownerLock,4,current.client);
@@ -314,12 +314,11 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         ]);
         if(!await current.isConnected()||(await current.getRecommendedAddressObj()).script.hash().toLowerCase()!==owner.toLowerCase()||active.current!==current||againGenesis?.hash?.toLowerCase()!==PUDGE_GENESIS||againRpcGenesis.toLowerCase()!==PUDGE_GENESIS)throw Error('Wallet or network changed after approval');
         if(currentKey.current!==key)throw Error('Market changed after approval');
-        if(market.id===jqtMarket)await jqtWallet(current,address.script);
         assertWalletFundingAvailable(localStorage,market.genesis,owner);
         assertUnreserved(await fundingReservations(market.genesis,owner),review.inputs[4].outPoint);
         const record=makeTradeAttempt(PUDGE_GENESIS,owner,signed,market.id==='pudge-xudt'?undefined:market.identity);
         broadcasting.current=true;
-        await submitJournaledTrade(localStorage,record,()=>current.client.sendTransaction(signed),raw=>{
+        await submitJournaledTrade(localStorage,record,()=>waitForSubmission(()=>current.client.sendTransaction(signed)),raw=>{
           setAttemptRaw(raw);setPending(true);setUncertain(false);setStatus('broadcasting');
           broadcastHash=record.txHash;
           tradeTiming(broadcastHash,'broadcast-started');
@@ -329,13 +328,15 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         toast(locale==='zh-CN'?'交易已提交':'Trade submitted',{id:record.txHash,action:market.genesis===isolatedOmni.genesis?undefined:{label:copy(locale,'explorer'),onClick:()=>window.open('https://pudge.explorer.nervos.org/transaction/'+record.txHash,'_blank','noopener,noreferrer')}});
       });
     }catch(error){
-      const message=error instanceof Error?error.message:'Trade preparation or approval failed';
+      const uncertain=!!(key&&localStorage.getItem(key));
+      const detail=safeSigningError(error).message;
+      const message=uncertain?'Submission outcome unknown. Check the recorded transaction before trying again.':`Brant stopped before submission. ${detail}`;
       if(broadcastHash)tradeTiming(broadcastHash,'broadcast-failure',Date.now(),message);
       if(key&&localStorage.getItem(key)){setStatus('unknown');setUncertain(true);}
       else setStatus('failed');
       if(currentKey.current!==key||active.current!==signer)return;
       setFailure({owner:account.owner,message});
-      toast.error(locale==='zh-CN'?'交易未完成':'Trade not completed',{description:message});
+      toast.error(uncertain?'Submission status unknown':locale==='zh-CN'?'交易未完成':'Trade not submitted',{description:message});
     }finally{broadcasting.current=false;setBusy(false);}
   },[account.owner,account.state,busy,key,locale,market,signer,preparation,revision,refreshMarket]);
 
