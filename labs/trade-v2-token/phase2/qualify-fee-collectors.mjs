@@ -18,11 +18,11 @@ const { Wallet } = createRequire(require.resolve("../../rebuild/native/node_modu
 const signGroup = require("../../rebuild/native/node_modules/@nervosnetwork/ckb-sdk-core/lib/signWitnessGroup.js").default;
 
 export async function qualifyFeeCollectors({ funding, code, token, secp, genesis, registration, rpc, commit, indexerReady, launch, smtTool,
-  rpcAddress, omni }) {
+  rpcAddress, omni, joy }) {
   const fee = 10_000n;
   const takerKey = hx(randomBytes(32));
   let takerSigner;
-  if (omni) {
+  if (omni && !joy) {
     const evm = Wallet.createRandom();
     class FixtureClient extends ccc.ClientPublicTestnet {
       async getKnownScript(script) {
@@ -38,13 +38,17 @@ export async function qualifyFeeCollectors({ funding, code, token, secp, genesis
     }
     takerSigner = new FixtureSigner(new FixtureClient({ url: rpcAddress, fallbacks: [] }));
   }
-  const taker = takerSigner ? (await takerSigner.getRecommendedAddressObj()).script :
-    { ...locks[0], args: `0x${U.blake160(U.privateKeyToPublicKey(takerKey), "hex")}` };
-  const [platform, maker, community] = locks;
-  const type = { ...token.script, args: U.scriptToHash(maker) };
+  const taker = joy?.taker.owner ?? (takerSigner ? (await takerSigner.getRecommendedAddressObj()).script :
+    { ...locks[0], args: `0x${U.blake160(U.privateKeyToPublicKey(takerKey), "hex")}` });
+  const [platform, issuer, communityFixtureLock] = locks;
+  const maker = joy?.maker.owner ?? issuer;
+  const community = joy?.community.owner ?? communityFixtureLock;
+  const type = { ...token.script, args: U.scriptToHash(issuer) };
   const platformOwner = U.scriptToHash(platform);
   const collectorCode = code.collector.script.codeHash;
-  const fundingDeps = [secp, token.dep, ...(omni ? [omni.dep] : [])], collectorDeps = [secp, code.collector.dep];
+  const joyDeps = joy?.taker.deps ?? [];
+  const fundingDeps = [secp, token.dep, ...(omni && !joy ? [omni.dep] : []), ...joyDeps];
+  const collectorDeps = [secp, code.collector.dep, ...joyDeps];
   const orderParams = { codeHash: code.order.script.codeHash, deps: [...fundingDeps, code.order.dep, code.collector.dep], fee, compact: true };
   const vaultParams = { codeHash: code.vault.script.codeHash, type, deps: [...fundingDeps, code.vault.dep, code.collector.dep], fee };
   const policy = { codeHash: collectorCode, platformOwner, rate: 30n, communityShare: 2000n, owner: taker };
@@ -55,9 +59,43 @@ export async function qualifyFeeCollectors({ funding, code, token, secp, genesis
     return { ...tx, witnesses: tx.witnesses.map((value, index) => index === first ? signature : value) };
   }
   const feeRate = BigInt((await rpc("tx_pool_info")).min_fee_rate);
-  const signed = async (build, key, tx = raw(build.tx)) => takerSigner && key === takerKey ?
-    raw(await signFundedOrderReview(takerSigner, { ...build, tx: ccc.Transaction.from(tx) }, { owner: taker, genesis, feeRate })) :
-    sign(tx, build.walletIndex, key);
+  const joyByKey = joy ? new Map([[takerKey, joy.taker], [keys[1], joy.maker], [keys[2], joy.community]]) : new Map();
+  const joyReviews = [];
+  let subKeyRejected = false;
+  async function signed(build, key, tx = raw(build.tx)) {
+    const fixture = joyByKey.get(key);
+    const signer = fixture?.signer ?? (key === takerKey ? takerSigner : undefined);
+    if (!signer) return sign(tx, build.walletIndex, key);
+
+    const draft = ccc.Transaction.from(tx);
+    const { walletIndex } = build;
+    const reviewed = { ...build, tx: draft, fee };
+    const context = { owner: fixture?.owner ?? taker, genesis, feeRate };
+    if (!fixture) return raw(await signFundedOrderReview(signer, reviewed, context));
+
+    const original = draft.getWitnessArgs(walletIndex);
+    draft.setWitnessArgsAt(walletIndex, ccc.WitnessArgs.from({ ...original, lock: "0x" + "00".repeat(fixture.witnessBytes) }));
+    const minimumFee = draft.estimateFee(feeRate);
+    assert(fee >= minimumFee, "Reviewed fee does not cover the exact JoyID witness");
+    if (!subKeyRejected) {
+      const identity = JSON.parse(await signer.getIdentity());
+      const subKey = { ...signer, getIdentity: async () => JSON.stringify({ ...identity, keyType: "sub_key" }),
+        signOnlyTransaction: () => assert.fail("SubKey reached wallet approval") };
+      await assert.rejects(signFundedOrderReview(subKey, reviewed, context), /JoyID main key differs from review/);
+      subKeyRejected = true;
+    }
+    const approved = await signFundedOrderReview(signer, reviewed, context);
+    assert.equal(ccc.bytesFrom(approved.getWitnessArgs(walletIndex).lock).length, fixture.witnessBytes);
+    assert.equal(approved.toBytes().length, draft.toBytes().length);
+    assert.equal(approved.estimateFee(feeRate), minimumFee);
+    assert.equal(approved.witnesses.length, draft.witnesses.length);
+    for (const [index, witness] of draft.witnesses.entries()) {
+      if (index !== walletIndex) assert.equal(approved.witnesses[index], witness, `Witness shifted at index ${index}`);
+    }
+    joyReviews.push({ txHash: approved.hash(), owner: fixture.owner.hash(), walletIndex, inputCount: draft.inputs.length,
+      extraWitnesses: draft.witnesses.length - draft.inputs.length, witnessBytes: fixture.witnessBytes, minimumFee, fee });
+    return raw(approved);
+  }
   const cellsOf = (tx, point, openings = []) => tx.outputs.map((output, index) => ({ ...output,
     data: tx.outputsData[index], capacity: BigInt(output.capacity), opening: openings[index], outPoint: { txHash: point, index: hex(index) } }));
   async function settle(build, key) {
@@ -74,9 +112,11 @@ export async function qualifyFeeCollectors({ funding, code, token, secp, genesis
     return { version: "0x0", cellDeps: deps, headerDeps: [], inputs: [{ previousOutput: input.outPoint, since: "0x0" }],
       outputs, outputsData, witnesses: ["0x"] };
   }
-  const split = tx(funding, fundingDeps, [{ ...plain(maker, 142n * UNIT), type }, plain(maker, 900n * UNIT),
+  const mintedAmount = hx(le(50n, 16));
+  const tokenCapacity = fundedOccupiedCapacity(maker, type, mintedAmount);
+  const split = tx(funding, fundingDeps, [{ ...plain(maker, tokenCapacity), type }, plain(maker, 900n * UNIT),
     plain(taker, 900n * UNIT), plain(taker, 900n * UNIT), plain(platform, 500n * UNIT), plain(community, 500n * UNIT),
-    plain(maker, funding.capacity - 3842n * UNIT - fee)], [hx(le(50n, 16)), "0x", "0x", "0x", "0x", "0x", "0x"]);
+    plain(maker, funding.capacity - tokenCapacity - 3700n * UNIT - fee)], [mintedAmount, "0x", "0x", "0x", "0x", "0x", "0x"]);
   const splitReceipt = await commit(sign(split, 0, keys[1]));
   const funded = cellsOf(split, splitReceipt.txHash);
   const issued = [];
@@ -84,9 +124,8 @@ export async function qualifyFeeCollectors({ funding, code, token, secp, genesis
     const beneficiary = U.scriptToHash(recipient);
     const shells = [0, 1].map(index => collectorLock(collectorCode, beneficiary, hash(Buffer.concat([b(fund.outPoint.txHash), le(fund.outPoint.index, 4), le(index, 4)]))));
     const floor = fundedOccupiedCapacity(shells[0]);
-    const publication = tx(fund, [secp], [...shells.map(lock => plain(lock, floor)), plain(recipient, fund.capacity - 2n * floor - fee)]);
-    const receipt = await commit(sign(publication, 0, key));
-    issued.push({ receipt, cells: cellsOf(publication, receipt.txHash), floor });
+    const publication = tx(fund, [secp, ...joyDeps], [...shells.map(lock => plain(lock, floor)), plain(recipient, fund.capacity - 2n * floor - fee)]);
+    issued.push({ ...await settle({ tx: ccc.Transaction.from(publication), inputs: [fund], walletIndex: 0 }, key), floor });
   }
   const [platformAccount, communityAccount] = issued;
   const orderTerms = { type, side: "ask", quantity: 8n, quote: 1667n };
@@ -224,7 +263,7 @@ export async function qualifyFeeCollectors({ funding, code, token, secp, genesis
     };
   }
   return { splitReceipt, issued, published, filled, partial, vaulted, tradedVault, vaultFull, claim, withoutFee, underpaid, duplicated, sameBlock,
-    takerProfile: takerSigner ? "OmniLock" : "secp256k1", launchFee,
+    takerProfile: joy ? "JoyID main key" : takerSigner ? "OmniLock" : "secp256k1", launchFee,
     async finish() {
       const remainingCommunity = launchFee ? launchFee.bought.cells.at(-1) : filled.cells.at(-1);
       const remainingPlatform = launchFee ? launchFee.sold.cells.at(-1) : vaultFull.cells.at(-1);
@@ -237,10 +276,13 @@ export async function qualifyFeeCollectors({ funding, code, token, secp, genesis
         collectors: [remainingPlatform, partial.cells.at(-2)], wallet: [platformAccount.cells.at(-1)] }), keys[0]);
       const communityClose = await settle(buildCollectorWithdrawal({ codeHash: collectorCode, owner: community, fee, deps: collectorDeps,
         collectors: [remainingCommunity], wallet: [claim.cells[0]] }), keys[2]);
-      const cancel = await settle(buildFundedExit({ ...orderParams, deps: [secp, token.dep, code.order.dep], owner: maker,
+      const cancel = await settle(buildFundedExit({ ...orderParams, deps: [secp, token.dep, code.order.dep, ...joyDeps], owner: maker,
         wallet: [vaulted.cells.at(-1)], recover: [partialOrder.latest, firstOrder.fills[0].payment, secondOrder.fills[0].payment] }), keys[1]);
-      const vaultExit = await settle(buildVaultExit({ ...vaultParams, deps: [secp, token.dep, code.vault.dep], owner: maker,
+      const vaultExit = await settle(buildVaultExit({ ...vaultParams, deps: [secp, token.dep, code.vault.dep, ...joyDeps], owner: maker,
         wallet: [cancel.cells.at(-1)], live: recoveredVault }), keys[1]);
-      return { cancel, vaultExit, platformClose, communityClose, launchWithdrawal: withdrawLaunch ? await withdrawLaunch() : undefined };
+      const launchWithdrawal = withdrawLaunch ? await withdrawLaunch() : undefined;
+      if (joy) assert(subKeyRejected && joyReviews.length > 0);
+      return { cancel, vaultExit, platformClose, communityClose, launchWithdrawal,
+        joy: joy ? { subKeyRejected, reviews: joyReviews } : undefined };
     } };
 }

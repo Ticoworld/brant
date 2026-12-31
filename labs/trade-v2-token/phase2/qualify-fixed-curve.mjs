@@ -12,6 +12,8 @@ import { decodeFixedCustodyLeaf, decodeFixedCustodyState, encodeFixedCustodyLeaf
 import { qualifyMarket } from "./qualify-market.mjs";
 import { qualifyMakerVault } from "./qualify-maker-vault.mjs";
 import { qualifyFeeCollectors } from "./qualify-fee-collectors.mjs";
+import { createJoyIdFixture } from "./joyid-fixture.mjs";
+import { verifyJoyIdDependencies } from "../../../apps/trade-testnet/scripts/verify-p13c-joyid-dependencies.mjs";
 import { settlementFeeDelta } from "../../../apps/trade-testnet/lib/v2-engine/settlement-fee-math.ts";
 
 const require = createRequire(import.meta.url);
@@ -29,6 +31,10 @@ const communityPath = process.env.BRANT_PHASE22_COMMUNITY_BINARY;
 const collectorBuild = process.env.BRANT_PHASE22_COLLECTOR_BUILD;
 const feeLaunchBuild = process.env.BRANT_PHASE22_FEE_LAUNCH_BUILD;
 const joyArchive = process.env.BRANT_ISOLATED_JOYID_ARCHIVE;
+const joyFeeGate = process.env.BRANT_PHASE23_JOY_GATE === "1";
+if (joyFeeGate && (!joyArchive || !collectorBuild || !feeLaunchBuild || !communityPath || !smtTool)) {
+  throw Error("The JoyID fee gate requires the pinned JoyID archive, collectors, fee launch, community and SMT artifacts");
+}
 if (marketBuildDir && !smtTool) throw Error("The market qualification requires the Phase 2 SMT tool");
 const evidenceRoot = process.env.BRANT_PHASE2_EVIDENCE_ROOT ?? tmpdir();
 mkdirSync(evidenceRoot, { recursive: true, mode: 0o700 });
@@ -322,7 +328,13 @@ try {
     const dependency = { outPoint: point(genesisCellbase.hash, codeIndex), depType: "code" };
     const fundingPoint = point(created.txHash, probeOutputs.length);
     const id = hash(Buffer.concat([b(fundingPoint.txHash), le(fundingPoint.index, 4), le(0)]));
-    const owner = locks[0], recipient = U.scriptToHash(locks[2]);
+    let joy;
+    if (joyFeeGate) {
+      await indexerReady();
+      const verified = await verifyJoyIdDependencies(rpc, genesis.header.hash, { localGenesisTypes: true });
+      joy = Object.fromEntries(["maker", "taker", "community"].map(role => [role, createJoyIdFixture(rpcAddress, verified)]));
+    }
+    const owner = locks[0], recipient = joy ? joy.community.owner.hash() : U.scriptToHash(locks[2]);
     function publish(lock) {
       const type = { codeHash, hashType: "data1", args: U.scriptToHash(lock) + id.slice(2) };
       const tx = transaction(fund(fundingPoint, registrationFunding), [secp, dependency], [
@@ -356,7 +368,7 @@ try {
       const result = await qualifyFeeCollectors({ funding, code: { collector: locate(binaries.fee_collector), order: locate(binaries.funded_order_fee),
         vault: locate(binaries.maker_vault_fee) }, token: locate(readFileSync(join(native.ROOT, "vendor/ickb/build/release/xudt"))),
         secp, genesis: genesis.header.hash, registration: { dep: record, type: publish(owner).outputs[0].type, beneficiary: recipient },
-        rpc, commit, indexerReady, smtTool, rpcAddress, omni: binaries.omnilock ? locate(binaries.omnilock) : undefined,
+        rpc, commit, indexerReady, smtTool, rpcAddress, joy, omni: binaries.omnilock ? locate(binaries.omnilock) : undefined,
         launch: feeLaunchBuild ? { market: locate(binaries.fee_market_lock), custody: locate(binaries.fee_custody_lock),
           initializer: locate(binaries.fee_market_initializer) } : undefined });
       const { finish, ...report } = result;

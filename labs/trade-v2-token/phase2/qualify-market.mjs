@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash, generateKeyPairSync, randomBytes, sign as signAssertion } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { fixedCurveReserve } from "../../../apps/trade-testnet/lib/v2-engine/fixed-curve.ts";
@@ -11,7 +11,7 @@ import { recoverFixedMarket } from "../../../apps/trade-testnet/lib/v2-engine/fi
 import { prepareFixedMarketTrade } from "../../../apps/trade-testnet/lib/v2-engine/fixed-market-review.ts";
 import { fixedTradeReservations } from "../../../apps/trade-testnet/lib/v2-engine/fixed-trade-reservations.ts";
 import { signExchangeReview } from "../../../apps/trade-testnet/lib/v2-engine/exchange-wallet.ts";
-import { signReviewedJoyIdMainKey } from "../../../apps/trade-testnet/lib/v2-engine/isolated-joyid-main-key.ts";
+import { createJoyIdFixture } from "./joyid-fixture.mjs";
 import { verifyJoyIdDependencies } from "../../../apps/trade-testnet/scripts/verify-p13c-joyid-dependencies.mjs";
 import { qualifyFundedOrders } from "./qualify-funded-orders.mjs";
 
@@ -98,7 +98,6 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
   const walletWitness = ccc.WitnessArgs.from({ lock: "0x" + "00".repeat(65) }).toHex();
   const feeRate = BigInt((await rpc("tx_pool_info")).min_fee_rate);
   const walletReview = { owner: wallet, deps: marketDeps, genesis: genesisHash, dependencies, feeRate, walletWitness };
-  let verifiedJoy;
   class FixtureClient extends ccc.ClientPublicTestnet {
     async getKnownScript(script) {
       if (script === ccc.KnownScript.Secp256k1Blake160) {
@@ -106,10 +105,6 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
       }
       if (script === ccc.KnownScript.OmniLock && chainCodes.omni) {
         return { ...chainCodes.omni.script, cellDeps: [secp, chainCodes.omni.dep].map(dep => ({ cellDep: ccc.CellDep.from(dep) })) };
-      }
-      if (script === ccc.KnownScript.JoyId && verifiedJoy) {
-        return { codeHash: verifiedJoy.lockCodeHash, hashType: "type",
-          cellDeps: verifiedJoy.dependencies.map(dep => ({ cellDep: ccc.CellDep.from(dep) })) };
       }
       if (script === ccc.KnownScript.PWLock) return {
         codeHash: "0x58c5f491aba6d61678b7cf7edf4910b1f5e00ec0cde2f42e0abb4fd9aff25a63",
@@ -334,36 +329,8 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
   let joy;
   if (qualifyJoyId) {
     await indexerReady();
-    verifiedJoy = await verifyJoyIdDependencies(rpc, genesisHash, { localGenesisTypes: true });
-    const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-    const jwk = publicKey.export({ format: "jwk" });
-    const coordinates = Buffer.concat([Buffer.from(jwk.x, "base64url"), Buffer.from(jwk.y, "base64url")]);
-    const joyOwner = ccc.Script.from({ codeHash: verifiedJoy.lockCodeHash, hashType: "type",
-      args: "0x0001" + ccc.hashCkb(coordinates).slice(2, 42) });
-    const joyAddress = new ccc.Address(joyOwner, "ckt");
-    const origin = "https://joyid-fixture.test";
-    const sha256 = data => createHash("sha256").update(data).digest();
-    function assertion(digest) {
-      const clientData = Buffer.from(JSON.stringify({ type: "webauthn.get",
-        challenge: Buffer.from(digest).toString("base64url"), origin, crossOrigin: false }));
-      const auth = Buffer.concat([sha256(new URL(origin).hostname), Buffer.from([5, 0, 0, 0, 1])]);
-      const signature = signAssertion("sha256", Buffer.concat([auth, sha256(clientData)]),
-        { key: privateKey, dsaEncoding: "ieee-p1363" });
-      return { alg: -7, message: Buffer.concat([auth, clientData]).toString("base64url"), signature: signature.toString("base64url") };
-    }
-    const witnessBytes = 129 + Buffer.from(assertion("0".repeat(64)).message, "base64url").length;
-    const joySigner = {
-      client: new FixtureClient({ url: rpcAddress, fallbacks: [] }),
-      type: ccc.SignerType.CKB,
-      signType: ccc.SignerSignType.JoyId,
-      async isConnected() { return true; },
-      async getRecommendedAddressObj() { return joyAddress; },
-      async getIdentity() { return JSON.stringify({ keyType: "main_key", publicKey: coordinates.toString("hex") }); },
-      signOnlyTransaction(tx) {
-        return signReviewedJoyIdMainKey(tx, tx.inputs.map(input => input.cellOutput.lock),
-          { lock: joyOwner, coordinates }, async digest => assertion(digest), origin);
-      },
-    };
+    const verifiedJoy = await verifyJoyIdDependencies(rpc, genesisHash, { localGenesisTypes: true });
+    const { signer: joySigner, owner: joyOwner, witnessBytes } = createJoyIdFixture(rpcAddress, verifiedJoy);
     if (process.env.BRANT_PHASE22_JOYID === "1") {
       orderTakerSigner = joySigner;
       orderTakerDeps = verifiedJoy.dependencies.map(({ outPoint, depType }) => ({ outPoint, depType }));
