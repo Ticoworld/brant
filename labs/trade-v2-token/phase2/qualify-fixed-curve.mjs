@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { closeSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -19,8 +19,11 @@ if (!probePath) throw Error("Pass the compiled fixed curve probe and optionally 
 const probeBinary = readFileSync(probePath);
 const probeHash = native.hash(probeBinary);
 const marketBuildDir = process.env.BRANT_PHASE2_MARKET_BUILD;
+const joyArchive = process.env.BRANT_ISOLATED_JOYID_ARCHIVE;
 if (marketBuildDir && !smtTool) throw Error("The market qualification requires the Phase 2 SMT tool");
-const evidence = mkdtempSync(join(tmpdir(), "brant-phase2-curve-"));
+const evidenceRoot = process.env.BRANT_PHASE2_EVIDENCE_ROOT ?? tmpdir();
+mkdirSync(evidenceRoot, { recursive: true, mode: 0o700 });
+const evidence = mkdtempSync(join(evidenceRoot, "brant-phase2-curve-"));
 const chain = join(evidence, "chain");
 
 async function reserveLocalPort() {
@@ -38,17 +41,23 @@ execFileSync(process.execPath, [join(native.ROOT, "src/setup.cjs"), chain], {
     CKB_BIN: ckb,
     TRADE_NATIVE_RPC_PORT: String(rpcPort.address().port),
     TRADE_NATIVE_P2P_PORT: String(p2pPort.address().port),
+    ...(joyArchive ? { BRANT_ISOLATED_JOYID_ARCHIVE: joyArchive, BRANT_ISOLATED_JOYID: "1" } : {}),
   },
 });
 const spec = join(chain, "specs/dev.toml");
 const binaries = { fixed_curve_probe: probeBinary };
 if (marketBuildDir) {
   for (const name of ["market_lock", "custody_lock", "market_initializer"]) binaries[name] = readFileSync(join(marketBuildDir, name));
+  if (process.env.BRANT_TEST_OMNI_BINARY) {
+    binaries.omnilock = readFileSync(process.env.BRANT_TEST_OMNI_BINARY);
+    assert.equal(native.hash(binaries.omnilock), "0x6b29b6f10346b43c540e53806ba88ba0fe3a0c3a29d7448ef555840c8f8318fa");
+  }
 }
 let systemCells = "";
 for (const [name, binary] of Object.entries(binaries)) {
   writeFileSync(join(chain, name), binary, { flag: "wx" });
-  systemCells += `[[genesis.system_cells]]\nfile = { file = "../${name}" }\ncreate_type_id = false\ncapacity = 100_000_0000_0000\n\n`;
+  const capacity = BigInt(binary.length + 200) * native.UNIT;
+  systemCells += `[[genesis.system_cells]]\nfile = { file = "../${name}" }\ncreate_type_id = false\ncapacity = ${capacity}\n\n`;
 }
 writeFileSync(spec, readFileSync(spec, "utf8").replace("[genesis.system_cells_lock]", systemCells + "[genesis.system_cells_lock]"));
 await Promise.all([rpcPort, p2pPort].map(server => new Promise(resolveClose => server.close(resolveClose))));
@@ -128,6 +137,27 @@ async function commit(transactionToCommit) {
     await rpc("generate_block");
   }
   throw Error(`Transaction did not commit: ${txHash}`);
+}
+
+async function settleCompetingTrades(first, second) {
+  const transactions = [first, second];
+  const hashes = transactions.map(transaction => U.rawTransactionToHash(transaction));
+  await Promise.all(transactions.map(transaction => rpc("estimate_cycles", [snake(transaction)])));
+  const attempts = await Promise.allSettled(transactions.map(transaction => rpc("send_transaction", [snake(transaction), "passthrough"])));
+  assert(attempts.some(attempt => attempt.status === "fulfilled"), "Both competing trades were refused");
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const receipts = await Promise.all(hashes.map(hashValue => rpc("get_transaction", [hashValue])));
+    const committed = receipts.flatMap((record, index) => record?.tx_status.status === "committed" ? [{ index, record }] : []);
+    if (committed.length) {
+      assert.equal(committed.length, 1);
+      const [{ index, record }] = committed;
+      assert.equal(await rpc("get_block_hash", [record.tx_status.block_number]), record.tx_status.block_hash);
+      return { winner: index, hashes, receipts,
+        accepted: attempts.map(result => result.status === "fulfilled") };
+    }
+    await rpc("generate_block");
+  }
+  throw Error("Competing trades did not reach canonical settlement");
 }
 
 function custodyProofs(genesisHash) {
@@ -236,8 +266,8 @@ try {
     };
     market = await qualifyMarket({
       mintFunding: fund(point(created.txHash, probeOutputs.length), initial.capacity - probeCapacity * BigInt(probeOutputs.length) - fee),
-      secp, genesisHash: genesis.header.hash, commit, rpc, smtTool, indexerReady, rpcAddress,
-      reservationPath: join(evidence, "funding.sqlite"),
+      secp, genesisHash: genesis.header.hash, commit, rpc, smtTool, indexerReady, rpcAddress, settleCompetingTrades,
+      reservationPath: join(evidence, "funding.sqlite"), qualifyJoyId: Boolean(joyArchive),
       restart: async () => {
         await stopNode();
         node = startNode();
@@ -249,11 +279,15 @@ try {
         custody: lookupCode(binaries.custody_lock),
         initializer: lookupCode(binaries.market_initializer),
         xudt: lookupCode(readFileSync(join(native.ROOT, "vendor/ickb/build/release/xudt"))),
+        ...(binaries.omnilock ? { omni: lookupCode(binaries.omnilock) } : {}),
       },
     });
     for (const stage of ["minted", "bought", "sold", "withdrawn"]) {
       console.log(`Phase 2 native ${stage}: ${market[stage].txHash} (${BigInt(market[stage].cycles)} cycles)`);
     }
+    if (market.walletClaim) console.log(`Phase 2 fee claims: ${market.claim.txHash}, ${market.walletClaim.txHash}`);
+    if (market.race) console.log(`Mixed-profile winner: ${market.race.hashes[market.race.winner]}; refreshed fill: ${market.race.retry.txHash}`);
+    if (market.joy) console.log(`JoyID fixture Buy using ${market.joy.fundedCells} cells: ${market.joy.bought.txHash}; Sell: ${market.joy.sold.txHash}; withdrawal: ${market.joy.withdrawn.txHash}`);
   }
   const result = { genesis: genesis.header.hash, probeHash, created, committed, vectors, custody, market };
   native.write(join(evidence, "qualification.json"), result);

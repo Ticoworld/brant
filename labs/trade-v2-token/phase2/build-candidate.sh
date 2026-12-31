@@ -15,9 +15,13 @@ clang="${CLANG_BIN:-clang}"
 lld="${LLD_BIN:-ld.lld}"
 flags=(--target=riscv64-unknown-elf -march=rv64imc -mabi=lp64 -O2
   -ffreestanding -fno-builtin -ffunction-sections -fdata-sections)
+profiles=(-DBRANT_WALLET_V1)
+if [[ "${BRANT_PHASE2_ISOLATED_JOYID:-0}" == 1 ]]; then
+  profiles+=(-DBRANT_ISOLATED_JOYID)
+fi
 
 compile_ckb() {
-  "$clang" "${flags[@]}" -I"$std" -I"$std/libc" -I"$out" -DBRANT_WALLET_V1 \
+  "$clang" "${flags[@]}" -I"$std" -I"$std/libc" -I"$out" "${profiles[@]}" \
     -c "$here/$1.c" -o "$out/$1.o"
 }
 
@@ -48,7 +52,7 @@ update_code_pins custody
 compile_ckb market_lock
 link_ckb market_lock "$out/fixed_curve.o"
 update_code_pins custody market
-"$clang" "${flags[@]}" -fPIC -fvisibility=hidden -DCKB_NO_ENTRY_GP -DBRANT_WALLET_V1 \
+"$clang" "${flags[@]}" -fPIC -fvisibility=hidden -DCKB_NO_ENTRY_GP "${profiles[@]}" \
   -I"$std" -I"$std/libc" -I"$out" -c "$here/market_initializer.c" -o "$out/market_initializer.o"
 "$clang" "${flags[@]}" -fPIC -fvisibility=hidden -c "$here/fixed_curve.c" -o "$out/fixed_curve_pic.o"
 "$lld" -m elf64lriscv -shared -Bsymbolic --hash-style=sysv --strip-all -z max-page-size=4096 \

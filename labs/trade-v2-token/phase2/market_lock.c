@@ -1,5 +1,6 @@
 #include "market_cells.h"
 #include "fixed_curve.h"
+#include "market_fees.h"
 #include "phase2_codes.h"
 
 enum {
@@ -9,27 +10,52 @@ enum {
 };
 
 int main(void) {
-  uint8_t script[SCRIPT_HEADER_LENGTH + MARKET_ARGS_LENGTH], self[32], asset[32];
+  uint8_t script[SCRIPT_HEADER_LENGTH + MARKET_ARGS_LENGTH + FEE_TERMS_LENGTH], self[32], asset[32];
   uint64_t size = sizeof(script);
-  if (ckb_load_script(script, &size, 0) || size != sizeof(script)) return 1;
+  if (ckb_load_script(script, &size, 0) ||
+      (size != sizeof(script) && size != SCRIPT_HEADER_LENGTH + MARKET_ARGS_LENGTH)) return 1;
+  const int has_fees = size == sizeof(script);
   size = sizeof(self);
   if (ckb_load_script_hash(self, &size, 0) || size != sizeof(self)) return 1;
   const uint8_t *args = script + SCRIPT_HEADER_LENGTH;
   brant_fixed_curve terms;
   if (brant_fixed_curve_decode(args, BRANT_FIXED_CURVE_TERMS_LENGTH, &terms)) return 2;
+  fee_terms fees;
+  if (has_fees && fee_load_terms(args + MARKET_ARGS_LENGTH, &fees)) return 2;
 
   const int inputs = count_cells(CKB_SOURCE_INPUT), outputs = count_cells(CKB_SOURCE_OUTPUT);
+  const int claim = has_fees && inputs >= 3 && outputs == 3;
+  const int wallet_index = claim ? 2 : 4;
   uint8_t owner[32];
-  if (inputs < 5 || outputs != 5 || !phase2_wallet_group(4, inputs, 4, owner) ||
+  if ((!claim && (inputs < 5 || outputs != 5)) || !phase2_wallet_group(wallet_index, inputs, wallet_index, owner) ||
       !phase2_only_lock_cells(self, CKB_SOURCE_INPUT, inputs, 0, 1) ||
       !phase2_only_lock_cells(self, CKB_SOURCE_OUTPUT, outputs, 0, 1)) return 3;
 
-  uint8_t inventory_in[BRANT_ASSET_STATE_LENGTH], inventory_out[BRANT_ASSET_STATE_LENGTH];
+  uint8_t inventory_in[BRANT_ASSET_STATE_LENGTH + FEE_STATE_LENGTH], inventory_out[BRANT_ASSET_STATE_LENGTH + FEE_STATE_LENGTH];
+  const size_t state_length = has_fees ? sizeof(inventory_in) : BRANT_ASSET_STATE_LENGTH;
   if (field(asset, 32, 0, CKB_SOURCE_INPUT, CKB_CELL_FIELD_TYPE_HASH) ||
-      !phase2_lineage_cell(0, CKB_SOURCE_INPUT, self, asset, inventory_in, sizeof(inventory_in)) ||
-      !phase2_lineage_cell(0, CKB_SOURCE_OUTPUT, self, asset, inventory_out, sizeof(inventory_out)) ||
+      !phase2_lineage_cell(0, CKB_SOURCE_INPUT, self, asset, inventory_in, state_length) ||
+      !phase2_lineage_cell(0, CKB_SOURCE_OUTPUT, self, asset, inventory_out, state_length) ||
       !phase2_marker(1, self, args + BRANT_FIXED_CURVE_TERMS_LENGTH, asset) ||
       memcmp(inventory_in + 16, inventory_out + 16, 32)) return 4;
+
+  const __uint128_t before = phase2_amount(inventory_in), after = phase2_amount(inventory_out);
+  if (before > terms.supply || after > terms.supply) return 7;
+  fee_state fee_before = {0}, fee_after = {0};
+  if (has_fees &&
+      (fee_load_state(inventory_in + BRANT_ASSET_STATE_LENGTH, &fees, &fee_before) ||
+       fee_load_state(inventory_out + BRANT_ASSET_STATE_LENGTH, &fees, &fee_after))) return 8;
+  uint64_t reserve_before, reserve_after, capacity_before, capacity_after;
+  if (brant_fixed_curve_reserve(&terms, terms.supply - before, &reserve_before) ||
+      brant_fixed_curve_reserve(&terms, terms.supply - after, &reserve_after) ||
+      phase2_capacity(0, CKB_SOURCE_INPUT, &capacity_before) ||
+      phase2_capacity(0, CKB_SOURCE_OUTPUT, &capacity_after) ||
+      capacity_before != (__uint128_t)terms.capacity_floor + reserve_before + fee_total(&fee_before) ||
+      capacity_after != (__uint128_t)terms.capacity_floor + reserve_after + fee_total(&fee_after)) return 8;
+  if (claim) return before == after && fee_claim_matches(&fees, &fee_before, &fee_after, owner) ? 0 : 9;
+  if (before == after || reserve_before == reserve_after) return 8;
+  const uint64_t gross = reserve_before > reserve_after ? reserve_before - reserve_after : reserve_after - reserve_before;
+  if (has_fees && !fee_accrual_matches(&fees, &fee_before, &fee_after, gross)) return 9;
 
   uint8_t custody_script[SCRIPT_HEADER_LENGTH + CUSTODY_ARGS_LENGTH], custody_lock[32];
   size = sizeof(custody_script);
@@ -47,23 +73,13 @@ int main(void) {
       !phase2_marker(3, custody_lock, inventory_in + 16, asset) ||
       !phase2_same_capacity(2, CKB_SOURCE_INPUT, 2)) return 6;
 
-  const __uint128_t before = phase2_amount(inventory_in), after = phase2_amount(inventory_out);
   const __uint128_t custody_before = phase2_amount(custody_in), custody_after = phase2_amount(custody_out);
-  if (before > terms.supply || after > terms.supply || before == after ||
-      custody_before > terms.supply - before || custody_after > terms.supply - after) return 7;
+  if (custody_before > terms.supply - before || custody_after > terms.supply - after) return 7;
   if (after < before) {
     if (custody_after < custody_before || custody_after - custody_before != before - after) return 7;
   } else {
     if (custody_after > custody_before || custody_before - custody_after != after - before) return 7;
   }
 
-  uint64_t reserve_before, reserve_after, capacity_before, capacity_after;
-  if (brant_fixed_curve_reserve(&terms, terms.supply - before, &reserve_before) ||
-      brant_fixed_curve_reserve(&terms, terms.supply - after, &reserve_after) ||
-      reserve_before == reserve_after ||
-      phase2_capacity(0, CKB_SOURCE_INPUT, &capacity_before) ||
-      phase2_capacity(0, CKB_SOURCE_OUTPUT, &capacity_after) ||
-      capacity_before != terms.capacity_floor + reserve_before ||
-      capacity_after != terms.capacity_floor + reserve_after) return 8;
   return 0;
 }

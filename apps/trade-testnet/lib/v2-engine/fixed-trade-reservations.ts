@@ -8,6 +8,18 @@ type Rpc = (method: string, params: unknown[]) => Promise<unknown>;
 
 const hashPattern = /^0x[0-9a-f]{64}$/;
 
+function tableExists(db: DatabaseSync, name: string) {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
+}
+
+export function activeFixedTradeFunding(db: DatabaseSync, genesis: string, owner?: string) {
+  if (!tableExists(db, "phase2_trade_funding")) return [];
+  const rows = db.prepare(`SELECT f.point FROM phase2_trade_funding f JOIN phase2_trade_review r
+    ON r.id=f.review_id WHERE f.genesis=? AND (? IS NULL OR r.owner=?)
+    AND (r.submitted=1 OR r.expires_at>?)`).all(genesis, owner ?? null, owner ?? null, Date.now());
+  return rows.map(row => String(row.point));
+}
+
 function pointKey({ txHash, index }: Point) {
   const outputIndex = BigInt(index);
   if (!hashPattern.test(txHash) || outputIndex < 0n || outputIndex > 0xffffffffn) throw Error("Invalid funding outpoint");
@@ -74,8 +86,15 @@ export function fixedTradeReservations(db: DatabaseSync) {
         const now = Date.now();
         cleanup(now);
         const alreadyReserved = db.prepare("SELECT 1 FROM phase2_trade_funding WHERE genesis=? AND point=?");
+        const launch = tableExists(db, "atomic_launch_funding") ?
+          db.prepare("SELECT 1 FROM atomic_launch_funding WHERE point=?") : undefined;
+        const legacy = tableExists(db, "shared_launch") ?
+          db.prepare("SELECT 1 FROM shared_launch WHERE anchor_key=?") : undefined;
         for (const point of points) {
-          if (alreadyReserved.get(scope.genesis, point)) throw Error("Funding input is reserved");
+          const launchPoint = `${scope.genesis}:${point}`;
+          if (alreadyReserved.get(scope.genesis, point) || launch?.get(launchPoint) || legacy?.get(launchPoint)) {
+            throw Error("Funding input is reserved");
+          }
         }
         const handle = { ...scope, txHash, id: randomUUID() };
         db.prepare("INSERT INTO phase2_trade_review VALUES (?,?,?,?,?,0)").run(handle.id, scope.genesis, scope.owner, txHash, now + 15 * 60_000);

@@ -1,8 +1,6 @@
 import { ccc } from "@ckb-ccc/core";
 import { assertUnreserved } from "./funding-reservations-client.ts";
-import { decodeFixedCurveTerms, fixedCurveQuote } from "./fixed-curve.ts";
-import { decodeFixedCustodyState } from "./fixed-custody.ts";
-import { buildFixedMarketTrade } from "./fixed-market-transaction.ts";
+import { buildFixedMarketTrade, quoteFixedMarketTrade } from "./fixed-market-transaction.ts";
 import { discoverFundingForLock, selectFundingForLock } from "./multi-funding.ts";
 import { verifyInitializationLive } from "./initialization-live.ts";
 
@@ -26,11 +24,7 @@ export async function prepareFixedMarketTrade(
     discoverFundingForLock(rpc, rpc, owner),
     reservations(draft.genesis, owner.hash()),
   ]);
-  const args = ccc.bytesFrom(ccc.Script.from(draft.marketCells[0].lock).args);
-  const terms = decodeFixedCurveTerms(args.slice(0, 41));
-  const { amount: inventory } = decodeFixedCustodyState(ccc.bytesFrom(draft.marketCells[0].data));
-  const gross = fixedCurveQuote(terms, inventory, draft.side, draft.quantity);
-  const net = draft.side === "buy" ? gross : -gross;
+  const { gross, marketFee, walletDebit: net } = quoteFixedMarketTrade(draft.marketCells[0], draft.side, draft.quantity);
   const changeFloor = BigInt(8 + owner.occupiedSize) * 100_000_000n;
   const select = (estimate: (count: number) => bigint) => selectFundingForLock(cells, owner,
     net, changeFloor, estimate, [...reserved], MAX_WALLET_INPUTS);
@@ -63,5 +57,5 @@ export async function prepareFixedMarketTrade(
     await verifyInitializationLive(rpc, draft.genesis, [...draft.marketCells, ...wallet], draft.dependencies);
   };
   await recheck();
-  return { tx, wallet, gross, fee: funded.fee, change: funded.change, recheck };
+  return { tx, wallet, gross, marketFee, fee: funded.fee, change: funded.change, recheck };
 }

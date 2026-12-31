@@ -1,6 +1,7 @@
 #include "market_cells.h"
 #include "fixed_curve.h"
 #include "custody_transition.h"
+#include "market_fees.h"
 #include "phase2_codes.h"
 
 enum {
@@ -44,15 +45,18 @@ int validate(int mode, size_t index, const uint8_t *args, size_t args_length) {
       memcmp(market, args + 36, 32) ||
       field(custody, 32, 2, CKB_SOURCE_OUTPUT, CKB_CELL_FIELD_LOCK_HASH)) return 2;
 
-  uint8_t market_script[SCRIPT_HEADER_LENGTH + MARKET_ARGS_LENGTH], market_marker[32], custody_marker[32];
+  uint8_t market_script[SCRIPT_HEADER_LENGTH + MARKET_ARGS_LENGTH + FEE_TERMS_LENGTH], market_marker[32], custody_marker[32];
   length = sizeof(market_script);
   if (ckb_load_cell_by_field(market_script, &length, 0, 0, CKB_SOURCE_OUTPUT, CKB_CELL_FIELD_LOCK) ||
-      length != sizeof(market_script) || market_script[48] != 2 ||
+      (length != sizeof(market_script) && length != SCRIPT_HEADER_LENGTH + MARKET_ARGS_LENGTH) || market_script[48] != 2 ||
       memcmp(market_script + 16, BRANT_PHASE2_MARKET_CODE, 32) ||
       !initial_marker(1, market, asset, market_marker) || !initial_marker(3, custody, asset, custody_marker)) return 3;
   const uint8_t *market_args = market_script + SCRIPT_HEADER_LENGTH;
+  const int has_fees = length == sizeof(market_script);
   brant_fixed_curve terms;
+  fee_terms fees;
   if (brant_fixed_curve_decode(market_args, BRANT_FIXED_CURVE_TERMS_LENGTH, &terms) ||
+      (has_fees && fee_load_terms(market_args + MARKET_ARGS_LENGTH, &fees)) ||
       memcmp(market_args + BRANT_FIXED_CURVE_TERMS_LENGTH, market_marker, 32)) return 3;
 
   uint8_t custody_script[SCRIPT_HEADER_LENGTH + BRANT_CUSTODY_DOMAIN_LENGTH], header[208], genesis[32];
@@ -71,17 +75,22 @@ int validate(int mode, size_t index, const uint8_t *args, size_t args_length) {
   if (memcmp(domain, market, 32) || memcmp(domain + 32, asset, 32) ||
       memcmp(domain + 64, genesis, 32) || memcmp(domain + 96, custody_marker, 32)) return 4;
 
-  uint8_t inventory[BRANT_ASSET_STATE_LENGTH], state[BRANT_CUSTODY_CELL_LENGTH];
-  if (bytes(inventory, sizeof(inventory), 0, CKB_SOURCE_OUTPUT) ||
+  uint8_t inventory[BRANT_ASSET_STATE_LENGTH + FEE_STATE_LENGTH], state[BRANT_CUSTODY_CELL_LENGTH];
+  if (bytes(inventory, has_fees ? sizeof(inventory) : BRANT_ASSET_STATE_LENGTH, 0, CKB_SOURCE_OUTPUT) ||
       bytes(state, sizeof(state), 2, CKB_SOURCE_OUTPUT) ||
       memcmp(inventory + 16, custody_marker, 32)) return 5;
   const __uint128_t unsold = phase2_amount(inventory), sold = phase2_amount(state);
   if (unsold > terms.supply || terms.supply - unsold != sold) return 5;
   uint64_t reserve, capacity, occupied;
-  if (brant_fixed_curve_reserve(&terms, sold, &reserve) || (sold && !reserve) ||
+  if (brant_fixed_curve_reserve(&terms, sold, &reserve) || (sold && !reserve)) return 5;
+  fee_state initial = {0}, empty_fees = {0};
+  if (has_fees &&
+      (fee_load_state(inventory + BRANT_ASSET_STATE_LENGTH, &fees, &initial) ||
+       !fee_accrual_matches(&fees, &empty_fees, &initial, reserve))) return 5;
+  if (
       field(&occupied, 8, 0, CKB_SOURCE_OUTPUT, CKB_CELL_FIELD_OCCUPIED_CAPACITY) ||
       terms.capacity_floor < occupied || phase2_capacity(0, CKB_SOURCE_OUTPUT, &capacity) ||
-      capacity != terms.capacity_floor + reserve) return 5;
+      capacity != (__uint128_t)terms.capacity_floor + reserve + fee_total(&initial)) return 5;
 
   const uint8_t empty[BRANT_CUSTODY_CELL_LENGTH] = {0};
   if (!sold) return memcmp(state, empty, sizeof(empty)) ? 6 : 0;

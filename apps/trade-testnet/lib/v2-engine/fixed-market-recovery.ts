@@ -1,5 +1,5 @@
 import { ccc } from "@ckb-ccc/core";
-import { decodeFixedCurveTerms, fixedCurveReserve } from "./fixed-curve.ts";
+import { decodeFixedMarketState } from "./fixed-market-fees.ts";
 import { decodeFixedCustodyLeaf, decodeFixedCustodyState } from "./fixed-custody.ts";
 import { recoverMarketHistory, type Point, type Tx } from "./lineage.ts";
 
@@ -70,8 +70,8 @@ export async function recoverFixedMarket(rpc: Rpc, scope: Scope) {
   if (marketCell.lock.codeHash !== scope.marketCode || marketCell.lock.hashType !== "data1" ||
       custodyCell.lock.codeHash !== scope.custodyCode || custodyCell.lock.hashType !== "data1" ||
       !token || token.codeHash !== scope.tokenCode || token.hashType !== "data1" ||
-      !custodyCell.type?.eq(token) || marketArgs.length !== 73 ||
-      ccc.hexFrom(marketArgs.slice(41)) !== marketTypeId) throw Error("Unexpected Phase 2 contract lineage");
+      !custodyCell.type?.eq(token) ||
+      ccc.hexFrom(marketArgs.slice(41, 73)) !== marketTypeId) throw Error("Unexpected Phase 2 contract lineage");
   const anchor = launch.inputs[0].previous_output;
   const issuer = ccc.Script.from({ codeHash: scope.initializerCode, hashType: "data1", args: ccc.hexFrom(
     ccc.bytesConcat(anchor.tx_hash, ccc.numLeToBytes(BigInt(anchor.index), 4), marketCell.lock.hash()),
@@ -110,15 +110,13 @@ export async function recoverFixedMarket(rpc: Rpc, scope: Scope) {
     previousTotal = state.amount;
   }
 
-  const terms = decodeFixedCurveTerms(marketArgs.slice(0, 41));
-  const inventory = decodeFixedCustodyState(ccc.bytesFrom(marketAsset.data));
-  const reserve = fixedCurveReserve(terms, terms.supply - inventory.amount);
-  if (ccc.hexFrom(inventory.root) !== custodyTypeId || previousTotal > terms.supply - inventory.amount ||
-      marketAsset.capacity !== terms.capacityFloor + reserve) throw Error("Market reserve and custody do not reconcile");
+  const state = decodeFixedMarketState(marketAsset.lock.args, marketAsset.data);
+  if (ccc.hexFrom(state.custodyMarker) !== custodyTypeId || previousTotal > state.terms.supply - state.inventory ||
+      marketAsset.capacity !== state.terms.capacityFloor + state.reserve + state.accrued) throw Error("Market reserve and custody do not reconcile");
   const positions = [...saved].map(([owner_lock_hash, value]) => {
     const leaf = decodeFixedCustodyLeaf(value);
     return { owner_lock_hash, balance: leaf.balance.toString(), revision: leaf.revision.toString(), active: leaf.status === 1 };
   });
   return { marketCells: [marketAsset, marketMarker, ...custodyCells] as const,
-    custodyCells, domain, positions, custodyRoot: liveRoot, reserve, inventory: inventory.amount };
+    custodyCells, domain, positions, custodyRoot: liveRoot, reserve: state.reserve, inventory: state.inventory, fees: state.fees };
 }

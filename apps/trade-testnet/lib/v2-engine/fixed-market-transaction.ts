@@ -1,6 +1,7 @@
 import { ccc } from "@ckb-ccc/core";
-import { decodeFixedCurveTerms, encodeFixedCurveTerms, fixedCurveQuote, fixedCurveReserve, writeFixedMarketLE, type FixedCurveTerms } from "./fixed-curve.ts";
+import { encodeFixedCurveTerms, fixedCurveQuote, fixedCurveReserve, writeFixedMarketLE, type FixedCurveTerms } from "./fixed-curve.ts";
 import { decodeFixedCustodyLeaf, decodeFixedCustodyState, encodeFixedCustodyState } from "./fixed-custody.ts";
+import { accrueFixedFees, claimFixedFees, decodeFixedMarketState, encodeFixedFeeState, encodeFixedFeeTerms, zeroFixedFees, type FixedFeeRecipient } from "./fixed-market-fees.ts";
 
 type LiveCell = Readonly<{
   outPoint: { txHash: string; index: string };
@@ -129,6 +130,7 @@ export async function buildFixedMarketLaunch(review: Omit<WalletReview, "proof">
   genesis: string;
   terms: FixedCurveTerms;
   codes: Record<LaunchCode, string>;
+  fees?: readonly FixedFeeRecipient[];
   prove: (domain: LaunchDomain, ownerHash: string) => Promise<Proof> | Proof;
 }) {
   const { genesis, terms, codes, deps, quantity, wallet, fee } = review;
@@ -146,7 +148,8 @@ export async function buildFixedMarketLaunch(review: Omit<WalletReview, "proof">
   const custodyMarker = marker(3n);
   const data1 = (name: LaunchCode, args: Uint8Array | string) =>
     ccc.Script.from({ codeHash: codes[name], hashType: "data1", args: hex(args) });
-  const market = data1("market", ccc.bytesConcat(encodeFixedCurveTerms(terms), marketMarker.hash()));
+  const market = data1("market", ccc.bytesConcat(encodeFixedCurveTerms(terms), marketMarker.hash(),
+    review.fees ? encodeFixedFeeTerms(review.fees) : "0x"));
   const issuer = data1("initializer", ccc.bytesConcat(anchorBytes, market.hash()));
   const token = data1("xudt", issuer.hash());
   const domain = { market_script_hash: market.hash(), xudt_type_script_hash: token.hash(),
@@ -154,8 +157,11 @@ export async function buildFixedMarketLaunch(review: Omit<WalletReview, "proof">
   const custody = data1("custody", ccc.bytesConcat(market.hash(), token.hash(), genesis, custodyMarker.hash()));
   const emptyRoot = new Uint8Array(32);
   const initial = quantity ? custodyProof(await review.prove(domain, owner.hash()), emptyRoot, owner.hash(), 0, quantity) : undefined;
+  const feeState = review.fees ? (reserve ? accrueFixedFees(review.fees, zeroFixedFees(), reserve) :
+    { fee: 0n, state: zeroFixedFees() }) : undefined;
   const outputsData = [
-    hex(encodeFixedCustodyState(terms.supply - quantity, bytes(custodyMarker.hash()))),
+    hex(ccc.bytesConcat(encodeFixedCustodyState(terms.supply - quantity, bytes(custodyMarker.hash())),
+      review.fees && feeState ? encodeFixedFeeState(review.fees, feeState.state) : "0x")),
     hex(ccc.bytesConcat(market.hash(), token.hash())),
     hex(encodeFixedCustodyState(quantity, initial?.root ?? emptyRoot)),
     hex(ccc.bytesConcat(custody.hash(), token.hash())), "0x",
@@ -163,7 +169,7 @@ export async function buildFixedMarketLaunch(review: Omit<WalletReview, "proof">
   const occupied = (lock: Script, type: Script, index: number) => minimumCapacity(lock, type, bytes(outputsData[index]).length);
   if (terms.capacityFloor < occupied(market, token, 0)) throw Error("Market floor is below the occupied capacity");
   const capacities = [
-    terms.capacityFloor + reserve, occupied(market, marketMarker, 1),
+    terms.capacityFloor + reserve + (feeState?.fee ?? 0n), occupied(market, marketMarker, 1),
     occupied(custody, token, 2), occupied(custody, custodyMarker, 3),
   ];
   const change = walletCapacity - fee - capacities.reduce((sum, capacity) => sum + capacity, 0n);
@@ -177,7 +183,17 @@ export async function buildFixedMarketLaunch(review: Omit<WalletReview, "proof">
   const tx = assemble(wallet, outputs, outputsData, deps, initial?.witness ?? "0x", fee);
   tx.witnesses[0] = issuerWitness(issuer);
   if (!initial) tx.witnesses.pop();
-  return { tx: { ...tx, headerDeps: [genesis] }, domain, reserve };
+  return { tx: { ...tx, headerDeps: [genesis] }, domain, reserve, marketFee: feeState?.fee ?? 0n };
+}
+
+export function quoteFixedMarketTrade(market: LiveCell, side: "buy" | "sell", quantity: bigint) {
+  const state = decodeFixedMarketState(ccc.Script.from(market.lock).args, market.data);
+  if (market.capacity !== state.terms.capacityFloor + state.reserve + state.accrued) throw Error("Market capacity differs from its reserve and fees");
+  const gross = fixedCurveQuote(state.terms, state.inventory, side, quantity);
+  if (!gross) throw Error("Trade amount rounds to zero shannons");
+  const accrual = state.fees ? accrueFixedFees(state.fees.recipients, state.fees.state, gross) : null;
+  const marketFee = accrual?.fee ?? 0n;
+  return { state, gross, marketFee, accrual, walletDebit: (side === "buy" ? gross : -gross) + marketFee };
 }
 
 // The caller resolves the canonical singleton cells and revalidates all live
@@ -187,31 +203,45 @@ export function buildFixedMarketTrade(review: WalletReview & { marketCells: Mark
   const owner = ccc.Script.from(review.owner);
   const [market, marker, custody, custodyMarker] = marketCells;
   const walletCapacity = funding(wallet, marketCells, owner, fee);
-  const marketArgs = ccc.bytesFrom(ccc.Script.from(market.lock).args);
-  if (marketArgs.length !== 73) throw Error("Invalid Phase 2 market lock args");
-  const terms = decodeFixedCurveTerms(marketArgs.slice(0, 41));
-  const { amount: inventory, root: custodyMarkerType } = decodeFixedCustodyState(ccc.bytesFrom(market.data));
+  const { state, gross, marketFee, accrual, walletDebit } = quoteFixedMarketTrade(market, side, quantity);
+  const { inventory, custodyMarker: custodyMarkerType } = state;
   const { amount: custodyAmount, root: custodyRoot } = decodeFixedCustodyState(ccc.bytesFrom(custody.data));
-  if (market.capacity !== terms.capacityFloor + fixedCurveReserve(terms, terms.supply - inventory) ||
-      custodyAmount > terms.supply - inventory) throw Error("Invalid market reserve or custody");
-  const gross = fixedCurveQuote(terms, inventory, side, quantity);
-  if (!gross) throw Error("Trade amount rounds to zero shannons");
+  if (custodyAmount > state.terms.supply - inventory) throw Error("Invalid market custody");
   const buy = side === "buy";
   const signedQuantity = buy ? quantity : -quantity;
-  const signedGross = buy ? gross : -gross;
   const verified = custodyProof(proof, custodyRoot, owner.hash(), buy ? 1 : 4, signedQuantity);
   const outputsData = [
-    ccc.hexFrom(encodeFixedCustodyState(inventory - signedQuantity, custodyMarkerType)), marker.data,
+    hex(ccc.bytesConcat(encodeFixedCustodyState(inventory - signedQuantity, custodyMarkerType),
+      state.fees && accrual ? encodeFixedFeeState(state.fees.recipients, accrual.state) : "0x")), marker.data,
     ccc.hexFrom(encodeFixedCustodyState(custodyAmount + signedQuantity, verified.root)), custodyMarker.data, "0x",
   ];
   const outputs = [
-    output(market, market.capacity + signedGross, outputsData[0]),
+    output(market, market.capacity + walletDebit, outputsData[0]),
     output(marker, marker.capacity, marker.data),
     output(custody, custody.capacity, outputsData[2]),
     output(custodyMarker, custodyMarker.capacity, custodyMarker.data),
-    output({ lock: owner }, walletCapacity - signedGross - fee, "0x"),
+    output({ lock: owner }, walletCapacity - walletDebit - fee, "0x"),
   ];
-  return { gross, tx: assemble([...marketCells, ...wallet], outputs, outputsData, deps, verified.witness, fee) };
+  return { gross, marketFee, tx: assemble([...marketCells, ...wallet], outputs, outputsData, deps, verified.witness, fee) };
+}
+
+export function buildFixedFeeClaim(review: Omit<WalletReview, "proof"> & { marketCells: readonly [LiveCell, LiveCell] }) {
+  const { marketCells, wallet, quantity, deps, fee } = review;
+  const owner = ccc.Script.from(review.owner);
+  const [market, marker] = marketCells;
+  const walletCapacity = funding(wallet, marketCells, owner, fee);
+  const state = decodeFixedMarketState(ccc.Script.from(market.lock).args, market.data);
+  if (!state.fees || market.capacity !== state.terms.capacityFloor + state.reserve + state.accrued) {
+    throw Error("Market fees are unavailable for this state");
+  }
+  const next = claimFixedFees(state.fees.recipients, state.fees.state, owner.hash(), quantity);
+  const outputsData = [hex(ccc.bytesConcat(encodeFixedCustodyState(state.inventory, state.custodyMarker),
+    encodeFixedFeeState(state.fees.recipients, next))), marker.data, "0x"];
+  const outputs = [output(market, market.capacity - quantity, outputsData[0]), output(marker, marker.capacity, marker.data),
+    output({ lock: owner }, walletCapacity + quantity - fee, "0x")];
+  const tx = assemble([...marketCells, ...wallet], outputs, outputsData, deps, "0x", fee);
+  tx.witnesses.pop();
+  return tx;
 }
 
 export function buildFixedCustodyWithdrawal(review: WalletReview & { custodyCells: CustodyCells }) {

@@ -47,7 +47,19 @@ The follow-up's native Buy was `0x6772c6657e7234ec9fb77e4603d5c44e95226d79398e94
 
 **VERIFIED CCC and reservation follow-up.** The standard CCC signer approved a fragmented Buy through the exchange wallet review flow. Both reserved inputs persisted across a SQLite reopen after the attempt was marked submitted. Canonical inclusion released the group. The transaction was `0x79de527bf9dd334e86d4f0eb690b7a0ee7f2e23df1219a8914c368e600d836b1`.
 
-**OPEN.** Phase 2 browser integration, additional CCC profile qualification, concurrent settlement and economic fees still need implementation or evidence. The fixture exercised two standard-secp roles. The exchange signer resolves the existing OmniLock and JoyID profiles at the network and owner level, with qualification on this candidate still pending.
+## Fee and wallet checkpoint
+
+**VERIFIED.** The candidate accepts fee-free launches and configurable launch fees through 100 basis points. It binds up to four recipient lock hashes and their weights in the market terms. Sub-shannon fractions carry forward, every collected shannon goes to a recipient, and each recipient can claim independently with their own wallet. A claim can include dust by merging it into wallet change. The market separately verifies the curve reserve, the occupied capacity floor, and the accrued recipient balances.
+
+The combined 75 basis-point fixture committed two independent fee claims, including a one-shannon claim. Recovery verified that the claims left the available curve reserve unchanged. In the mixed-wallet run the two network fees were 2,545 and 2,493 shannons at 1,000 shannons per kilobyte. The launch, Buy and Sell together accrued 44,184,517 shannons in market fees before claims. These are isolated measurements.
+
+The launch fee cap admits lower tiers such as the published 30 basis-point Uniswap v3 tier. P2.2 still needs executable quotes and actual available depth to compare total trader cost, and independent liquidity providers to qualify secondary markets. Wallet withdrawals provide transferable xUDT for that next stage. [Uniswap v3 fee tiers](https://support.uniswap.org/hc/en-us/articles/20904283758349-What-are-fee-tiers)
+
+**VERIFIED.** Standard secp and pinned OmniLock each prepared and signed a Buy from the same live state using different wallet funding. CKB committed one fill, then committed the other wallet's freshly quoted trade. Canonical replay verified both owners' allocations. An isolated JoyID software fixture settled a two-input Buy, a Sell and an independent two-input withdrawal against pinned native dependencies. The browser and public-wallet acceptance boundary remains open.
+
+The final combined run committed the winning trade at `0x743d197e4f3ea5669a75750e860e69e3d48d8f59dbbd9ab04051e5492d2813b6` and the refreshed fill at `0xe68b952b95ca517f61ec5fa088fdc6e0b252fb4a5f2cbdda5e40026b823c9caf`. The JoyID fixture withdrawal committed at `0xfdebbad2103a9f8903151aa5ea564ef91887e88c8be5169dbad2f932f318d7b1`.
+
+**VERIFIED GitHub and Railway.** GitHub `main` fast-forwarded to the validated baseline. Phase 2 changes go to their development branch. The legacy production source displayed auto-deploy disabled on `main`. The dedicated JQT preview had no GitHub source and retained a successful deployment and healthy public endpoint after synchronization.
 
 ## Reproduce the arithmetic check
 
@@ -91,3 +103,5 @@ bash "$src/build-candidate.sh" "$out/market"
 BRANT_PHASE2_MARKET_BUILD="$out/market" node --experimental-strip-types \
   "$src/qualify-fixed-curve.mjs" "$out/market/fixed_curve_probe" "$out/rust/debug/trade-v2-smt-tools"
 ```
+
+Set `BRANT_PHASE2_WITH_FEES=1` to exercise fees and claims. Set `BRANT_TEST_OMNI_BINARY` to the retained, hash-checked P1.3 executable for the mixed-profile test. To include JoyID, build with `BRANT_PHASE2_ISOLATED_JOYID=1` and set `BRANT_ISOLATED_JOYID_ARCHIVE` to the retained P1.3 archive for the run. Set `BRANT_PHASE2_EVIDENCE_ROOT` to a private persistent directory to retain raw receipts and the isolated node log.

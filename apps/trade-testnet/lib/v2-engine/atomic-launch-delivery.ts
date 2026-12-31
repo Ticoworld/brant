@@ -7,6 +7,7 @@ import {verifyInitializationLive} from './initialization-live.ts';
 import {verifyInitializationStage} from './initialization-lifecycle.ts';
 import {verifyAtomicMetadataAuthorization} from './atomic-launch-v2.ts';
 import {validateLaunchLogo} from './launch-logo-server.ts';
+import {activeFixedTradeFunding} from './fixed-trade-reservations.ts';
 
 type Rpc=Parameters<typeof verifyInitializationLive>[0];
 type Inputs=Parameters<typeof verifyInitializationLive>[2];
@@ -70,7 +71,7 @@ export function readFundingReservations(db: DatabaseSync,genesis:string,owner:st
    if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='shared_launch'").get()){
     points.push(...db.prepare("SELECT anchor_key FROM shared_launch WHERE anchor_key LIKE ? AND json_extract(journal,'$.owner')=?").all(genesis+':%',owner).map(row=>String(row.anchor_key).slice(genesis.length+1)));
    }
-   return [...new Set(points)];
+   return [...new Set([...points,...activeFixedTradeFunding(db,genesis,owner)])];
 }
 
 /** Compare each transition against the immutable snapshot, including unknown submissions. */
@@ -128,6 +129,8 @@ export function openAtomicLaunchDelivery(path:string,rpc:Rpc){
    if(creatorInputs.some(c=>ccc.Script.from(c.lock).hash()!==owner)||plan.transaction.inputs.length!==creatorInputs.length||creatorInputs.some((c,i)=>plan.transaction.inputs[i].previousOutput.txHash!==c.outPoint.txHash||plan.transaction.inputs[i].previousOutput.index!==BigInt(c.outPoint.index)))throw Error('Atomic funding identity differs');
    const snapshot:Snapshot={genesis,market,owner,reviewed:cccA.JsonRpcTransformers.transactionFrom(plan.transaction),inputs:JSON.parse(encode(creatorInputs)),dependencies:structuredClone(dependencies),logo,state:'reviewed'};
    db.exec('BEGIN IMMEDIATE');try{
+    const fixedTrades=new Set(activeFixedTradeFunding(db,genesis));
+    if(creatorInputs.some(c=>fixedTrades.has(`${c.outPoint.txHash.toLowerCase()}:${BigInt(c.outPoint.index)}`)))throw Error('Funding reserved by a Phase 2 trade');
     const archive=(value:Snapshot,reason:string)=>{
      db.prepare('INSERT OR IGNORE INTO atomic_launch_review_history VALUES(?,?,?,?,?)').run(value.reviewId??decodeTx(value.reviewed).hash(),value.market,encode(value),reason,Date.now());
      db.prepare('DELETE FROM atomic_launch_funding WHERE market=?').run(value.market);

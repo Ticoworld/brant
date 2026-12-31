@@ -1,5 +1,7 @@
 # Current state — evidence record
 
+**Phase 2 branch.** Isolated P2.1 engineering proceeds on `codex/brant-phase-2` alongside the hosted P1.4 trial. The Phase 2 record documents the candidate contract family, native receipts, fee accounting, and wallet and release boundaries. [P2.1 work order](BRANT_P2_1_WORK_ORDER.md)
+
 P1.1 / WO2 and P1.2 / TP03 are closed. PM closed P1.3 from `e1b7a9f` within the scope of the [wallet evidence](BRANT_P1_3_C_ACCEPTANCE.md). Execution of the [P1.4 trial plan](BRANT_P1_4_TRIAL_CHECKLIST.md) is authorized and Phase 1 remains open.
 
 ## P1.3 execution checkpoint — 2026-12-20

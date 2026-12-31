@@ -32,7 +32,7 @@ export function bindIsolatedJoyIdMainKey(mainKey: MainKey, hosted: ccc.Script, h
   return {coordinates, lock:ccc.Script.from({codeHash:isolatedCodeHash,hashType:'type',args})};
 }
 
-/** Sign a single checked owner input. The caller verifies chain, live cells,
+/** Sign a checked owner input group. The caller verifies chain, live cells,
  * dependencies and market review, and handles individual approval and submission. */
 export async function signReviewedJoyIdMainKey(
   reviewed: ccc.Transaction,
@@ -42,14 +42,15 @@ export async function signReviewedJoyIdMainKey(
   expectedOrigin = 'https://testnet.joyid.dev',
 ) {
   const group = inputs.flatMap((input,index) => input.eq(owner.lock) ? [index] : []);
-  if (inputs.length !== reviewed.inputs.length || group.length !== 1) throw Error('Expected one reviewed JoyID main-key input');
+  if (inputs.length !== reviewed.inputs.length || !group.length) throw Error('Expected a reviewed JoyID main-key input group');
   const [index] = group;
   const signed = reviewed.clone();
   const args = signed.getWitnessArgs(index) ?? ccc.WitnessArgs.from({});
   if (args.inputType && args.inputType !== '0x') throw Error('Unexpected JoyID input witness data');
   signed.setWitnessArgsAt(index,{...args, lock:'0x'+'00'.repeat(129)});
   const witness = ccc.bytesFrom(signed.witnesses[index]);
-  const suffix = signed.witnesses.slice(signed.inputs.length).map(value => ccc.bytesFrom(value));
+  const suffix = [...group.slice(1).map(i => signed.witnesses[i] ?? '0x'),
+    ...signed.witnesses.slice(signed.inputs.length)].map(value => ccc.bytesFrom(value));
   const digest = ccc.hashCkb(ccc.bytesConcat(ccc.bytesFrom(reviewed.hash()), ...[witness,...suffix].flatMap(bytes => {
     const size = new Uint8Array(8);
     new DataView(size.buffer).setBigUint64(0,BigInt(bytes.length),true);
