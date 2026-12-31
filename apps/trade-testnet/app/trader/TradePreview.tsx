@@ -211,7 +211,7 @@ export function TradeV2({session, side, setSide}: {
             {trackedHash&&<p className="preview-note break-all">
               {omni?<code>{trackedHash}</code>:<a href={`https://pudge.explorer.nervos.org/transaction/${trackedHash}`} target="_blank" rel="noreferrer">{trackedHash}</a>}
             </p>}
-            {trade.uncertain && <p role="status" className="preview-note">{copy(locale, 'unknown')}</p>}
+            {trade.uncertain && <p role="status" className="preview-note">{zh?'先核对已记录的交易，再尝试重新下单。':'Check the recorded transaction before placing another order.'}</p>}
             {trade.pending && !trade.busy &&
               <button type="button" onClick={() => void trade.reconcile(false)}>{copy(locale, 'reconcile')}</button>}
             {walletReady && trade.error && <p role="alert" className="preview-note">
@@ -245,7 +245,7 @@ export function TradeV2({session, side, setSide}: {
 
 function TradeProgress({status,zh,uncertain}:{status:string;zh:boolean;uncertain:boolean}){
   const steps=zh?['准备','钱包批准','提交','链上确认']:['Prepare','Approve in wallet','Submit','Confirm on-chain'];
-  const at=status==='confirmed'?steps.length:status==='preparing'?0:status==='awaiting-wallet'?1:status==='verifying'?1:status==='broadcasting'?2:3;
+  const at=status==='confirmed'?steps.length:status==='preparing'?0:status==='awaiting-wallet'?1:status==='verifying'?1:status==='broadcasting'||status==='unknown'?2:3;
   return <ol className="trade-progress" aria-label={zh?'交易进度':'Trade progress'}>
     {steps.map((label,index)=><li key={label} data-state={index<at?'done':index===at?(uncertain?'uncertain':'active'):'todo'} aria-current={index===at?'step':undefined}><span aria-hidden="true">{index<at?'✓':index+1}</span>{label}</li>)}
   </ol>;
