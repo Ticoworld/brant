@@ -16,6 +16,8 @@ assert.equal(fixedCurveReserve(terms, 0n), 0n);
 assert.equal(fixedCurveReserve(terms, terms.supply / 2n), 275_000n * ckb);
 assert.equal(fixedCurveReserve(terms, terms.supply), 1_000_000n * ckb);
 assert.equal(fixedCurveReserve(terms, 1n), 0n);
+assert.throws(() => fixedCurveQuote(terms, terms.supply, "buy", 1n), /zero shannons/);
+assert.throws(() => fixedCurveQuote(terms, terms.supply - 1n, "sell", 1n), /zero shannons/);
 const before = terms.supply * 43n / 100n;
 const first = 101_234n * token + token / 7n;
 const second = 403_267n * token + token / 11n;

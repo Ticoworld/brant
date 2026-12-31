@@ -41,7 +41,9 @@ export function fixedCurveQuote(terms: FixedCurveTerms, inventory: bigint, side:
   if (nextInventory < 0n || nextInventory > terms.supply) throw Error("Trade amount exceeds curve availability");
   const before = reserveUnchecked(terms, terms.supply - inventory);
   const after = reserveUnchecked(terms, terms.supply - nextInventory);
-  return side === "buy" ? after - before : before - after;
+  const gross = side === "buy" ? after - before : before - after;
+  if (!gross) throw Error("Trade amount rounds to zero shannons");
+  return gross;
 }
 
 export function writeFixedMarketLE(bytes: Uint8Array, offset: number, length: number, value: bigint) {

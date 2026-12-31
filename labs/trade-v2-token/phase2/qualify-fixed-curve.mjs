@@ -19,6 +19,7 @@ if (!probePath) throw Error("Pass the compiled fixed curve probe and optionally 
 const probeBinary = readFileSync(probePath);
 const probeHash = native.hash(probeBinary);
 const marketBuildDir = process.env.BRANT_PHASE2_MARKET_BUILD;
+const fundedOrderPath = process.env.BRANT_PHASE22_ORDER_BINARY;
 const joyArchive = process.env.BRANT_ISOLATED_JOYID_ARCHIVE;
 if (marketBuildDir && !smtTool) throw Error("The market qualification requires the Phase 2 SMT tool");
 const evidenceRoot = process.env.BRANT_PHASE2_EVIDENCE_ROOT ?? tmpdir();
@@ -46,6 +47,11 @@ execFileSync(process.execPath, [join(native.ROOT, "src/setup.cjs"), chain], {
 });
 const spec = join(chain, "specs/dev.toml");
 const binaries = { fixed_curve_probe: probeBinary };
+if (fundedOrderPath) binaries.funded_order = readFileSync(fundedOrderPath);
+if (process.env.BRANT_PHASE22_SUDT_BINARY) {
+  binaries.sudt = readFileSync(process.env.BRANT_PHASE22_SUDT_BINARY);
+  assert.equal(native.hash(binaries.sudt), "0xe1e354d6d643ad42724d40967e334984534e0367405c5ae42a9d7d63d77df419");
+}
 if (marketBuildDir) {
   for (const name of ["market_lock", "custody_lock", "market_initializer"]) binaries[name] = readFileSync(join(marketBuildDir, name));
   if (process.env.BRANT_TEST_OMNI_BINARY) {
@@ -280,7 +286,16 @@ try {
         initializer: lookupCode(binaries.market_initializer),
         xudt: lookupCode(readFileSync(join(native.ROOT, "vendor/ickb/build/release/xudt"))),
         ...(binaries.omnilock ? { omni: lookupCode(binaries.omnilock) } : {}),
+        ...(binaries.funded_order ? { fundedOrder: lookupCode(binaries.funded_order) } : {}),
+        ...(binaries.sudt ? { sudt: lookupCode(binaries.sudt) } : {}),
       },
+      ...(binaries.funded_order ? { orderFunding: (() => {
+        const index = genesisCellbase.outputs.findIndex(({ lock }) => lock.args === locks[1].args &&
+          lock.code_hash === locks[1].codeHash && lock.hash_type === locks[1].hashType);
+        assert(index >= 0, "Independent order funding unavailable");
+        return { outPoint: point(genesisCellbase.hash, index), capacity: BigInt(genesisCellbase.outputs[index].capacity),
+          lock: locks[1], data: "0x" };
+      })() } : {}),
     });
     for (const stage of ["minted", "bought", "sold", "withdrawn"]) {
       console.log(`Phase 2 native ${stage}: ${market[stage].txHash} (${BigInt(market[stage].cycles)} cycles)`);

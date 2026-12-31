@@ -4,8 +4,8 @@ import { createHash, generateKeyPairSync, randomBytes, sign as signAssertion } f
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { fixedCurveReserve } from "../../../apps/trade-testnet/lib/v2-engine/fixed-curve.ts";
-import { decodeFixedCustodyState } from "../../../apps/trade-testnet/lib/v2-engine/fixed-custody.ts";
-import { buildFixedMarketLaunch, buildFixedCustodyWithdrawal, buildFixedFeeClaim } from "../../../apps/trade-testnet/lib/v2-engine/fixed-market-transaction.ts";
+import { decodeFixedCustodyState, encodeFixedCustodyState } from "../../../apps/trade-testnet/lib/v2-engine/fixed-custody.ts";
+import { buildFixedMarketLaunch, buildFixedCustodyWithdrawal, buildFixedFeeClaim, buildFixedMarketTrade, quoteFixedMarketTrade } from "../../../apps/trade-testnet/lib/v2-engine/fixed-market-transaction.ts";
 import { accruedFixedFees, decodeFixedMarketState } from "../../../apps/trade-testnet/lib/v2-engine/fixed-market-fees.ts";
 import { recoverFixedMarket } from "../../../apps/trade-testnet/lib/v2-engine/fixed-market-recovery.ts";
 import { prepareFixedMarketTrade } from "../../../apps/trade-testnet/lib/v2-engine/fixed-market-review.ts";
@@ -13,9 +13,10 @@ import { fixedTradeReservations } from "../../../apps/trade-testnet/lib/v2-engin
 import { signExchangeReview } from "../../../apps/trade-testnet/lib/v2-engine/exchange-wallet.ts";
 import { signReviewedJoyIdMainKey } from "../../../apps/trade-testnet/lib/v2-engine/isolated-joyid-main-key.ts";
 import { verifyJoyIdDependencies } from "../../../apps/trade-testnet/scripts/verify-p13c-joyid-dependencies.mjs";
+import { qualifyFundedOrders } from "./qualify-funded-orders.mjs";
 
 const require = createRequire(import.meta.url);
-const { U, b, hx, le, hex, hash, locks, keys, UNIT, fee } = require("../../rebuild/native/src/lib.cjs");
+const { U, b, hx, le, hex, hash, locks, keys, UNIT, fee, snake } = require("../../rebuild/native/src/lib.cjs");
 const { ccc } = require("../../rebuild/native/node_modules/@ckb-ccc/core");
 const { Wallet } = createRequire(require.resolve("../../rebuild/native/node_modules/@ckb-ccc/core"))("ethers");
 const signGroup = require("../../rebuild/native/node_modules/@nervosnetwork/ckb-sdk-core/lib/signWitnessGroup.js").default;
@@ -37,7 +38,7 @@ function sign(tx, first, count, key) {
 
 export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash, commit, rpc, smtTool,
                                       restart, indexerReady, rpcAddress, reservationPath, settleCompetingTrades,
-                                      qualifyJoyId }) {
+                                      qualifyJoyId, orderFunding }) {
   const tokenUnit = 10n ** 18n;
   const withFees = process.env.BRANT_PHASE2_WITH_FEES === "1";
   const terms = {
@@ -146,6 +147,34 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
   const rawBuy = nativeTx(buy.tx);
   const signedBuy = nativeTx(approved);
   assert.equal(ccc.Transaction.from(signedBuy).estimateFee(feeRate), buy.fee);
+  const zeroGross = async (side, cells, funding, prior, next) => {
+    const delta = side === "buy" ? 1n : -1n;
+    const market = decodeFixedMarketState(cells[0].lock.args, cells[0].data);
+    assert.equal(fixedCurveReserve(terms, terms.supply - market.inventory + delta), market.reserve);
+    const proof = prove(side === "buy" ? 1 : 4, prior, next);
+    assert.throws(() => quoteFixedMarketTrade(cells[0], side, 1n), /rounds to zero shannons/);
+    assert.throws(() => buildFixedMarketTrade({ marketCells: cells, wallet: funding, owner: wallet,
+      side, quantity: 1n, proof, fee, deps: marketDeps }), /rounds to zero shannons/);
+    const custody = decodeFixedCustodyState(b(cells[2].data));
+    const outputsData = cells.map(cell => cell.data);
+    outputsData[0] = hx(Buffer.concat([Buffer.from(encodeFixedCustodyState(market.inventory - delta, market.custodyMarker)),
+      b(cells[0].data).subarray(48)]));
+    outputsData[2] = hx(Buffer.from(encodeFixedCustodyState(custody.amount + delta, b(proof.new_root))));
+    const tx = sign({ version: "0x0", headerDeps: [], cellDeps: marketDeps,
+      inputs: [...cells, ...funding].map(cell => ({ previousOutput: cell.outPoint, since: "0x0" })),
+      outputs: [...cells.map(({ capacity, lock, type }) => ({ capacity: hex(capacity), lock, type })),
+        { capacity: hex(funding.reduce((total, cell) => total + cell.capacity, 0n) - fee), lock: wallet }],
+      outputsData: [...outputsData, "0x"], witnesses: [...Array(4 + funding.length).fill("0x"), proof.contract_witness.hex],
+    }, 4, funding.length, walletKey);
+    let rejection;
+    await assert.rejects(rpc("estimate_cycles", [snake(tx)]), error => {
+      rejection = error.message;
+      return rejection.includes("Inputs[0].Lock") && rejection.includes(`${chainCodes.market.script.codeHash.slice(2)}.html#8`);
+    });
+    return rejection;
+  };
+  const zeroGrossBuy = await zeroGross("buy", mintedCells.slice(0, 4), fragments.slice(0, 2),
+    undefined, position(1n, 1n));
   store.markSubmitted(handle);
   assert.throws(() => store.releaseUnsigned(handle), /canonical reconciliation/);
   assert.equal(await store.reconcile(handle, rpc), false);
@@ -159,6 +188,8 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
   handle = undefined;
   const boughtCells = rawBuy.outputs.map((cell, index) => committedCell(bought, cell, index, rawBuy.outputsData[index]));
   assert.equal(boughtCells[0].capacity, terms.capacityFloor + launch.reserve + buy.gross + launch.marketFee + buy.marketFee);
+  const zeroGrossSell = await zeroGross("sell", boughtCells.slice(0, 4), boughtCells.slice(4),
+    boughtPosition, position(boughtAmount - 1n, 2n));
 
   const soldAmount = 66_113n * tokenUnit + tokenUnit / 7n;
   const outstanding = boughtAmount - soldAmount;
@@ -240,7 +271,7 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
     assert.equal(afterClaims.fees.state.accrued[0], afterExit.fees.state.accrued[0]);
     assert.equal(accruedFixedFees(afterClaims.fees.state) + amount + 1n, marketFees);
   }
-  let race;
+  let race, orderTakerSigner;
   if (chainCodes.omni) {
     const evm = Wallet.createRandom();
     class NativeOmniSigner extends ccc.SignerEvm {
@@ -249,6 +280,7 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
       async signMessageRaw(message) { return evm.signMessage(message); }
     }
     const omni = new NativeOmniSigner(new FixtureClient({ url: rpcAddress, fallbacks: [] }));
+    orderTakerSigner = omni;
     const omniOwner = (await omni.getRecommendedAddressObj()).script;
     const omniFunding = {
       version: "0x0", headerDeps: [], cellDeps: [secp], witnesses: ["0x"],
@@ -404,8 +436,12 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
     joy = { funded: joyFunded, bought: joyBought, sold: joySold, withdrawn: joyWithdrawn,
       fundedCells: joyReview.wallet.length, position: joyPosition, withdrawnAmount: finalAmount };
   }
-  return { terms, domain, minted, bought, sold, withdrawn,
-    seedQuantity, boughtAmount, soldAmount, withdrawnAmount: outstanding, buyGross: buy.gross, sellGross: sell.gross,
+  const fundedOrders = orderFunding ? await qualifyFundedOrders({ orderFunding, secp, chainCodes, genesisHash,
+    commit, rpc, restart, indexerReady, settleCompetingTrades, nativeTx, sign, committedCell,
+    brantToken: committedCell(withdrawn, withdrawal.tx.outputs[2], 2, withdrawal.tx.outputsData[2]),
+    wallet, walletKey, orderTakerSigner, makerSigner: signer }) : undefined;
+  return { terms, domain, minted, bought, sold, withdrawn, fundedOrders,
+    zeroGrossBuy, zeroGrossSell, seedQuantity, boughtAmount, soldAmount, withdrawnAmount: outstanding, buyGross: buy.gross, sellGross: sell.gross,
     withdrawalTokenCapacity: withdrawal.tokenCapacity, buyNetworkFee: buy.fee, sellNetworkFee: sell.fee, feeRate,
     recoveredBeforeExit: recovered.positions, recoveredAfterExit: afterExit.positions,
     marketFees, claim, walletClaim, race, joy };

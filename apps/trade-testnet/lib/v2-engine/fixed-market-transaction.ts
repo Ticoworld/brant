@@ -190,7 +190,6 @@ export function quoteFixedMarketTrade(market: LiveCell, side: "buy" | "sell", qu
   const state = decodeFixedMarketState(ccc.Script.from(market.lock).args, market.data);
   if (market.capacity !== state.terms.capacityFloor + state.reserve + state.accrued) throw Error("Market capacity differs from its reserve and fees");
   const gross = fixedCurveQuote(state.terms, state.inventory, side, quantity);
-  if (!gross) throw Error("Trade amount rounds to zero shannons");
   const accrual = state.fees ? accrueFixedFees(state.fees.recipients, state.fees.state, gross) : null;
   const marketFee = accrual?.fee ?? 0n;
   return { state, gross, marketFee, accrual, walletDebit: (side === "buy" ? gross : -gross) + marketFee };
