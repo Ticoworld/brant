@@ -210,7 +210,9 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, client }: Config & 
         if (alive) setActive(result);
       } else {
         const attempts = await api<Status[]>({ action: "recover", owner: wallet.owner.hash() });
-        if (alive && attempts.length) setActive(attempts[0]);
+        const last = localStorage.getItem(`${key}.receipt`);
+        const status = attempts[0] ?? (last ? await api<Status>({ action: "status", id: last }) : undefined);
+        if (alive && status) setActive(status);
       }
     })().catch(err => { if (alive) setError(err.message); });
     return () => { alive = false; };
@@ -233,6 +235,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, client }: Config & 
       const key = `brant.exchange.${manifest.genesis}.${wallet.owner.hash()}`;
       const stored = localStorage.getItem(key);
       if (stored && JSON.parse(stored).id === active.id) localStorage.removeItem(key);
+      localStorage.setItem(`${key}.receipt`, active.id);
     }
     if (active.state !== "confirmed") return;
     if (reviewAction === "register" || reviewAction === "post" || reviewAction === "launch") {
@@ -445,10 +448,10 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, client }: Config & 
     });
   }
 
-  const selectedBook = <label>Liquidity pool<select value={book} onChange={event => {
+  const selectedBook = <label>Liquidity pool<select aria-label="Liquidity pool" value={book} onChange={event => {
     setBook(event.target.value as ExchangeBook); setPicks({}); setDepth([]); setCursor(undefined);
   }}>{books.map(entry => <option key={entry.key} value={entry.key}>{entry.label}</option>)}</select></label>;
-  const assetPicker = <label>Token<select value={market?.id ?? ""} onChange={event => {
+  const assetPicker = <label>Token<select aria-label="Token" value={market?.id ?? ""} onChange={event => {
     setMarketId(event.target.value); setPicks({}); setDepth([]); setCursor(undefined); setLaunchState(undefined);
   }}>{catalog.length ? catalog.map(entry => <option key={entry.id} value={entry.id}>{entry.symbol} · {entry.name}</option>) : <option value="">No tokens yet</option>}</select></label>;
 

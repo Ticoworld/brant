@@ -36,13 +36,15 @@ const joyArchive = process.env.BRANT_ISOLATED_JOYID_ARCHIVE;
 const joyFeeGate = process.env.BRANT_PHASE23_JOY_GATE === "1";
 const exchangeGate = process.env.BRANT_PHASE23_EXCHANGE_GATE === "1";
 const productGate = process.env.BRANT_PHASE23_PRODUCT_GATE === "1";
+const browserGate = process.env.BRANT_PHASE23_BROWSER_GATE === "1";
 if (joyFeeGate && (!joyArchive || !collectorBuild || !feeLaunchBuild || !communityPath || !smtTool)) {
   throw Error("The JoyID fee gate requires the pinned JoyID archive, collectors, fee launch, community and SMT artifacts");
 }
 if (exchangeGate && (!joyFeeGate || !marketBuildDir || !process.env.BRANT_PHASE22_SUDT_BINARY || !process.env.BRANT_TEST_OMNI_BINARY)) {
   throw Error("The exchange gate also requires fee-free launch artifacts and canonical sUDT and OmniLock binaries");
 }
-if (productGate && !exchangeGate) throw Error("Product qualification requires the exchange manifest and native gate");
+if ((productGate || browserGate) && !exchangeGate) throw Error("Product qualification requires the exchange manifest and native gate");
+if (productGate && browserGate) throw Error("Use separate isolated nodes for the product and browser qualification");
 if (marketBuildDir && !smtTool) throw Error("The market qualification requires the Phase 2 SMT tool");
 const evidenceRoot = process.env.BRANT_PHASE2_EVIDENCE_ROOT ?? tmpdir();
 mkdirSync(evidenceRoot, { recursive: true, mode: 0o700 });
@@ -402,7 +404,7 @@ try {
         await verifyExchangeManifest(rpc, manifest);
         native.write(join(evidence, "exchange-manifest.json"), manifest);
         exchange = { manifest, path: join(evidence, "exchange.sqlite") };
-        if (productGate) {
+        if (productGate || browserGate) {
           const index = genesisCellbase.outputs.findIndex(({ lock }) => lock.args === locks[2].args && lock.code_hash === locks[2].codeHash);
           assert(index >= 0, "Missing isolated product funding");
           exchangeProductContext = { exchange, rpc, rpcAddress, commit, indexerReady, smtTool, secp, joy, token: locate(xudtBinary),
@@ -509,8 +511,9 @@ try {
       for (const run of vault.results) console.log(`Vault filled ${run.levels} levels in ${run.fill.transaction.hash} (${BigInt(run.cycleEstimate)} cycles, ${run.signedBytes} bytes)`);
     }
   }
-  const product = exchangeProductContext ? await qualifyExchangeProduct(exchangeProductContext) : undefined;
-  const result = { genesis: genesis.header.hash, probeHash, created, committed, vectors, custody, market, vault, fees, registration, product };
+  const product = productGate ? await qualifyExchangeProduct(exchangeProductContext) : undefined;
+  const browser = browserGate ? await (await import("./qualify-exchange-browser.mjs")).qualifyExchangeBrowser(exchangeProductContext, evidence) : undefined;
+  const result = { genesis: genesis.header.hash, probeHash, created, committed, vectors, custody, market, vault, fees, registration, product, browser };
   native.write(join(evidence, "qualification.json"), result);
   console.log(`${vectors.length} reserve vectors committed on isolated CKB: ${committed.txHash} (${BigInt(committed.cycles)} cycles)`);
 } finally {

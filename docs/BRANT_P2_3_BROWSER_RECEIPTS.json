@@ -1,0 +1,212 @@
+{
+  "chain": "ckb_dev",
+  "ckbVersion": "0.210.0",
+  "genesis": "0xf315144b6e14d9c4205ee403c3b676f3c57a2168d67cd33d82ed80b853307bc0",
+  "artifact": "brant-phase2-curve-1wg0wN/exchange-browser.json",
+  "artifactSha256": "2fa2ed14828b3047a93fb2cf06ce75bed2f869b49095781fa9f2350cd7cfbcc4",
+  "winner": "0x3c4d1758b9fd3f594730c1635389c3ded3ee6a0de9737a15d268d082410ce13f",
+  "superseded": "0xb7e4ab6b03e6c66124677820f1b3383e12b1a519809dcb51139ddb80929c5a43",
+  "pageErrors": [],
+  "receipts": [
+    {
+      "name": "fractional launch",
+      "txHash": "0x09b3149b27428cbdf5e69aa84a61b1fba9d86d79e0b391d540a1a82c77c08fe4",
+      "blockHash": "0x25579c7eb9d858553ff179cbaaf0c4e54e006e93b86c95b20f461816d9e5ea10",
+      "serializedBytes": 2002,
+      "networkFee": "2006",
+      "cycles": 3785016,
+      "deposited": "105400000000"
+    },
+    {
+      "name": "community registration",
+      "txHash": "0x18e6508e24db063a717e0ea2996d446d18d801744ce1924a9ff0a9dfe2be5b37",
+      "blockHash": "0x3716e91f32b9905baad30c9b12f4e252c43efd96adf05335e07b3056152ebcf7",
+      "serializedBytes": 1433,
+      "networkFee": "1437",
+      "cycles": 6869411,
+      "deposited": "40400000000"
+    },
+    {
+      "name": "one-sided referred launch buy",
+      "txHash": "0x702162bf8c7507704a1f985f3be6744581261c190f7c0c54e9900a122b2b5eb6",
+      "blockHash": "0x1447a5962899550e718fa4be7ae020b44cdea3dbfdb60376a5dad85da6e096a4",
+      "serializedBytes": 2844,
+      "networkFee": "2848",
+      "cycles": 3980980,
+      "gross": "3000000",
+      "quantity": "300000000"
+    },
+    {
+      "name": "vaultFee publication",
+      "txHash": "0x6b175210201cb677124d1f218d0ec3854f0eeada1a67fd69041f4a69c98121dd",
+      "blockHash": "0x238065602dba1fb118f3bdb76569fde563fd9a5d77a357be2475699a42f6616d",
+      "serializedBytes": 1109,
+      "networkFee": "1113",
+      "cycles": 1669570,
+      "deposited": "15500000000"
+    },
+    {
+      "name": "vault replacement",
+      "txHash": "0x67d4ec247680a0bfcbd681fa0b3a066a08165aa59cfa6372e2fae99dba40c0c4",
+      "blockHash": "0x6cf2c9388a76885e24d6ac47c88049730603759e7da5355b412db7c9ed994997",
+      "serializedBytes": 1061,
+      "networkFee": "1065",
+      "cycles": 1689202,
+      "deposited": "15500000000"
+    },
+    {
+      "name": "two-level vault sweep",
+      "txHash": "0x3bd0c10d01824cf48afc986c33cc9ff9f11e6ecf0b8b9ad039c394509dd9d134",
+      "blockHash": "0xd4230a39d075fe81910989166071c2620feac19b5415c8a11587d0b5d043963e",
+      "serializedBytes": 1873,
+      "networkFee": "1877",
+      "cycles": 1663057,
+      "gross": "1100000000",
+      "quantity": "300000000"
+    },
+    {
+      "name": "vault exit",
+      "txHash": "0xf87106d4e20296a900dc1450b8324953503f4e18111f9e9d9e9ef9786ef621ef",
+      "blockHash": "0xb602bcabd854c5f07bc872b84941ca0f0f08ca3109ab4da672f095833b93b3bd",
+      "serializedBytes": 639,
+      "networkFee": "643",
+      "cycles": 1675340,
+      "released": "16600000000"
+    },
+    {
+      "name": "standaloneFee publication",
+      "txHash": "0x40e2087d86aefeacaf0397424535cb598652ca6e6b0ca9c1652f3159c3080977",
+      "blockHash": "0xe4c0e3ab13e1296f1e1b658e44bed2938d7232a8775cf4e6b16fbe218c167f1e",
+      "serializedBytes": 1069,
+      "networkFee": "1073",
+      "cycles": 1668841,
+      "deposited": "15600000000"
+    },
+    {
+      "name": "competing fill winner",
+      "txHash": "0x3c4d1758b9fd3f594730c1635389c3ded3ee6a0de9737a15d268d082410ce13f",
+      "blockHash": "0x6a16046b6a7c249e4d8c7bbb68c1ff982b2b2347b512c98386bf543c4a370e3e",
+      "serializedBytes": 1439,
+      "networkFee": "1443",
+      "cycles": 1610881,
+      "gross": "500000000",
+      "quantity": "100000000"
+    },
+    {
+      "name": "standaloneFee publication",
+      "txHash": "0x1f53bded61b53ecf7877003bf6100f665e3075a07b834dc6dcd0c6e82da8001d",
+      "blockHash": "0x7a4bf9d0c09a863fb0f5d9487d218cf33cc33ef46046121da2063b467c3372ac",
+      "serializedBytes": 1069,
+      "networkFee": "1073",
+      "cycles": 1638300,
+      "deposited": "15600000000"
+    },
+    {
+      "name": "standalone cancellation",
+      "txHash": "0xf9c80289a4cc9f915299cb8b058c8a9985ed43f6762396a6c8270da14dfdb807",
+      "blockHash": "0x352a8aeb88aa0c6f625ad5276724b9c0b5e444520d7397c1907e8ea84f7dd5ee",
+      "serializedBytes": 858,
+      "networkFee": "862",
+      "cycles": 1695046,
+      "released": "15600000000"
+    },
+    {
+      "name": "standaloneFee publication",
+      "txHash": "0xfc6f40b0a7acded778d3ee98c5d7d69dd1743dffe5aaf477160e00e8e5d7e330",
+      "blockHash": "0x1462fbe006aaff5bc73fe5fcff70f25402e944a732eec176f49b97837b95d18e",
+      "serializedBytes": 1069,
+      "networkFee": "1073",
+      "cycles": 1680432,
+      "deposited": "15600000000"
+    },
+    {
+      "name": "contended collector fallback",
+      "txHash": "0x91fce25028e7a66b9cbd6210c3f38a98ca5f57c9a0cf93178fff8b16ab681120",
+      "blockHash": "0x50eee01d8310c43832832e7958f77588a5bacefb946972de0392b6ad37c526ac",
+      "serializedBytes": 1439,
+      "networkFee": "1443",
+      "cycles": 1606469,
+      "gross": "400000000",
+      "quantity": "100000000"
+    },
+    {
+      "name": "standaloneFee publication",
+      "txHash": "0xef0af00c587f8145b942c89b23eb6807ee6bf251b6624f3d332dbbd7dee6bd79",
+      "blockHash": "0xc3e66941c3d6b09c7cf7b3861cc206cfe3144729c59552ae822d8a7e2d635196",
+      "serializedBytes": 859,
+      "networkFee": "863",
+      "cycles": 1679487,
+      "deposited": "15600000000"
+    },
+    {
+      "name": "retired registration fallback",
+      "txHash": "0x19087343004c7cd5f86fccf82c3454353085a4d53d65260928f31be6d260c467",
+      "blockHash": "0xb82a385cc88cdc7330f3fd82f43559caed8fceca32ba797f7b441e6f5d498e74",
+      "serializedBytes": 1439,
+      "networkFee": "1443",
+      "cycles": 1597265,
+      "gross": "500000000",
+      "quantity": "100000000"
+    },
+    {
+      "name": "replacement community collector",
+      "txHash": "0xdf4d3c349859b7171d1bc41ecb86fcdab4248012c8308185d1b9c4683e898835",
+      "blockHash": "0xf5d8a3df169814f4c1beab27dbabaa43dfbbe8ca5ead461b873332c1340bc3aa",
+      "serializedBytes": 1441,
+      "networkFee": "1445",
+      "cycles": 6812402,
+      "deposited": "40400000000"
+    },
+    {
+      "name": "browser collector claim",
+      "txHash": "0x315e18287c0124695003be453ffbe1a1857d6ed0ef8dd21c8bd44b3be8880222",
+      "blockHash": "0x41efcd58afb97dee014d9e0ef5dc7ffae931af346101ac44ef4291a85400e4a3",
+      "serializedBytes": 975,
+      "networkFee": "979",
+      "cycles": 6842122,
+      "released": "21200000000"
+    },
+    {
+      "name": "offline community collector setup",
+      "txHash": "0xa46a85e1a51af9d2a6291170aac308d40f3c8e94c90ce81ef499b95a302caf8c",
+      "blockHash": "0xd45890ed858038007de175f2fc4a7b09dd392aeff7cc0ae90f545bd0398471d4",
+      "serializedBytes": 1389,
+      "networkFee": "1393",
+      "cycles": 6883973,
+      "deposited": "40400000000"
+    },
+    {
+      "name": "standaloneFee publication",
+      "txHash": "0x1f27d87a0ee813aeb724c5931178a8d777b9ba599e017a1e778a67693c9a6d23",
+      "blockHash": "0x3500ff0482c12f6cce83570ce4eb58728ff8b99dfcd673831be5fa7e2f675701",
+      "serializedBytes": 1069,
+      "networkFee": "1073",
+      "cycles": 1651600,
+      "deposited": "15600000000"
+    },
+    {
+      "name": "backend-offline secp cancellation",
+      "txHash": "0x843acdf16a246ec818258cecf6c085bf5104638f8611513c35f63941aa14b5ed",
+      "blockHash": "0x7af97adf32765af810b70e48fe458d8709d59687b5f31252385544be56f9bf28",
+      "serializedBytes": 858,
+      "networkFee": "862",
+      "cycles": 1688309
+    },
+    {
+      "name": "backend-offline OmniLock custody withdrawal",
+      "txHash": "0x49ea7591047e143f61173f7fc6ce91e8915af290acdff3d1f1a2060957eb9748",
+      "blockHash": "0x1889e9eab5afb38fa26da0edca8beaa25b035fbb24c29c5910b5d7b53b366e59",
+      "serializedBytes": 1635,
+      "networkFee": "1639",
+      "cycles": 2800029
+    },
+    {
+      "name": "backend-offline JoyID collector claim",
+      "txHash": "0x80d94cb55c0bfed454383d09de10f36cfa26aa758f17ef616fc6ee6c254e8b08",
+      "blockHash": "0x59d4e02a9c912f1244ca02f5760b223840c310e36f47bef169b1ca2c17d2462b",
+      "serializedBytes": 975,
+      "networkFee": "979",
+      "cycles": 6794312
+    }
+  ]
+}

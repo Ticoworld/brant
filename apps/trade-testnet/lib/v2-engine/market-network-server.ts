@@ -12,7 +12,14 @@ export function marketNetwork(){
     const enabled=process.env.BRANT_ATOMIC_PUDGE_QUALIFICATION==='1';
     const manifest=process.env.BRANT_ATOMIC_PUDGE_MANIFEST;
     if(enabled&&!manifest)throw Error('Atomic Pudge manifest unavailable');
-    const contents=manifest?readFileSync(manifest,'utf8'):undefined;
+    let contents:string|undefined;
+    if(manifest){
+      try{contents=readFileSync(manifest,'utf8');}
+      catch(error){
+        if(enabled||(error as NodeJS.ErrnoException).code!=='ENOENT')throw error;
+      }
+    }
+    if(enabled&&!contents)throw Error('Atomic Pudge manifest unavailable');
     const parsed=contents?parseAtomicPudgeConfig(contents,JSON.parse(contents).creator):undefined;
     return {genesis:PUDGE_GATE2_GENESIS,endpoint:'https://testnet.ckb.dev/',fixture:undefined as Fixture|undefined,atomic:parsed?.dependencies,atomicReceipt:parsed?.deployment};
   }
