@@ -165,7 +165,7 @@ export function quoteFundedOrder(cell: OrderCell, codeHash: string, type: ccc.Sc
   if (!terminal && (successorCapacity < successorFloor || successorCapacity > MAX_CAPACITY)) {
     throw Error("The unfilled order does not fit in its successor cell");
   }
-  return { order, quantity, gross, terminal, deposit, paymentType, paymentData, paymentCapacity,
+  return { order, quantity, gross, grossBefore: before, grossAfter: after, terminal, deposit, paymentType, paymentData, paymentCapacity,
     sponsoredCapacity: paymentCapacity - makerDue, retainedCapacity: retainsProceeds && ask ? gross : 0n,
     retainedTokens: retainsProceeds && !ask ? quantity : 0n, successorCapacity };
 }

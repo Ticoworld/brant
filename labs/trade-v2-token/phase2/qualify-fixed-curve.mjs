@@ -14,6 +14,7 @@ import { qualifyMakerVault } from "./qualify-maker-vault.mjs";
 import { qualifyFeeCollectors } from "./qualify-fee-collectors.mjs";
 import { createJoyIdFixture } from "./joyid-fixture.mjs";
 import { verifyJoyIdDependencies } from "../../../apps/trade-testnet/scripts/verify-p13c-joyid-dependencies.mjs";
+import { parseExchangeManifest, verifyExchangeManifest } from "../../../apps/trade-testnet/lib/v2-engine/exchange-manifest.ts";
 import { settlementFeeDelta } from "../../../apps/trade-testnet/lib/v2-engine/settlement-fee-math.ts";
 
 const require = createRequire(import.meta.url);
@@ -32,8 +33,12 @@ const collectorBuild = process.env.BRANT_PHASE22_COLLECTOR_BUILD;
 const feeLaunchBuild = process.env.BRANT_PHASE22_FEE_LAUNCH_BUILD;
 const joyArchive = process.env.BRANT_ISOLATED_JOYID_ARCHIVE;
 const joyFeeGate = process.env.BRANT_PHASE23_JOY_GATE === "1";
+const exchangeGate = process.env.BRANT_PHASE23_EXCHANGE_GATE === "1";
 if (joyFeeGate && (!joyArchive || !collectorBuild || !feeLaunchBuild || !communityPath || !smtTool)) {
   throw Error("The JoyID fee gate requires the pinned JoyID archive, collectors, fee launch, community and SMT artifacts");
+}
+if (exchangeGate && (!joyFeeGate || !marketBuildDir || !process.env.BRANT_PHASE22_SUDT_BINARY || !process.env.BRANT_TEST_OMNI_BINARY)) {
+  throw Error("The exchange gate also requires fee-free launch artifacts and canonical sUDT and OmniLock binaries");
 }
 if (marketBuildDir && !smtTool) throw Error("The market qualification requires the Phase 2 SMT tool");
 const evidenceRoot = process.env.BRANT_PHASE2_EVIDENCE_ROOT ?? tmpdir();
@@ -68,6 +73,7 @@ if (communityPath) binaries.community_registration = readFileSync(communityPath)
 if (collectorBuild) {
   if (!communityPath) throw Error("Collector qualification requires the matching community registration executable");
   for (const name of ["fee_collector", "funded_order_fee", "maker_vault_fee"]) binaries[name] = readFileSync(join(collectorBuild, name));
+  if (exchangeGate) for (const name of ["funded_order", "maker_vault"]) binaries[name] = readFileSync(join(collectorBuild, name));
 }
 if (feeLaunchBuild) {
   if (!collectorBuild || !smtTool) throw Error("Fee-enabled launches require collector artifacts and the SMT tool");
@@ -328,11 +334,11 @@ try {
     const dependency = { outPoint: point(genesisCellbase.hash, codeIndex), depType: "code" };
     const fundingPoint = point(created.txHash, probeOutputs.length);
     const id = hash(Buffer.concat([b(fundingPoint.txHash), le(fundingPoint.index, 4), le(0)]));
-    let joy;
+    let joy, joyIdentity;
     if (joyFeeGate) {
       await indexerReady();
-      const verified = await verifyJoyIdDependencies(rpc, genesis.header.hash, { localGenesisTypes: true });
-      joy = Object.fromEntries(["maker", "taker", "community"].map(role => [role, createJoyIdFixture(rpcAddress, verified)]));
+      joyIdentity = await verifyJoyIdDependencies(rpc, genesis.header.hash, { localGenesisTypes: true });
+      joy = Object.fromEntries(["maker", "taker", "community"].map(role => [role, createJoyIdFixture(rpcAddress, joyIdentity)]));
     }
     const owner = locks[0], recipient = joy ? joy.community.owner.hash() : U.scriptToHash(locks[2]);
     function publish(lock) {
@@ -365,10 +371,39 @@ try {
       const fundIndex = genesisCellbase.outputs.findIndex(({ lock }) => lock.args === locks[1].args && lock.code_hash === locks[1].codeHash);
       assert(fundIndex >= 0, "Missing collector fixture funding");
       const funding = fund(point(genesisCellbase.hash, fundIndex), BigInt(genesisCellbase.outputs[fundIndex].capacity));
+      const xudtBinary = readFileSync(join(native.ROOT, "vendor/ickb/build/release/xudt"));
+      let exchange;
+      if (exchangeGate) {
+        const names = {
+          launchMarket: "market_lock", launchCustody: "custody_lock", launchInitializer: "market_initializer",
+          collectorMarket: "fee_market_lock", collectorCustody: "fee_custody_lock", collectorInitializer: "fee_market_initializer",
+          standalone: "funded_order", standaloneFee: "funded_order_fee", vault: "maker_vault", vaultFee: "maker_vault_fee",
+          collector: "fee_collector", community: "community_registration",
+        };
+        const pin = binary => {
+          assert(binary, "Missing exchange manifest executable");
+          const { script, dep } = locate(binary);
+          return { codeHash: script.codeHash, hashType: script.hashType, dataHash: script.codeHash, outPoint: dep.outPoint };
+        };
+        const manifest = parseExchangeManifest({
+          version: 1, chain: "ckb_dev", genesis: genesis.header.hash,
+          codes: Object.fromEntries(Object.entries(names).map(([label, name]) => [label, pin(binaries[name])])),
+          tokens: [pin(xudtBinary), pin(binaries.sudt)],
+          wallets: {
+            secp: { outPoint: secp.outPoint, dataHash: hash(b(genesis.transactions[1].outputs_data[0])) },
+            omni: pin(binaries.omnilock),
+            joy: joyIdentity.dependencies.map(dep => ({ ...dep, codeHash: dep.typeHash, hashType: "type" })),
+          },
+          feePolicy: { platform: U.scriptToHash(locks[0]), rateBps: 30, communityBps: 2000 },
+        });
+        await verifyExchangeManifest(rpc, manifest);
+        native.write(join(evidence, "exchange-manifest.json"), manifest);
+        exchange = { manifest, path: join(evidence, "exchange.sqlite") };
+      }
       const result = await qualifyFeeCollectors({ funding, code: { collector: locate(binaries.fee_collector), order: locate(binaries.funded_order_fee),
-        vault: locate(binaries.maker_vault_fee) }, token: locate(readFileSync(join(native.ROOT, "vendor/ickb/build/release/xudt"))),
+        vault: locate(binaries.maker_vault_fee) }, token: locate(xudtBinary),
         secp, genesis: genesis.header.hash, registration: { dep: record, type: publish(owner).outputs[0].type, beneficiary: recipient },
-        rpc, commit, indexerReady, smtTool, rpcAddress, joy, omni: binaries.omnilock ? locate(binaries.omnilock) : undefined,
+        rpc, commit, indexerReady, smtTool, rpcAddress, joy, exchange, omni: binaries.omnilock ? locate(binaries.omnilock) : undefined,
         launch: feeLaunchBuild ? { market: locate(binaries.fee_market_lock), custody: locate(binaries.fee_custody_lock),
           initializer: locate(binaries.fee_market_initializer) } : undefined });
       const { finish, ...report } = result;
@@ -409,10 +444,10 @@ try {
         initializer: lookupCode(binaries.market_initializer),
         xudt: lookupCode(readFileSync(join(native.ROOT, "vendor/ickb/build/release/xudt"))),
         ...(binaries.omnilock ? { omni: lookupCode(binaries.omnilock) } : {}),
-        ...(binaries.funded_order ? { fundedOrder: lookupCode(binaries.funded_order) } : {}),
+        ...(binaries.funded_order && !exchangeGate ? { fundedOrder: lookupCode(binaries.funded_order) } : {}),
         ...(binaries.sudt ? { sudt: lookupCode(binaries.sudt) } : {}),
       },
-      ...(binaries.funded_order ? { orderFunding: (() => {
+      ...(binaries.funded_order && !exchangeGate ? { orderFunding: (() => {
         const index = genesisCellbase.outputs.findIndex(({ lock }) => lock.args === locks[1].args &&
           lock.code_hash === locks[1].codeHash && lock.hash_type === locks[1].hashType);
         assert(index >= 0, "Independent order funding unavailable");
@@ -426,7 +461,7 @@ try {
     if (market.walletClaim) console.log(`Phase 2 fee claims: ${market.claim.txHash}, ${market.walletClaim.txHash}`);
     if (market.race) console.log(`Mixed-profile winner: ${market.race.hashes[market.race.winner]}; refreshed fill: ${market.race.retry.txHash}`);
     if (market.joy) console.log(`JoyID fixture Buy using ${market.joy.fundedCells} cells: ${market.joy.bought.txHash}; Sell: ${market.joy.sold.txHash}; withdrawal: ${market.joy.withdrawn.txHash}`);
-    if (binaries.maker_vault) {
+    if (binaries.maker_vault && !exchangeGate) {
       const executable = lookupCode(binaries.maker_vault);
       const token = lookupCode(readFileSync(join(native.ROOT, "vendor/ickb/build/release/xudt")));
       const sharedDependency = outPoint => {

@@ -4,7 +4,9 @@ import { canonicalFundedTransaction, findFundedSpender, fundedOutputOf, fundedRp
 
 type Point = { txHash: string; index: string };
 type Scope = { genesis: string; owner: string };
-type Reservation = Scope & { id: string; txHash: string };
+export type FixedTradeReservation = Scope & { id: string; txHash: string };
+type Reservation = FixedTradeReservation;
+type Outcome = { state: "confirmed" | "competing-spend"; txHash: string } | { state: "released" };
 type Rpc = (method: string, params: unknown[]) => Promise<unknown>;
 type RpcInput = { previous_output: { tx_hash: string; index: string } };
 
@@ -31,7 +33,7 @@ function pointKey({ txHash, index }: Point) {
 /** Use the same persistent SQLite database as the application funding journal.
  * One transaction reserves the complete input group or leaves no reservation.
  * A submitted attempt holds its inputs until canonical reconciliation. */
-export function fixedTradeReservations(db: DatabaseSync) {
+export function fixedTradeReservations(db: DatabaseSync, onClose?: (handle: Reservation, outcome: Outcome) => void) {
   db.exec(`
     PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS phase2_trade_review (
@@ -69,10 +71,11 @@ export function fixedTradeReservations(db: DatabaseSync) {
     return db.prepare(`SELECT submitted FROM phase2_trade_review
       WHERE id=? AND genesis=? AND owner=? AND tx_hash=?`).get(handle.id, handle.genesis, handle.owner, handle.txHash);
   }
-  function drop(handle: Reservation) {
+  function drop(handle: Reservation, outcome: Outcome) {
     db.prepare("DELETE FROM phase2_review_inputs WHERE review_id=?").run(handle.id);
     db.prepare("DELETE FROM phase2_trade_funding WHERE review_id=?").run(handle.id);
     db.prepare("DELETE FROM phase2_trade_review WHERE id=?").run(handle.id);
+    onClose?.(handle, outcome);
   }
   function watchedPoints(handle: Reservation) {
     const inputs = db.prepare("SELECT point FROM phase2_review_inputs WHERE review_id=?").all(handle.id);
@@ -90,7 +93,8 @@ export function fixedTradeReservations(db: DatabaseSync) {
         return new Set(rows.map(row => String(row.point)));
       });
     },
-    reserve(scope: Scope, txHash: string, funding: readonly Point[], reviewedInputs: readonly Point[] = funding) {
+    reserve(scope: Scope, txHash: string, funding: readonly Point[], reviewedInputs: readonly Point[] = funding,
+      onReserve?: (handle: Reservation, expiresAt: number) => void) {
       if (!hashPattern.test(scope.genesis) || !hashPattern.test(scope.owner) || !hashPattern.test(txHash)) {
         throw Error("Invalid reviewed funding identity");
       }
@@ -113,11 +117,13 @@ export function fixedTradeReservations(db: DatabaseSync) {
           }
         }
         const handle = { ...scope, txHash, id: randomUUID() };
-        db.prepare("INSERT INTO phase2_trade_review VALUES (?,?,?,?,?,0)").run(handle.id, scope.genesis, scope.owner, txHash, now + 15 * 60_000);
+        const expiresAt = now + 15 * 60_000;
+        db.prepare("INSERT INTO phase2_trade_review VALUES (?,?,?,?,?,0)").run(handle.id, scope.genesis, scope.owner, txHash, expiresAt);
         const insert = db.prepare("INSERT INTO phase2_trade_funding VALUES (?,?,?)");
         for (const point of points) insert.run(scope.genesis, point, handle.id);
         const addInput = db.prepare("INSERT INTO phase2_review_inputs VALUES (?,?)");
         for (const point of inputs) addInput.run(handle.id, point);
+        onReserve?.(handle, expiresAt);
         return handle;
       });
     },
@@ -132,11 +138,12 @@ export function fixedTradeReservations(db: DatabaseSync) {
             rows.some(row => !expected.has(String(row.point)))) throw Error("Funding reservation expired or changed");
       });
     },
-    markSubmitted(handle: Reservation) {
+    markSubmitted(handle: Reservation, onSubmit?: () => void) {
       atomic(() => {
         cleanup(Date.now());
         if (!owned(handle)) throw Error("Funding reservation expired or changed");
         db.prepare("UPDATE phase2_trade_review SET submitted=1 WHERE id=?").run(handle.id);
+        onSubmit?.();
       });
     },
     releaseUnsigned(handle: Reservation) {
@@ -144,7 +151,7 @@ export function fixedTradeReservations(db: DatabaseSync) {
         const current = owned(handle);
         if (!current) return;
         if (current.submitted) throw Error("Submitted funding needs canonical reconciliation");
-        drop(handle);
+        drop(handle, { state: "released" });
       });
     },
     async reconcile(handle: Reservation, rpc: Rpc) {
@@ -160,7 +167,7 @@ export function fixedTradeReservations(db: DatabaseSync) {
           await rpc("get_block_hash", [record.tx_status.block_number]) !== record.tx_status.block_hash) return false;
       return atomic(() => {
         if (!owned(handle)?.submitted) return false;
-        drop(handle);
+        drop(handle, { state: "confirmed", txHash: handle.txHash });
         return true;
       });
     },
@@ -186,7 +193,7 @@ export function fixedTradeReservations(db: DatabaseSync) {
       if (canonical !== status.block_hash || end?.hash !== tip.hash) return false;
       return atomic(() => {
         if (!owned(handle)?.submitted) return false;
-        drop(handle);
+        drop(handle, { state: "competing-spend", txHash: competingTx });
         return true;
       });
     },

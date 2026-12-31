@@ -33,6 +33,16 @@ function cumulative(level: VaultLevel, remaining: bigint) {
   return (level.quote * (level.total - remaining) + (level.side === "ask" ? level.total - 1n : 0n)) / level.total;
 }
 
+function quoteLevel(level: VaultLevel, quantity: bigint) {
+  const remaining = level.remaining - quantity;
+  if (quantity < 0n || remaining < 0n) throw Error("Fill exceeds executable level");
+  const grossBefore = cumulative(level, level.remaining);
+  const grossAfter = cumulative(level, remaining);
+  const gross = grossAfter - grossBefore;
+  if (quantity && (!gross || (remaining && grossAfter === level.quote))) throw Error("Fill would round to zero gross");
+  return { remaining, gross, grossBefore, grossAfter };
+}
+
 function liabilities(book: Book) {
   let tokens = 0n, capacity = 0n;
   for (const level of book.levels) {
@@ -85,10 +95,8 @@ function fillVault(live: LiveVault, quantities: readonly bigint[], slot: bigint,
   if (book.levels.length !== quantities.length || !quantities.some(quantity => quantity > 0n)) throw Error("Invalid vault fill vector");
   let earned = 0n, spent = 0n, sold = 0n, bought = 0n;
   const levels = book.levels.map((level, index) => {
-    const quantity = quantities[index], remaining = level.remaining - quantity;
-    if (quantity < 0n || remaining < 0n) throw Error("Fill exceeds executable level");
-    const after = cumulative(level, remaining), gross = after - cumulative(level, level.remaining);
-    if (quantity && (!gross || (remaining && after === level.quote))) throw Error("Fill would round to zero gross");
+    const quantity = quantities[index];
+    const { remaining, gross } = quoteLevel(level, quantity);
     if (level.side === "ask") { earned += gross; sold += quantity; }
     else { spent += gross; bought += quantity; }
     return { ...level, remaining };
@@ -99,6 +107,12 @@ function fillVault(live: LiveVault, quantities: readonly bigint[], slot: bigint,
   if (tokens < owed.tokens || capacity < floor + owed.capacity) throw Error("Successor would be insolvent");
   const output = { lock: vaultLock(codeHash, next), type, data: `0x${le(tokens, 16)}`, capacity };
   return { book: next, output, askGross: earned, bidGross: spent, tokenDelta: sold - bought };
+}
+
+export function quoteMakerVault(live: LiveVault, quantities: readonly bigint[], codeHash: string, type: ccc.ScriptLike) {
+  const filled = fillVault(live, quantities, 0n, codeHash, type);
+  const grossBefore = live.book.levels.reduce((sum, level) => sum + cumulative(level, level.remaining), 0n);
+  return { ...filled, grossBefore, grossAfter: grossBefore + filled.askGross + filled.bidGross };
 }
 
 export function buildVaultSweep(input: VaultFunding & { fills: readonly { live: LiveVault; quantities: readonly bigint[] }[];
@@ -215,4 +229,80 @@ export async function recoverMakerVault(rpc: FundedRpc, input: { genesis: string
   const [end, indexEnd] = await Promise.all([rpc("get_tip_header"), rpc("get_indexer_tip")]);
   if (end.hash !== tip.hash || indexEnd?.block_hash !== tip.hash) throw Error("Chain advanced during vault recovery");
   return { ...live, state, transitions };
+}
+
+/** Locate a vault publication by following canonical inputs at each successor.
+ * The complete opening and each fill are checked again by forward recovery. */
+async function findVaultPublication(rpc: FundedRpc, point: OrderCell["outPoint"], codeHash: string) {
+  let current = point;
+  for (;;) {
+    const tx = await canonicalFundedTransaction(rpc, current.txHash);
+    const cell = fundedOutputOf(tx, Number(BigInt(current.index)));
+    const lock = ccc.Script.from(cell.lock);
+    if (lock.codeHash !== codeHash || lock.hashType !== "data1" || !/^0x03[0-9a-f]{64}$/.test(lock.args)) {
+      throw Error("Vault lineage points outside the selected contract");
+    }
+    const publications = tx.witnesses.slice(tx.inputs.length).filter(witness => witness.startsWith(PUBLICATION_MAGIC));
+    if (publications.length) {
+      const book = readBook(publications.map(witness => witness.slice(PUBLICATION_MAGIC.length)).join(""));
+      if (book.slot === BigInt(current.index) && !book.parent && vaultLock(codeHash, book).eq(lock)) return current;
+    }
+    let parent: OrderCell["outPoint"] | undefined;
+    for (const [slot, { previous_output }] of tx.inputs.entries()) {
+      let opening;
+      try {
+        opening = tx.witnesses[slot] && ccc.WitnessArgs.fromBytes(ccc.bytesFrom(tx.witnesses[slot])).lock?.slice(2);
+      } catch { continue; }
+      if (!opening || opening.length < 220 || !["00", "02"].includes(opening.slice(0, 2)) ||
+          read(opening.slice(2, 10)) !== BigInt(current.index)) continue;
+      const source = await canonicalFundedTransaction(rpc, previous_output.tx_hash);
+      const sourceCell = fundedOutputOf(source, Number(BigInt(previous_output.index)));
+      const sourceLock = ccc.Script.from(sourceCell.lock);
+      if (sourceLock.codeHash !== codeHash || sourceLock.hashType !== "data1") continue;
+      if (parent) throw Error("Ambiguous canonical vault parent");
+      parent = sourceCell.outPoint;
+    }
+    if (!parent) throw Error("Vault has no canonical publication or parent");
+    current = parent;
+  }
+}
+
+export async function discoverMakerVaultDepth(rpc: FundedRpc, input: { genesis: string; codeHash: string; type: ccc.ScriptLike;
+  side: "ask" | "bid"; quantity?: bigint; cursor?: string; collectorFees?: boolean }) {
+  plainTokenProfile(input.type);
+  const [genesis, tip, indexed] = await Promise.all([rpc("get_block_hash", ["0x0"]), rpc("get_tip_header"), rpc("get_indexer_tip")]);
+  if (genesis !== input.genesis || !tip?.hash || tip.hash !== indexed?.block_hash) throw Error("Wrong network or stale vault indexer");
+  const type = ccc.Script.from(input.type);
+  const page = await rpc("get_cells", [{
+    script: { code_hash: type.codeHash, hash_type: type.hashType, args: type.args },
+    script_type: "type", script_search_mode: "exact",
+    filter: { script: { code_hash: input.codeHash, hash_type: "data1", args: "0x03" } },
+  }, "asc", "0x64", input.cursor ?? null]);
+  if (!Array.isArray(page?.objects)) throw Error("Vault indexer returned an invalid page");
+  const entries = [];
+  for (const { out_point } of page.objects) {
+    const point = { txHash: out_point.tx_hash as string, index: out_point.index as string };
+    try {
+      const root = await findVaultPublication(rpc, point, input.codeHash);
+      const recovered = await recoverMakerVault(rpc, { ...input, root });
+      if (recovered.state !== "live" || !ccc.OutPoint.from(point).eq(recovered.cell.outPoint)) continue;
+      const levels = recovered.book.levels.flatMap((level, position) => {
+        if (level.side !== input.side || !level.remaining) return [];
+        const quantity = input.quantity === undefined || input.quantity > level.remaining ? level.remaining : input.quantity;
+        try {
+          const { gross, grossBefore, grossAfter } = quoteLevel(level, quantity);
+          return [{ position, outPoint: point, quantity, gross, grossBefore, grossAfter }];
+        } catch {
+          return [];
+        }
+      });
+      entries.push({ root, outPoint: point, collateral: { capacity: recovered.cell.capacity, tokens: fundedTokenAmount(recovered.cell) },
+        fundedBook: liabilities(recovered.book), levels });
+    } catch (error) {
+      entries.push({ rejected: point, reason: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  const [end, indexEnd] = await Promise.all([rpc("get_tip_header"), rpc("get_indexer_tip")]);
+  if (end?.hash !== tip.hash || indexEnd?.block_hash !== tip.hash) throw Error("Chain advanced during vault discovery");
+  return { entries, cursor: page.objects.length ? page.last_cursor as string : undefined, tip: tip.hash as string };
 }

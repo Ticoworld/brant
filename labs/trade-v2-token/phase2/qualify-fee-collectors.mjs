@@ -10,6 +10,8 @@ import { buildFixedMarketLaunch, buildFixedCustodyWithdrawal } from "../../../ap
 import { recoverFixedMarket } from "../../../apps/trade-testnet/lib/v2-engine/fixed-market-recovery.ts";
 import { signFundedOrderReview } from "../../../apps/trade-testnet/lib/v2-engine/funded-order-review.ts";
 import { raw } from "./qualify-maker-vault.mjs";
+import { qualifyExchangeJournal, qualifyExchangeVaultDepth } from "./qualify-exchange-journal.mjs";
+import { selectExchangeCollectors } from "../../../apps/trade-testnet/lib/v2-engine/exchange-collectors.ts";
 
 const require = createRequire(import.meta.url);
 const { U, b, hash, hex, hx, keys, le, locks, snake, UNIT } = require("../../rebuild/native/src/lib.cjs");
@@ -18,7 +20,7 @@ const { Wallet } = createRequire(require.resolve("../../rebuild/native/node_modu
 const signGroup = require("../../rebuild/native/node_modules/@nervosnetwork/ckb-sdk-core/lib/signWitnessGroup.js").default;
 
 export async function qualifyFeeCollectors({ funding, code, token, secp, genesis, registration, rpc, commit, indexerReady, launch, smtTool,
-  rpcAddress, omni, joy }) {
+  rpcAddress, omni, joy, exchange }) {
   const fee = 10_000n;
   const takerKey = hx(randomBytes(32));
   let takerSigner;
@@ -114,9 +116,11 @@ export async function qualifyFeeCollectors({ funding, code, token, secp, genesis
   }
   const mintedAmount = hx(le(50n, 16));
   const tokenCapacity = fundedOccupiedCapacity(maker, type, mintedAmount);
+  const fragments = exchange ? Array.from({ length: 3 }, () => plain(taker, 80n * UNIT)) : [];
   const split = tx(funding, fundingDeps, [{ ...plain(maker, tokenCapacity), type }, plain(maker, 900n * UNIT),
     plain(taker, 900n * UNIT), plain(taker, 900n * UNIT), plain(platform, 500n * UNIT), plain(community, 500n * UNIT),
-    plain(maker, funding.capacity - tokenCapacity - 3700n * UNIT - fee)], [mintedAmount, "0x", "0x", "0x", "0x", "0x", "0x"]);
+    ...fragments, plain(maker, funding.capacity - tokenCapacity - (3700n + 80n * BigInt(fragments.length)) * UNIT - fee)],
+  [mintedAmount, ...Array.from({ length: 6 + fragments.length }, () => "0x")]);
   const splitReceipt = await commit(sign(split, 0, keys[1]));
   const funded = cellsOf(split, splitReceipt.txHash);
   const issued = [];
@@ -164,7 +168,10 @@ export async function qualifyFeeCollectors({ funding, code, token, secp, genesis
   const partialPaid = attachCollectorFees(partialDraft, { ...policy, engine: "order", charges: [referred(0, 1667n, 1)] });
   const layouts = [paid, partialPaid], txs = await Promise.all(layouts.map(build => signed(build, takerKey)));
   const cycleEstimates = await Promise.all(txs.map(tx => rpc("estimate_cycles", [snake(tx)])));
-  const txHashes = await Promise.all(txs.map(tx => rpc("send_transaction", [snake(tx), "passthrough"])));
+  const exchangeRun = exchange ? await qualifyExchangeJournal({ exchange, rpc, indexerReady, paid, partial: partialPaid,
+    signature: txs[0], joy, type, registration, published, feeRate }) : undefined;
+  const txHashes = exchangeRun ? [exchangeRun.winning, await rpc("send_transaction", [snake(txs[1]), "passthrough"])] :
+    await Promise.all(txs.map(tx => rpc("send_transaction", [snake(tx), "passthrough"])));
   let settled;
   for (let attempt = 0; attempt < 50; attempt++) {
     const records = await Promise.all(txHashes.map(txHash => rpc("get_transaction", [txHash])));
@@ -180,6 +187,7 @@ export async function qualifyFeeCollectors({ funding, code, token, secp, genesis
   assert.equal(filled.cells.at(-1).capacity, communityAccount.floor + 2n);
   assert.equal(partial.cells.at(-1).capacity, communityAccount.floor + 1n);
   await indexerReady();
+  const exchangeJournal = exchangeRun ? await exchangeRun.finish() : undefined;
   const scope = { codeHash: orderParams.codeHash, genesis, type };
   const [firstOrder, secondOrder, partialOrder] = await Promise.all(published.cells.slice(0, 3).map(cell =>
     recoverFundedOrder(rpc, { ...scope, root: cell.outPoint })));
@@ -202,6 +210,7 @@ export async function qualifyFeeCollectors({ funding, code, token, secp, genesis
   const vaultScope = { ...vaultParams, genesis, root: vaulted.cells[0].outPoint, collectorFees: true };
   const recoveredPartial = await recoverMakerVault(rpc, vaultScope);
   assert.equal(recoveredPartial.transitions, 1);
+  const exchangeVault = exchange ? await qualifyExchangeVaultDepth(rpc, exchange.manifest, type, recoveredPartial, vaultScope.root) : undefined;
   const full = buildVaultSweep({ ...vaultParams, owner: taker, wallet: tradedVault.cells.slice(1, -1),
     fills: [{ live: recoveredPartial, quantities: [4n] }] });
   const vaultFull = await settle(attachCollectorFees(full, { ...policy, engine: "vault", charges: [{ payer: 0,
@@ -263,10 +272,19 @@ export async function qualifyFeeCollectors({ funding, code, token, secp, genesis
     };
   }
   return { splitReceipt, issued, published, filled, partial, vaulted, tradedVault, vaultFull, claim, withoutFee, underpaid, duplicated, sameBlock,
-    takerProfile: joy ? "JoyID main key" : takerSigner ? "OmniLock" : "secp256k1", launchFee,
+    takerProfile: joy ? "JoyID main key" : takerSigner ? "OmniLock" : "secp256k1", launchFee, exchangeJournal, exchangeVault,
     async finish() {
       const remainingCommunity = launchFee ? launchFee.bought.cells.at(-1) : filled.cells.at(-1);
       const remainingPlatform = launchFee ? launchFee.sold.cells.at(-1) : vaultFull.cells.at(-1);
+      let retiredFallback;
+      if (exchange) {
+        await indexerReady();
+        const route = await selectExchangeCollectors(rpc, exchange.manifest, { referral: registration.dep.outPoint,
+          charges: [{ payer: 0, grossBefore: 1667n, grossAfter: 3334n }] });
+        assert.deepEqual(route.fees, { total: 5n, platform: 5n, community: 0n });
+        assert.match(route.disclosure, /registration is unavailable/);
+        retiredFallback = { fees: route.fees, disclosure: route.disclosure };
+      }
       const retry = buildFundedSweep({ ...orderParams, owner: taker, wallet: partial.cells.slice(1, -2),
         fills: [{ cell: partialOrder.latest, type, quantity: 4n }] });
       const referredAfterRevocation = attachCollectorFees(retry, { ...policy, engine: "order", charges: [{ payer: 0, grossBefore: 1667n,
@@ -282,7 +300,7 @@ export async function qualifyFeeCollectors({ funding, code, token, secp, genesis
         wallet: [cancel.cells.at(-1)], live: recoveredVault }), keys[1]);
       const launchWithdrawal = withdrawLaunch ? await withdrawLaunch() : undefined;
       if (joy) assert(subKeyRejected && joyReviews.length > 0);
-      return { cancel, vaultExit, platformClose, communityClose, launchWithdrawal,
+      return { cancel, vaultExit, platformClose, communityClose, launchWithdrawal, retiredFallback,
         joy: joy ? { subKeyRejected, reviews: joyReviews } : undefined };
     } };
 }
