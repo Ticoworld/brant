@@ -8,6 +8,8 @@ import { exchangeCatalog, exchangeMarketIdentity } from "../../../lib/v2-engine/
 import { prepareExchangeOperation, recoverExchangeLaunch } from "../../../lib/v2-engine/exchange-operations";
 import { exchangeBook as book, exchangeHash, exchangeQuantity as quantity, exchangeSide as side, parseExchangeOperation } from "../../../lib/v2-engine/exchange-request";
 import { localExchangeProof } from "../../../lib/v2-engine/exchange-prover";
+import { discoverExchangeFunding } from "../../../lib/v2-engine/exchange-funding";
+import { fundedTokenAmount } from "../../../lib/v2-engine/funded-orders";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,11 +38,20 @@ export async function POST(request: Request) {
     const { manifest, rpc } = exchange;
     const body = await request.json();
     if (exchange.preparationOnly && body.action === "submit") return json({ error: "Pudge submission is closed during publication preparation" }, 403);
-    if (body.action === "catalog" || body.action === "import" || body.action === "community") {
+    if (body.action === "catalog" || body.action === "import" || body.action === "community" || body.action === "bookHistory") {
       return json(await withExchangeJournal<unknown>(exchange, (_, db) => {
         const catalog = exchangeCatalog(db, rpc, manifest);
-        if (body.action === "catalog") return catalog.list();
+        if (body.action === "catalog") return (async () => {
+          if (manifest.chain === "ckb_testnet" && process.env.BRANT_P24_FEATURED_MARKETS) {
+            const featured = JSON.parse(process.env.BRANT_P24_FEATURED_MARKETS);
+            for (const item of featured) {
+              await catalog.seed({ source: exchangeOutPoint(item.source), label: exchangeMarketIdentity(item), launch: item.launch === true });
+            }
+          }
+          return catalog.list();
+        })();
         if (body.action === "import") return catalog.import(exchangeOutPoint(body.source), exchangeMarketIdentity(body));
+        if (body.action === "bookHistory") return catalog.bookHistory(exchangeHash(body.market));
         if (!Number.isSafeInteger(body.from) || !Number.isSafeInteger(body.to) || body.to <= body.from) throw Error("Choose a valid campaign window");
         return catalog.community(body.beneficiary === undefined ? undefined : exchangeHash(body.beneficiary), body.from, body.to,
           body.registration === undefined ? undefined : exchangeOutPoint(body.registration));
@@ -50,7 +61,22 @@ export async function POST(request: Request) {
       const state = await recoverExchangeLaunch(rpc, manifest, { initialization: exchangeHash(body.initialization),
         collectorFees: body.collectorFees === true });
       const position = body.owner ? state.positions.find(row => row.owner_lock_hash === exchangeHash(body.owner)) : undefined;
-      return json({ inventory: state.inventory, reserve: state.reserve, position });
+      return json({ inventory: state.inventory, reserve: state.reserve, position, terms: state.terms,
+        volume: state.volume, executions: state.executions });
+    }
+    if (body.action === "walletBalance") {
+      const owner = ccc.Script.from(body.owner);
+      const asset = body.type ? ccc.Script.from(body.type) : undefined;
+      if (asset) exchangeToken(manifest, asset);
+      return json(await withExchangeJournal(exchange, async journal => {
+        let capacity = 0n, tokens = 0n;
+        for await (const cell of discoverExchangeFunding(rpc, { genesis: manifest.genesis, owner, asset,
+          blocked: journal.walletPoints(owner.hash()) })) {
+          if (cell.type) tokens += fundedTokenAmount(cell);
+          else capacity += cell.capacity;
+        }
+        return { capacity, tokens };
+      }));
     }
     if (body.action === "operation") {
       const operation = parseExchangeOperation(body.operation);
@@ -100,7 +126,9 @@ export async function POST(request: Request) {
           book: selected, type, owner, side: direction, fills, joyWitnessBytes: body.joyWitnessBytes,
           referral: body.referral === undefined ? undefined : exchangeOutPoint(body.referral),
         });
-        if (review.attribution) exchangeCatalog(db, rpc, manifest).attribute({ txHash: review.txHash,
+        const catalog = exchangeCatalog(db, rpc, manifest);
+        catalog.bookTrade({ txHash: review.txHash, market: type.hash(), gross: review.gross, amount: review.quantity });
+        if (review.attribution) catalog.attribute({ txHash: review.txHash,
           beneficiary: review.attribution.beneficiary, market: type.hash(), trader: owner.hash(), volume: review.gross });
         return review;
       }));

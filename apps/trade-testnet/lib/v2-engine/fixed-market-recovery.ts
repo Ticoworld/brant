@@ -125,6 +125,25 @@ export async function recoverFixedMarket(rpc: Rpc, scope: Scope) {
     const leaf = decodeFixedCustodyLeaf(value);
     return { owner_lock_hash, balance: leaf.balance.toString(), revision: leaf.revision.toString(), active: leaf.status === 1 };
   });
+  let volume = 0n, previousReserve = 0n, previousInventory = state.terms.supply;
+  const executions: { timestampMs: string; gross: bigint; amount: bigint }[] = [];
+  for (const entry of market.lineage) {
+    const i = entry.transaction.outputs.findIndex(output => output.lock.code_hash === marketAsset.lock.codeHash &&
+      output.lock.hash_type === marketAsset.lock.hashType && output.lock.args === marketAsset.lock.args &&
+      output.type?.code_hash === token.codeHash && output.type.hash_type === token.hashType && output.type.args === token.args);
+    if (i < 0) throw Error("Canonical curve output is missing");
+    const data = entry.transaction.outputs_data[i];
+    const row = decodeFixedMarketState(marketAsset.lock.args, scope.collectorFees ? data.slice(0, 98) : data);
+    const gross = row.reserve > previousReserve ? row.reserve - previousReserve : previousReserve - row.reserve;
+    const amount = row.inventory > previousInventory ? row.inventory - previousInventory : previousInventory - row.inventory;
+    if (gross && amount) {
+      volume += gross;
+      executions.push({ timestampMs: entry.timestampMs, gross, amount });
+    }
+    previousInventory = row.inventory;
+    previousReserve = row.reserve;
+  }
   return { marketCells: [marketAsset, marketMarker, ...custodyCells] as const,
-    custodyCells, domain, positions, custodyRoot: liveRoot, reserve: state.reserve, inventory: state.inventory, fees: state.fees };
+    custodyCells, domain, positions, custodyRoot: liveRoot, reserve: state.reserve, inventory: state.inventory, fees: state.fees,
+    terms: state.terms, volume, executions };
 }

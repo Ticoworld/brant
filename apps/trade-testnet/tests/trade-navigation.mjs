@@ -4,14 +4,22 @@ import {chromium} from 'playwright-core';
 export async function verifyTradeNavigation(browser, base) {
   const unselected = await browser.newPage();
   try {
+    const id = "0x" + "ab".repeat(32);
+    await unselected.route("**/api/markets/catalog**", route => route.fulfill({
+      json: { markets: [
+        { market: id, metadata: { name: "First market", ticker: "FIRST" }, logo: null },
+        { market: "0x" + "cd".repeat(32), metadata: { name: "Second market", ticker: "SECOND" }, logo: null },
+      ] },
+    }));
     await unselected.goto(base);
     const trade = unselected.getByRole('navigation').getByRole('link', {name:'Trade', exact:true});
     await trade.waitFor();
-    assert.equal(await trade.getAttribute('href'), '/');
+    assert.equal(await trade.getAttribute('href'), '/?trade=1');
     await trade.click();
     assert.equal(new URL(unselected.url()).pathname, '/');
     await unselected.getByRole('heading', {name:'Markets', exact:true}).waitFor();
-    console.log('PASS Trade without a selected market returns to Markets');
+    await unselected.getByRole('status').filter({ hasText: 'Pick a market to start trading.' }).waitFor();
+    console.log('PASS Trade without a selected market opens the market picker');
   } finally { await unselected.close(); }
   for (const scenario of ['cached', 'in-flight', 'canonical-response']) {
     const page = await browser.newPage({

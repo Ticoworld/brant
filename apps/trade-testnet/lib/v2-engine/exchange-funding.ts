@@ -49,6 +49,7 @@ export async function* discoverExchangeFunding(rpc: FundedRpc, input: {
       seen.add(key);
       const type = item.output.type;
       if (type && (!asset || type.code_hash !== asset.codeHash || type.hash_type !== asset.hashType || type.args !== asset.args)) continue;
+      if (type ? !/^0x[0-9a-f]{32}$/.test(item.output_data) : item.output_data !== "0x") continue;
       const live = await rpc("get_live_cell", [fundedRpcPoint(outPoint), true, true]);
       if (live?.status !== "live" || !live.block_hash) continue;
       const { output, data } = live.cell;

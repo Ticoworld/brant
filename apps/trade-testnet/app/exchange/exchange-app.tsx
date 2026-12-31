@@ -30,6 +30,14 @@ type Review = {
   accounting?: { walletInput: string; walletOutput: string; occupiedBefore: string; occupied: string; returned: string };
 };
 type Status = { id: string; txHash: string; state: string; message: string; receipt?: string };
+type TradeHistory = {
+  volume: string;
+  executions: { timestampMs: string; gross: string; amount: string }[];
+};
+type LaunchState = TradeHistory & {
+  inventory: string; reserve: string; position?: { balance: string };
+  terms: { supply: string; linearReserve: string; quadraticReserve: string };
+};
 type DepthRow = { root: ExchangePoint; outPoint: ExchangePoint; position: number; quantity: string; gross: string; funded?: string };
 type DepthEntry = {
   root: ExchangePoint; cell?: { outPoint: ExchangePoint }; outPoint?: ExchangePoint; quantity?: string; gross?: string;
@@ -115,9 +123,42 @@ function formDataFor(label: string, symbol: string, decimals: number) {
   return { name: label, symbol, decimals };
 }
 
+function PriceHistory({ state, market }: { state: TradeHistory; market: ExchangeMarket }) {
+  const scale = 10n ** BigInt(market.decimals);
+  const prices = state.executions.map(row => Number(BigInt(row.gross) * scale / BigInt(row.amount)) / 1e8);
+  const low = prices.reduce((value, item) => Math.min(value, item), Infinity);
+  const high = prices.reduce((value, item) => Math.max(value, item), -Infinity);
+  const line = prices.map((item, index) =>
+    `${8 + 304 * index / Math.max(1, prices.length - 1)},${high === low ? 40 : 72 - 64 * (item - low) / (high - low)}`).join(" ");
+  return prices.length > 1
+    ? <svg className="exchange-price-chart" viewBox="0 0 320 80" role="img" aria-label="Confirmed execution prices in order">
+      <polyline stroke="currentColor" strokeWidth="2" fill="none" points={line} />
+    </svg>
+    : <p>{prices.length ? `First confirmed trade at ${prices[0]} CKB per ${market.symbol}` : "Price history starts with the first confirmed trade."}</p>;
+}
+
+function LaunchMetrics({ state, market }: { state: LaunchState; market: ExchangeMarket }) {
+  const supply = BigInt(state.terms.supply), sold = supply - BigInt(state.inventory);
+  const scale = 10n ** BigInt(market.decimals);
+  const slope = BigInt(state.terms.linearReserve) * supply + 2n * BigInt(state.terms.quadraticReserve) * sold;
+  const price = slope * scale / (supply * supply);
+  return <>
+    <dl className="exchange-market-metrics">
+      <div><dt>Curve price per {market.symbol}</dt><dd>{unit(price)} CKB</dd></div>
+      <div><dt>Implied value of sold supply</dt><dd>{unit(slope * sold / (supply * supply))} CKB</dd></div>
+      <div><dt>Curve reserve</dt><dd>{unit(state.reserve)} CKB</dd></div>
+      <div><dt>Confirmed curve volume</dt><dd>{unit(state.volume)} CKB</dd></div>
+    </dl>
+    <p>{formatTokenAmount(sold, market.decimals)} of {formatTokenAmount(supply, market.decimals)} {market.symbol} sold</p>
+    <progress aria-label="Launch progress" value={Number(sold * 10000n / supply)} max={10000} />
+    <PriceHistory state={state} market={market} />
+  </>;
+}
+
 export default function ExchangeApp(config: Config) {
   const client = useMemo(() => new ExchangeCkbClient(rpcPath, config.manifest), [config.manifest]);
-  const clients = useMemo(() => [{ name: "Brant isolated CKB", client }], [client]);
+  const clients = useMemo(() => [{ name: config.manifest.chain === "ckb_testnet" ? "Pudge Testnet" : "Brant isolated CKB", client }],
+    [client, config.manifest.chain]);
   return <Provider name="Brant Exchange" defaultClient={client} clientOptions={clients} signersController={rovekoSignersController}>
     <ExchangeDesk {...config} client={client} />
   </Provider>;
@@ -144,7 +185,9 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [launchState, setLaunchState] = useState<{ inventory: string; reserve: string; position?: { balance: string } }>();
+  const [launchState, setLaunchState] = useState<LaunchState>();
+  const [bookHistory, setBookHistory] = useState<TradeHistory>();
+  const [walletBalance, setWalletBalance] = useState<{ capacity: string; tokens: string }>();
   const [community, setCommunity] = useState<Community>();
   const [shards, setShards] = useState<Record<string, boolean>>({});
   const [independent, setIndependent] = useState(false);
@@ -156,6 +199,39 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
     const entries = await api<ExchangeMarket[]>({ action: "catalog" });
     setCatalog(entries);
   }
+
+  async function refreshLaunch() {
+    if (market?.kind !== "launch") return;
+    setLaunchState(await api<LaunchState>({ action: "launchState", initialization: market.source.txHash,
+      collectorFees: market.collectorFees, owner: wallet?.owner.hash() }));
+  }
+
+  useEffect(() => {
+    if (manifest.chain !== "ckb_testnet" || !wallet) { setWalletBalance(undefined); return; }
+    let current = true;
+    void api<{ capacity: string; tokens: string }>({ action: "walletBalance", owner: wallet.owner, type: market?.type })
+      .then(balance => { if (current) setWalletBalance(balance); })
+      .catch(() => { if (current) setWalletBalance(undefined); });
+    return () => { current = false; };
+  }, [wallet, market?.id, active?.state, manifest.chain]);
+
+  useEffect(() => {
+    if (manifest.chain !== "ckb_testnet" || market?.kind !== "launch") return;
+    let current = true;
+    void api<LaunchState>({ action: "launchState", initialization: market.source.txHash,
+      collectorFees: market.collectorFees, owner: wallet?.owner.hash() })
+      .then(state => { if (current) setLaunchState(state); }).catch(() => {});
+    return () => { current = false; };
+  }, [market?.id, wallet, active?.state, manifest.chain]);
+
+  useEffect(() => {
+    setBookHistory(undefined);
+    if (manifest.chain !== "ckb_testnet" || !market || market.kind === "launch") return;
+    let current = true;
+    void api<TradeHistory>({ action: "bookHistory", market: market.id })
+      .then(history => { if (current) setBookHistory(history); }).catch(() => {});
+    return () => { current = false; };
+  }, [market?.id, active?.state, manifest.chain]);
 
   useEffect(() => {
     const link = new URLSearchParams(window.location.search).get("ref");
@@ -205,7 +281,8 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
     void (async () => {
       const saved = localStorage.getItem(key);
       if (saved) {
-        const { id, signed } = JSON.parse(saved);
+        const { id, signed, txHash } = JSON.parse(saved);
+        if (alive && txHash) setActive({ id, txHash, state: "submitted", message: "Wallet approved. Checking for a chain receipt." });
         const result = await api<Status>({ action: "submit", id, signed });
         if (alive) setActive(result);
       } else {
@@ -222,12 +299,13 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
     if (!active || active.state !== "submitted") return;
     let alive = true;
     const timer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
       void api<Status>({ action: "status", id: active.id }).then(state => {
-        if (alive && state.state !== "submitted") setActive(state);
+        if (alive && state.state !== "submitted" && state.state !== "reviewed") setActive(state);
       }).catch(() => {});
-    }, 1200);
+    }, manifest.chain === "ckb_testnet" ? 5000 : 1200);
     return () => { alive = false; clearInterval(timer); };
-  }, [active]);
+  }, [active, manifest.chain]);
 
   useEffect(() => {
     if (!active || !["confirmed", "competing-spend"].includes(active.state)) return;
@@ -258,6 +336,9 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   async function makeReview(operation: Record<string, unknown>, label?: Record<string, unknown>) {
     const selected = requireWallet();
     if (review) throw Error("Cancel or approve the open review first");
+    if (localStorage.getItem(`brant.exchange.${manifest.genesis}.${selected.owner.hash()}`)) {
+      throw Error("A signed transaction is awaiting reconciliation. Refresh its status before starting a new review.");
+    }
     setIndependent(false);
     setReview(await api<Review>({ action: "operation", operation, owner: selected.owner, joyWitnessBytes: selected.joyWitnessBytes, label }));
     setReviewAction(String(operation.action));
@@ -281,6 +362,9 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   async function sweep() {
     const selected = requireWallet();
     if (!market || review) throw Error("Choose a market and finish any open review");
+    if (localStorage.getItem(`brant.exchange.${manifest.genesis}.${selected.owner.hash()}`)) {
+      throw Error("A signed transaction is awaiting reconciliation. Refresh its status before starting a new review.");
+    }
     const groups = new Map<string, { root: ExchangePoint; outPoint: ExchangePoint; positions: { position: number; quantity: string }[] }>();
     for (const row of depth) {
       const value = picks[rowId(row)];
@@ -309,7 +393,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
         owner: selected.owner, genesis: manifest.genesis, feeRate: BigInt(review.feeRate),
       });
       signed = methods.transactionFrom(checked);
-      if (!independent) localStorage.setItem(key, JSON.stringify({ id: review.id, signed }));
+      if (!independent) localStorage.setItem(key, JSON.stringify({ id: review.id, txHash: review.txHash, signed }));
     }
     if (independent) {
       const rpc = nativeRpc(directRpc);
@@ -319,6 +403,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
       if (txHash !== review.txHash) throw Error("Unexpected recovery transaction hash");
       setNotice(`Recovery submitted to the local node. Transaction ${txHash}`);
     } else {
+      setActive({ id: review.id, txHash: review.txHash, state: "submitted", message: "Wallet approved. Checking for a chain receipt." });
       const state = await api<Status>({ action: "submit", id: review.id, signed });
       setActive(state);
       if (state.state === "competing-spend") localStorage.removeItem(key);
@@ -457,7 +542,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
 
   return <main className="exchange-app">
     <header className="exchange-top">
-      <div><p className="exchange-brand">BRANT <span>{preparationOnly ? "PUDGE PREPARATION" : "ISOLATED"}</span></p><h1>Exchange</h1></div>
+      <div><p className="exchange-brand">BRANT <span>{manifest.chain === "ckb_testnet" ? "PUDGE TESTNET" : "ISOLATED"}</span></p><h1>Exchange</h1></div>
       <div className="exchange-wallet">
         {wallet && <code title={wallet.owner.hash()}>{brief(wallet.owner.hash())}</code>}
         <button onClick={() => {
@@ -470,8 +555,12 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
       <button key={next} aria-current={tab === next ? "page" : undefined} onClick={() => choose(next)}>{next}</button>)}</nav>
     {error && <p className="exchange-message error" role="alert">{error}</p>}
     {notice && <p className="exchange-message" role="status">{notice}</p>}
+    {walletBalance && <p className="exchange-message">Spendable CKB cell capacity {unit(walletBalance.capacity)} CKB
+      {market && <> · In wallet {formatTokenAmount(BigInt(walletBalance.tokens), market.decimals)} {market.symbol}</>}</p>}
     {active && <div className="exchange-message" role="status"><strong>{active.message}</strong>
-      {active.receipt && <code title={active.receipt}>{brief(active.receipt)}</code>}
+      {manifest.chain === "ckb_testnet"
+        ? <a href={`https://pudge.explorer.nervos.org/transaction/${active.txHash}`} target="_blank" rel="noreferrer">{brief(active.txHash)}</a>
+        : <code title={active.txHash}>{brief(active.txHash)}</code>}
       {active.state === "competing-spend" && <button onClick={() => void run(() => requestDepth())}>Refresh live quote</button>}
     </div>}
     <div className={review ? "exchange-grid reviewing" : "exchange-grid"}>
@@ -481,11 +570,17 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
             <button onClick={() => void run(refreshCatalog)}>Refresh markets</button></div>
           {catalog.length ? <ul className="exchange-markets">{catalog.map(entry => <li key={entry.id}>
             <button aria-pressed={market?.id === entry.id} onClick={() => {
-              setMarketId(entry.id); setDepth([]); setPicks({}); setCursor(undefined); setLaunchState(undefined);
+              setMarketId(entry.id);
+              if (manifest.chain === "ckb_testnet") setBook(entry.kind === "launch" ? "standaloneFee" : "vaultFee");
+              setDepth([]); setPicks({}); setCursor(undefined); setLaunchState(undefined);
             }}>
               <span className="exchange-ticker">{entry.symbol}</span><span>{entry.name}<small>{entry.kind === "launch" ? "Fractional launch" : entry.kind === "xudt" ? "Imported xUDT" : "Imported sUDT"}</small></span>
             </button></li>)}</ul> : <p className="exchange-empty">Launch a token or import an existing one to open the first market.</p>}
           {market && <>
+            {market.kind !== "launch" && bookHistory && <>
+              <p>Confirmed book volume recorded by Brant {unit(bookHistory.volume)} CKB</p>
+              <PriceHistory state={bookHistory} market={market} />
+            </>}
             <div className="exchange-fields">
               {selectedBook}<label>Trade direction<select value={tradeSide} onChange={event => {
                 setTradeSide(event.target.value as "ask" | "bid"); setDepth([]); setPicks({}); setCursor(undefined);
@@ -494,6 +589,8 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
             </div>
             <div className="exchange-actions"><button onClick={() => void run(() => requestDepth())} disabled={busy}>Load live depth</button>
               {cursor && <button onClick={() => void run(() => requestDepth(cursor))} disabled={busy}>More levels</button>}</div>
+            {depth.length > 0 && <p>Executable on loaded levels {formatTokenAmount(depth.reduce((sum, row) => sum + BigInt(row.quantity), 0n), market.decimals)}
+              {" "}{market.symbol} · {unit(depth.reduce((sum, row) => sum + BigInt(row.gross), 0n))} CKB gross</p>}
             {depth.length > 0 && <div className="exchange-table-wrap"><table><thead><tr><th>Available</th><th>Total price</th><th>Funded book</th><th>Amount to trade</th></tr></thead>
               <tbody>{depth.map(row => <tr key={rowId(row)}>
                 <td>{formatTokenAmount(BigInt(row.quantity), market.decimals)} {market.symbol}</td><td>{unit(row.gross)} CKB</td>
@@ -502,8 +599,8 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
                   onChange={event => setPicks({ ...picks, [rowId(row)]: event.target.value })} /></td>
               </tr>)}</tbody></table><button className="exchange-primary" onClick={() => void run(sweep)} disabled={busy}>Review book trade</button></div>}
             {market.kind === "launch" && <div className="exchange-subpanel"><h3>Launch market</h3>
-              <button onClick={() => void run(async () => setLaunchState(await api({ action: "launchState", initialization: market.source.txHash,
-                collectorFees: market.collectorFees, owner: wallet?.owner.hash() })))}>Refresh launch balance</button>
+              <button onClick={() => void run(refreshLaunch)}>Refresh launch balance</button>
+              {launchState && manifest.chain === "ckb_testnet" && <LaunchMetrics state={launchState} market={market} />}
               {launchState && <p>Available in market {formatTokenAmount(BigInt(launchState.inventory), market.decimals)} {market.symbol} · Your balance {formatTokenAmount(BigInt(launchState.position?.balance ?? "0"), market.decimals)}</p>}
               <form className="exchange-fields" onSubmit={event => curveTrade(event, "curveTrade")}>
                 <label>Direction<select name="side"><option value="buy">Buy</option><option value="sell">Sell</option></select></label>

@@ -4,3 +4,6 @@ builder = "DOCKERFILE"
 [deploy]
 numReplicas = 1
 healthcheckPath = "/api/health"
+healthcheckTimeout = 120
+sleepApplication = true
+requiredMountPath = "/data"

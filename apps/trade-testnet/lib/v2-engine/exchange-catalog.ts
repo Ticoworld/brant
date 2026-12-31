@@ -30,6 +30,10 @@ export function exchangeCatalog(db: DatabaseSync, rpc: FundedRpc, manifest: Exch
       genesis TEXT NOT NULL, tx_hash TEXT NOT NULL, beneficiary TEXT NOT NULL, market TEXT NOT NULL,
       trader TEXT NOT NULL, volume TEXT NOT NULL, PRIMARY KEY(genesis,tx_hash)
     );
+    CREATE TABLE IF NOT EXISTS phase24_book_trade (
+      genesis TEXT NOT NULL, tx_hash TEXT NOT NULL, market TEXT NOT NULL, gross TEXT NOT NULL,
+      amount TEXT NOT NULL, PRIMARY KEY(genesis,tx_hash)
+    );
   `);
   const { genesis } = manifest;
   function market(entry: ExchangeMarket, publication: string | null) {
@@ -37,6 +41,20 @@ export function exchangeCatalog(db: DatabaseSync, rpc: FundedRpc, manifest: Exch
     return entry;
   }
   return {
+    async seed(input: { source: ExchangePoint; label: Identity; launch: boolean }) {
+      if (db.prepare("SELECT 1 FROM phase23_catalog WHERE genesis=? AND json_extract(entry,'$.source.txHash')=? AND json_extract(entry,'$.source.index')=?")
+        .get(genesis, input.source.txHash, input.source.index)) return;
+      const tx = await canonicalFundedTransaction(rpc, input.source.txHash);
+      const cell = fundedOutputOf(tx, Number(BigInt(input.source.index)));
+      if (!cell.type || !cell.data) throw Error("The featured market has no canonical token output");
+      const type = ccc.Script.from(cell.type);
+      const { kind } = exchangeToken(manifest, type);
+      const lock = ccc.Script.from(cell.lock);
+      if (input.launch ? !lock.eq({ ...lock, codeHash: manifest.codes.collectorMarket.codeHash, hashType: "data1" })
+        : !/^0x[0-9a-f]{32}$/.test(cell.data)) throw Error("The featured market does not match its configured profile");
+      return market({ ...input.label, id: type.hash(), source: input.source, kind: input.launch ? "launch" : kind, type,
+        collectorFees: input.launch }, null);
+    },
     async list() {
       const rows = db.prepare(`SELECT c.entry FROM phase23_catalog c LEFT JOIN phase23_review r ON c.publication=r.id
         WHERE c.genesis=? AND (c.publication IS NULL OR r.state='confirmed') ORDER BY c.rowid DESC`).all(genesis);
@@ -56,6 +74,24 @@ export function exchangeCatalog(db: DatabaseSync, rpc: FundedRpc, manifest: Exch
     attribute(input: { txHash: string; beneficiary: string; market: string; trader: string; volume: bigint }) {
       db.prepare("INSERT OR IGNORE INTO phase23_community_trade VALUES (?,?,?,?,?,?)")
         .run(genesis, input.txHash, input.beneficiary, input.market, input.trader, input.volume.toString());
+    },
+    bookTrade(input: { txHash: string; market: string; gross: bigint; amount: bigint }) {
+      db.prepare("INSERT OR IGNORE INTO phase24_book_trade VALUES (?,?,?,?,?)")
+        .run(genesis, input.txHash, input.market, input.gross.toString(), input.amount.toString());
+    },
+    async bookHistory(market: string) {
+      const rows = db.prepare(`SELECT DISTINCT t.tx_hash,t.gross,t.amount FROM phase24_book_trade t JOIN phase23_review r
+        ON t.genesis=r.genesis AND t.tx_hash=r.tx_hash WHERE t.genesis=? AND t.market=? AND r.state='confirmed'`).all(genesis, market);
+      const executions: { timestampMs: string; gross: bigint; amount: bigint; height: bigint; index: bigint }[] = [];
+      for (const row of rows) {
+        const receipt = (await rpc("get_transaction", [row.tx_hash, "0x1"]))?.tx_status;
+        if (receipt?.status !== "committed" || await rpc("get_block_hash", [receipt.block_number]) !== receipt.block_hash) continue;
+        const header = await rpc("get_header", [receipt.block_hash]);
+        executions.push({ timestampMs: BigInt(header.timestamp).toString(), gross: BigInt(String(row.gross)),
+          amount: BigInt(String(row.amount)), height: BigInt(receipt.block_number), index: BigInt(receipt.tx_index) });
+      }
+      executions.sort((a, b) => a.height === b.height ? (a.index < b.index ? -1 : 1) : (a.height < b.height ? -1 : 1));
+      return { volume: executions.reduce((sum, row) => sum + row.gross, 0n), executions };
     },
     async community(beneficiary: string | undefined, from: number, to: number, registration?: ExchangePoint) {
       const traders = new Map<string, bigint>(), markets = new Map<string, bigint>();
