@@ -16,6 +16,9 @@ lld="${LLD_BIN:-ld.lld}"
 flags=(--target=riscv64-unknown-elf -march=rv64imc -mabi=lp64 -O2
   -ffreestanding -fno-builtin -ffunction-sections -fdata-sections)
 profiles=(-DBRANT_WALLET_V1)
+if [[ -n "${BRANT_PHASE22_LAUNCH_FEE_PINS:-}" ]]; then
+  profiles+=(-DBRANT_COLLECTOR_FEES -I"$BRANT_PHASE22_LAUNCH_FEE_PINS")
+fi
 if [[ "${BRANT_PHASE2_ISOLATED_JOYID:-0}" == 1 ]]; then
   profiles+=(-DBRANT_ISOLATED_JOYID)
 fi

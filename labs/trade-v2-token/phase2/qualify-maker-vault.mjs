@@ -9,12 +9,12 @@ const require = createRequire(import.meta.url);
 const { U, hex, hx, keys, le, locks, snake, UNIT } = require("../../rebuild/native/src/lib.cjs");
 const { ccc } = require("../../rebuild/native/node_modules/@ckb-ccc/core");
 
-function raw(tx) {
+export function raw(tx) {
   const point = value => ({ txHash: value.txHash, index: hex(value.index) });
   return { version: hex(tx.version), cellDeps: tx.cellDeps.map(dep => ({ outPoint: point(dep.outPoint), depType: dep.depType })),
-    headerDeps: tx.headerDeps, inputs: tx.inputs.map(input => ({ previousOutput: point(input.previousOutput), since: hex(input.since) })),
+    headerDeps: [...tx.headerDeps], inputs: tx.inputs.map(input => ({ previousOutput: point(input.previousOutput), since: hex(input.since) })),
     outputs: tx.outputs.map(output => ({ capacity: hex(output.capacity), lock: output.lock, ...(output.type && { type: output.type }) })),
-    outputsData: tx.outputsData, witnesses: tx.witnesses };
+    outputsData: [...tx.outputsData], witnesses: [...tx.witnesses] };
 }
 
 export async function qualifyMakerVault({ funding, deps, codeHash, tokenCode, genesis, rpc, commit, indexerReady, restart,
@@ -107,10 +107,37 @@ export async function qualifyMakerVault({ funding, deps, codeHash, tokenCode, ge
     sameBlock: new Set(receipts.map(receipt => receipt.tx_status.block_hash)).size === 1 };
 
   const latest = receipts.map((receipt, i) => cellsOf(txs[i], receipt.transaction.hash));
+  const sparseWitness = process.env.BRANT_PHASE22_SPARSE === "1";
   const batch = buildVaultSweep({ ...params, owner: taker, wallet: [latest[0].at(-1)],
+    sparseWitness,
     fills: books.slice(0, 2).map(({ count, sweep }, i) => ({ live: { cell: latest[i][0], book: sweep.states[0].book },
       quantities: Array.from({ length: count }, (_, level) => level < 2 ? 10n ** 18n / 4n : 0n) })) });
   const batched = await measure(batch, keys[2]);
+  const oneSided = [];
+  let largestBook = books[2].sweep.states[0].book;
+  if (sparseWitness) {
+    let live = { cell: latest[2][0], book: largestBook };
+    let wallet = [latest[2].at(-1)];
+    const feeRate = BigInt((await rpc("tx_pool_info")).min_fee_rate);
+    for (const [position, side] of [[1, "ask"], [0, "bid"]]) {
+      const quantities = largestBook.levels.map((_, index) => index % 128 === position ? 10n ** 18n / 8n : 0n);
+      const make = (fee, sparseWitness) => buildVaultSweep({ ...params, fee, sparseWitness, owner: taker, wallet, fills: [{ live, quantities }] });
+      const dense = approve(make(fee, false), keys[2]);
+      const estimatedDense = await rpc("estimate_cycles", [snake(dense)]);
+      const exactFee = ccc.Transaction.from(approve(make(fee, true), keys[2])).estimateFee(feeRate);
+      const build = make(exactFee, true), tx = approve(build, keys[2]);
+      const receipt = await commit(tx);
+      const cells = cellsOf(tx, receipt.txHash);
+      assert.equal(build.inputs.reduce((sum, cell) => sum + cell.capacity, 0n) - cells.reduce((sum, cell) => sum + cell.capacity, 0n), exactFee);
+      const before = live.cell.capacity;
+      largestBook = build.states[0].book;
+      live = { cell: cells[0], book: largestBook };
+      wallet = cells.slice(1);
+      oneSided.push({ side, receipt, fee: exactFee, bytes: ccc.Transaction.from(tx).toBytes().length, lockedBefore: before,
+        lockedAfter: live.cell.capacity, tokenDelta: build.states[0].tokenDelta, gross: build.states[0].askGross + build.states[0].bidGross,
+        dense: { bytes: ccc.Transaction.from(dense).toBytes().length, cycles: estimatedDense.cycles } });
+    }
+  }
 
   await restart();
   const result = [];
@@ -121,8 +148,8 @@ export async function qualifyMakerVault({ funding, deps, codeHash, tokenCode, ge
     const recovered = await recoverMakerVault(rpc, request);
     const recoveryMs = performance.now() - start;
     assert.equal(recovered.state, "live");
-    assert.equal(recovered.transitions, i < 2 ? 2 : 1);
-    assert.deepEqual(recovered.book.levels, i < 2 ? batch.states[i].book.levels : sweep.states[0].book.levels);
+    assert.equal(recovered.transitions, i < 2 ? 2 : 1 + oneSided.length);
+    assert.deepEqual(recovered.book.levels, i < 2 ? batch.states[i].book.levels : largestBook.levels);
     const makerWallet = [published.cells.at(-1)];
     const modified = count === 50 ? await measure(buildVaultPublication({ ...params, owner: maker, wallet: makerWallet,
       replacing: recovered, levels: recovered.book.levels.slice(0, 25) }), keys[1]) : undefined;
@@ -169,5 +196,50 @@ export async function qualifyMakerVault({ funding, deps, codeHash, tokenCode, ge
     assert.equal(takerDebit, result[0].filledAskGross - result[0].filledBidGross);
     standalone.push({ mode, published, traded, exit, recoveryMs, levels: levels.length, occupied, bidPrincipal, askInventory, lockedCapacity, takerDebit });
   }
-  return { results: result, concurrency, sharedCode, commonDependencies, rejected, rejectedOpening, batched, standalone };
+  let horizontal;
+  if (sparseWitness) {
+    const seed = fragments.at(-1), laneCount = 8, levelsPerLane = 128, quantity = 10n ** 18n / 8n;
+    const layout = Array.from({ length: laneCount }, () => [
+      { lock: maker, type, capacity: hex(142n * UNIT) },
+      { lock: maker, capacity: hex(500n * UNIT) }, { lock: taker, capacity: hex(400n * UNIT) },
+    ]).flat();
+    const split = { version: "0x0", headerDeps: [], cellDeps: deps, inputs: [{ previousOutput: seed.outPoint, since: "0x0" }],
+      outputs: [...layout, { lock: taker, capacity: hex(seed.capacity - BigInt(laneCount) * 1042n * UNIT - fee) }],
+      outputsData: [...layout.map(cell => cell.type ? hx(le(64n * 10n ** 18n, 16)) : "0x"), "0x"], witnesses: ["0x"] };
+    const funded = await commit(sign(split, 0, keys[2]));
+    const inputs = cellsOf(split, funded.txHash);
+    const ladders = makeLevels(laneCount * levelsPerLane);
+    const feeRate = BigInt((await rpc("tx_pool_info")).min_fee_rate);
+    const lanes = [];
+    for (let i = 0; i < laneCount; i++) {
+      const levels = ladders.slice(i * levelsPerLane, (i + 1) * levelsPerLane);
+      const publication = buildVaultPublication({ ...params, owner: maker, wallet: inputs.slice(i * 3, i * 3 + 2), levels });
+      const published = await measure(publication, keys[1]);
+      const warm = buildVaultSweep({ ...params, owner: taker, wallet: [inputs[i * 3 + 2]],
+        fills: [{ live: { cell: published.cells[0], book: publication.book }, quantities: levels.map(() => 5n * 10n ** 17n) }] });
+      const seeded = await measure(warm, keys[2]);
+      const fills = [{ live: { cell: seeded.cells[0], book: warm.states[0].book },
+        quantities: levels.map((_, index) => index === 1 ? quantity : 0n) }];
+      const config = { ...params, owner: taker, wallet: [seeded.cells.at(-1)], fills, sparseWitness: true };
+      const calculated = ccc.Transaction.from(approve(buildVaultSweep(config), keys[2])).estimateFee(feeRate);
+      const build = buildVaultSweep({ ...config, fee: calculated }), signed = approve(build, keys[2]);
+      const cycles = await rpc("estimate_cycles", [snake(signed)]);
+      lanes.push({ signed, cycles: cycles.cycles, bytes: ccc.Transaction.from(signed).toBytes().length, fee: calculated,
+        published, seeded, occupied: publication.occupied, bid: publication.liabilities.capacity, ask: publication.liabilities.tokens, gross: build.states[0].askGross });
+    }
+    const clock = performance.now();
+    const hashes = await Promise.all(lanes.map(lane => rpc("send_transaction", [snake(lane.signed), "passthrough"])));
+    let committed;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const records = await Promise.all(hashes.map(txHash => rpc("get_transaction", [txHash])));
+      if (records.every(receipt => receipt?.tx_status.status === "committed")) { committed = records; break; }
+      await rpc("generate_block");
+    }
+    assert(committed, "Horizontal shard fills did not all commit");
+    for (const { tx_status } of committed) assert.equal(await rpc("get_block_hash", [tx_status.block_number]), tx_status.block_hash);
+    assert.equal(lanes.reduce((total, lane) => total + lane.gross, 0n), oneSided[0].gross);
+    horizontal = { funded, lanes, hashes, committed, elapsedMilliseconds: performance.now() - clock,
+      sameBlock: new Set(committed.map(record => record.tx_status.block_hash)).size === 1 };
+  }
+  return { results: result, concurrency, sharedCode, commonDependencies, rejected, rejectedOpening, batched, standalone, oneSided, horizontal };
 }

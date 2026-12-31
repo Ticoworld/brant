@@ -205,13 +205,39 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
   assert(extBalance);
   const raceFill = buildFundedSweep({ ...params, owner: taker, wallet: [extBalance, swept.cells.at(-1)],
     fills: [{ cell: newBid.cells[0], type, quantity: bidQuantity }] });
-  const race = await settleCompetingTrades(await signed(raceCancel, walletKey), await signed(raceFill, keys[2]));
-  assert.equal(race.receipts.filter(record => record?.tx_status.status === "committed").length, 1);
-  return { issued, ask, bid, swept, cancelled, partialExit, newBid, race, concurrent, paymentRejection, capacityRejection,
-    assetRejection, cancellationRejection, openingRejection, recoveryMilliseconds,
-    compact, takerProfile: orderTakerSigner?.signType === ccc.SignerSignType.JoyId ? "JoyID" : orderTakerSigner ? "OmniLock" : "secp256k1",
-    persistentReservation, depth: depth.entries.length,
-    askQuantity, bidQuantity, fill: build.quotes.map(quote => ({ gross: quote.gross, deposit: quote.deposit,
-      sponsoredCapacity: quote.sponsoredCapacity, retainedCapacity: quote.retainedCapacity,
-      retainedTokens: quote.retainedTokens, quantity: quote.quantity })) };
+  const raceAttempts = [raceCancel, raceFill];
+  {
+    using reservationDb = new DatabaseSync(orderReservationPath);
+    const store = fixedTradeReservations(reservationDb);
+    const reviews = raceAttempts.map((attempt, index) => reserveFundedOrderReview(store, attempt,
+      { owner: index === 0 ? wallet : taker, genesis: genesisHash, feeRate }));
+    const raceHandles = reviews.map(review => review.handle);
+    const signedCancel = nativeTx(await reviews[0].sign(makerSigner));
+    const signedFill = orderTakerSigner ? nativeTx(await reviews[1].sign(orderTakerSigner)) : await signed(raceFill, keys[2]);
+    for (const review of reviews) review.markSubmitted();
+    const race = await settleCompetingTrades(signedCancel, signedFill);
+    assert.equal(race.receipts.filter(record => record?.tx_status.status === "committed").length, 1);
+    const loser = 1 - race.winner, winner = race.hashes[race.winner];
+    await restart();
+    using reopened = new DatabaseSync(orderReservationPath);
+    const durable = fixedTradeReservations(reopened);
+    const walletInputs = raceAttempts[loser].inputs.slice(raceAttempts[loser].walletIndex);
+    assert.equal(durable.points(raceHandles[loser]).size, walletInputs.length);
+    assert.equal(await durable.reconcile(raceHandles[loser], rpc), false);
+    assert.equal(await durable.reconcileCompetingSpend(raceHandles[loser], issued.txHash, rpc), false);
+    const staleView = (method, params) => method === "get_block_hash" && params[0] !== "0x0" ? Promise.resolve(null) : rpc(method, params);
+    assert.equal(await durable.reconcileCompetingSpend(raceHandles[loser], winner, staleView), false);
+    assert.equal(await durable.reconcileObservedConflict(raceHandles[loser], rpc), true);
+    assert.equal(await durable.reconcile(raceHandles[race.winner], rpc), true);
+    assert.equal(durable.points(raceHandles[loser]).size, 0);
+    const statuses = await Promise.all(walletInputs.map(cell => rpc("get_live_cell", [snake(cell.outPoint), true])));
+    assert(statuses.every(result => result.status === "live"));
+    return { issued, ask, bid, swept, cancelled, partialExit, newBid, race, concurrent, paymentRejection, capacityRejection,
+      assetRejection, cancellationRejection, openingRejection, recoveryMilliseconds,
+      compact, takerProfile: orderTakerSigner?.signType === ccc.SignerSignType.JoyId ? "JoyID" : orderTakerSigner ? "OmniLock" : "secp256k1",
+      persistentReservation, competingSpendReconciled: true, releasedWalletInputs: walletInputs.length, depth: depth.entries.length,
+      askQuantity, bidQuantity, fill: build.quotes.map(quote => ({ gross: quote.gross, deposit: quote.deposit,
+        sponsoredCapacity: quote.sponsoredCapacity, retainedCapacity: quote.retainedCapacity,
+        retainedTokens: quote.retainedTokens, quantity: quote.quantity })) };
+  }
 }

@@ -1,10 +1,13 @@
 #define BRANT_ORDER_HELPERS_ONLY
 #include "funded_order.c"
+#ifdef BRANT_COLLECTOR_FEES
+#include "collector_fee_policy.h"
+#endif
 
 enum {
   VAULT = 3, VAULT_ARGS = 33, VAULT_HEADER = 105, VAULT_OWNER = 1, VAULT_ASSET = 33,
   VAULT_PARENT = 65, VAULT_SLOT = 101, WITNESS_HEADER = 20, TRANSITION_HEADER = 5 + VAULT_HEADER,
-  LEVEL = 41, FILL_ROW = LEVEL + 16,
+  LEVEL = 41, FILL_ROW = LEVEL + 16, SPARSE_ROW = 20,
 };
 
 static int witness_read(size_t index, size_t offset, uint8_t *data, size_t length) {
@@ -47,25 +50,63 @@ static int vault_spend(const uint8_t *script, size_t index) {
     return !memcmp(hash, script + SCRIPT_HEADER + 1, 32) && destination != index &&
       lock_is(destination, CKB_SOURCE_INPUT, state + VAULT_OWNER) ? 0 : 22;
   }
-  if (op || size <= sizeof(header) || (size - sizeof(header)) % FILL_ROW) return 23;
+  size_t rows_start = sizeof(header), row_width = FILL_ROW, levels, fills_start = 0;
+#ifdef BRANT_COLLECTOR_FEES
+  uint8_t route[FEE_ROUTE_SIZE];
+  if (!witness_read(index, rows_start, route, sizeof(route))) return 23;
+  rows_start += sizeof(route);
+#endif
+  if (op == 2) {
+    uint8_t count[4];
+    if (!witness_read(index, rows_start, count, sizeof(count))) return 23;
+    levels = read_index(count);
+    rows_start += sizeof(count);
+    row_width = LEVEL;
+    fills_start = rows_start + levels * LEVEL;
+    if (!levels || fills_start >= size || (size - fills_start) % SPARSE_ROW) return 23;
+  } else {
+    if (op || size <= rows_start || (size - rows_start) % FILL_ROW) return 23;
+    levels = (size - rows_start) / FILL_ROW;
+  }
 
   blake2b_state before_book, after_book;
   blake2b_init(&before_book, 32);
   blake2b_init(&after_book, 32);
   __uint128_t old_asks = 0, new_asks = 0, sold = 0, bought = 0;
   __uint128_t old_bids = 0, new_bids = 0, earned = 0, spent = 0;
+#ifdef BRANT_COLLECTOR_FEES
+  __uint128_t gross_before = 0;
+#endif
   int filled = 0;
-  for (size_t offset = sizeof(header); offset < size; offset += FILL_ROW) {
+  uint8_t sparse[SPARSE_ROW];
+  size_t fill_offset = fills_start;
+  if (op == 2 && !witness_read(index, fill_offset, sparse, sizeof(sparse))) return 23;
+  for (size_t level = 0; level < levels; level++) {
     uint8_t row[FILL_ROW];
-    if (!witness_read(index, offset, row, sizeof(row))) return 23;
+    if (!witness_read(index, rows_start + level * row_width, row, row_width)) return 23;
+    __uint128_t quantity = 0;
+    if (op == 2) {
+      if (fill_offset < size) {
+        const uint32_t position = read_index(sparse);
+        if (position < level || position >= levels) return 23;
+        if (position == level) {
+          quantity = phase2_amount(sparse + 4);
+          if (!quantity) return 23;
+          fill_offset += SPARSE_ROW;
+          if (fill_offset < size && !witness_read(index, fill_offset, sparse, sizeof(sparse))) return 23;
+        }
+      }
+    } else quantity = phase2_amount(row + LEVEL);
     blake2b_update(&before_book, row, LEVEL);
     const int ask = row[0] == ASK;
     const __uint128_t total = phase2_amount(row + 1), remaining = phase2_amount(row + 17);
     const uint64_t quote = rd(row + 33);
-    const __uint128_t quantity = phase2_amount(row + LEVEL);
     if (row[0] > BID || !total || !quote || remaining > total || quantity > remaining) return 24;
     const __uint128_t next = remaining - quantity;
     if (ask && (!add_amount(&old_asks, remaining) || !add_amount(&new_asks, next))) return 24;
+#ifdef BRANT_COLLECTOR_FEES
+    gross_before += cumulative(total - remaining, total, quote, ask);
+#endif
     if (quantity || !ask) {
       const uint64_t before = cumulative(total - remaining, total, quote, ask);
       const uint64_t after = quantity ? cumulative(total - next, total, quote, ask) : before;
@@ -85,10 +126,13 @@ static int vault_spend(const uint8_t *script, size_t index) {
     memcpy(row + 17, &next, 16);
     blake2b_update(&after_book, row, LEVEL);
   }
-  if (!filled) return 24;
+  if (!filled || (op == 2 && fill_offset != size)) return 24;
   blake2b_final(&before_book, root, 32);
   state_hash(state, root, hash);
   if (memcmp(hash, script + SCRIPT_HEADER + 1, 32)) return 25;
+#ifdef BRANT_COLLECTOR_FEES
+  if (!pay_collector_fees(index, route, gross_before, gross_before + earned + spent)) return 29;
+#endif
 
   const uint8_t *asset = state + VAULT_ASSET;
   uint8_t data[16];

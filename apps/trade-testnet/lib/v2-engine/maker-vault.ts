@@ -101,20 +101,45 @@ function fillVault(live: LiveVault, quantities: readonly bigint[], slot: bigint,
   return { book: next, output, askGross: earned, bidGross: spent, tokenDelta: sold - bought };
 }
 
-export function buildVaultSweep(input: VaultFunding & { fills: readonly { live: LiveVault; quantities: readonly bigint[] }[] }) {
+export function buildVaultSweep(input: VaultFunding & { fills: readonly { live: LiveVault; quantities: readonly bigint[] }[];
+  sparseWitness?: boolean }) {
   if (!input.fills.length) throw Error("Sweep needs at least one vault");
   const asset = ccc.Script.from(input.type).hash();
   const outputs: FundedOutput[] = [], witnesses: string[] = [];
   const states = input.fills.map(({ live, quantities }, index) => {
     const next = fillVault(live, quantities, BigInt(index), input.codeHash, input.type);
     outputs.push(next.output);
-    const rows = live.book.levels.map((level, position) => `${row(level)}${le(quantities[position], 16)}`).join("");
-    witnesses.push(ccc.WitnessArgs.from({ lock: `0x00${le(BigInt(index), 4)}${header(live.book)}${rows}` }).toHex());
+    const fills = quantities.flatMap((quantity, position) => quantity ? [le(BigInt(position), 4) + le(quantity, 16)] : []);
+    const sparse = input.sparseWitness && 4 + fills.length * 20 < quantities.length * 16;
+    const rows = sparse ? le(BigInt(quantities.length), 4) + live.book.levels.map(row).join("") + fills.join("") :
+      live.book.levels.map((level, position) => row(level) + le(quantities[position], 16)).join("");
+    witnesses.push(ccc.WitnessArgs.from({ lock: `0x${sparse ? "02" : "00"}${le(BigInt(index), 4)}${header(live.book)}${rows}` }).toHex());
     return next;
   });
   balanceFundedAssets(input.wallet, new Map([[asset, { type: input.type,
     amount: states.reduce((sum, state) => sum + state.tokenDelta, 0n) }]]), outputs, input.owner);
   return { ...assembleFundedTransaction(input, input.fills.map(fill => fill.live.cell), outputs, witnesses), states };
+}
+
+function readVaultFills(lock: string, book: Book) {
+  if (!lock.startsWith(header(book), 10)) throw Error("Committed vault transition does not match the recovered book");
+  if (lock.startsWith("00") && lock.length === 220 + book.levels.length * 114) {
+    return book.levels.map((_, index) => read(lock.slice(302 + index * 114, 334 + index * 114)));
+  }
+  const start = 228 + book.levels.length * 82;
+  if (!lock.startsWith("02") || lock.length <= start || (lock.length - start) % 40 ||
+      read(lock.slice(220, 228)) !== BigInt(book.levels.length) ||
+      lock.slice(228, start) !== book.levels.map(row).join("")) throw Error("Invalid committed sparse vault transition");
+  const quantities = book.levels.map(() => 0n);
+  let previous = -1;
+  for (let offset = start; offset < lock.length; offset += 40) {
+    const position = Number(read(lock.slice(offset, offset + 8)));
+    const quantity = read(lock.slice(offset + 8, offset + 40));
+    if (position <= previous || position >= quantities.length || !quantity) throw Error("Invalid sparse vault position");
+    quantities[position] = quantity;
+    previous = position;
+  }
+  return quantities;
 }
 
 export function buildVaultExit(input: VaultFunding & { live: LiveVault }) {
@@ -139,7 +164,8 @@ function readBook(opening: string): Book {
     parent: /^0+$/.test(parent) ? null : { txHash: `0x${parent.slice(0, 64)}`, index: ccc.numToHex(read(parent.slice(64))) }, levels };
 }
 
-export async function recoverMakerVault(rpc: FundedRpc, input: { genesis: string; codeHash: string; type: ccc.ScriptLike; root: OrderCell["outPoint"] }) {
+export async function recoverMakerVault(rpc: FundedRpc, input: { genesis: string; codeHash: string; type: ccc.ScriptLike;
+  root: OrderCell["outPoint"]; collectorFees?: boolean }) {
   const [genesis, tip, index] = await Promise.all([rpc("get_block_hash", ["0x0"]), rpc("get_tip_header"), rpc("get_indexer_tip")]);
   if (genesis !== input.genesis || tip.hash !== index?.block_hash) throw Error("Wrong vault network or unsynchronized indexer");
   const tx = await canonicalFundedTransaction(rpc, input.root.txHash);
@@ -176,10 +202,7 @@ export async function recoverMakerVault(rpc: FundedRpc, input: { genesis: string
     const { tx: spender, input: slot } = await findFundedSpender(rpc, live.cell);
     const lock = ccc.WitnessArgs.fromBytes(ccc.bytesFrom(spender.witnesses[slot])).lock?.slice(2) ?? "";
     if (lock.startsWith("01")) { state = "closed"; break; }
-    if (!lock.startsWith("00") || !lock.startsWith(header(live.book), 10) || lock.length !== 220 + live.book.levels.length * 114) {
-      throw Error("Committed vault transition does not match the recovered book");
-    }
-    const quantities = live.book.levels.map((_, index) => read(lock.slice(302 + index * 114, 334 + index * 114)));
+    const quantities = readVaultFills(input.collectorFees ? lock.slice(0, 220) + lock.slice(300) : lock, live.book);
     const outputIndex = read(lock.slice(2, 10));
     const next = fillVault(live, quantities, outputIndex, input.codeHash, input.type);
     const actual = fundedOutputOf(spender, Number(outputIndex));

@@ -53,6 +53,9 @@ int validate(int mode, size_t index, const uint8_t *args, size_t args_length) {
       !initial_marker(1, market, asset, market_marker) || !initial_marker(3, custody, asset, custody_marker)) return 3;
   const uint8_t *market_args = market_script + SCRIPT_HEADER_LENGTH;
   const int has_fees = length == sizeof(market_script);
+#ifdef BRANT_COLLECTOR_FEES
+  if (has_fees) return 3;
+#endif
   brant_fixed_curve terms;
   fee_terms fees;
   if (brant_fixed_curve_decode(market_args, BRANT_FIXED_CURVE_TERMS_LENGTH, &terms) ||

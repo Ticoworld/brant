@@ -1,5 +1,7 @@
 # Brant P2.2 capital efficiency checkpoint
 
+The fee and recovery follow-up is recorded separately. [P2.2 native fee custody and benchmarks](BRANT_P2_2_NATIVE.md)
+
 The remote continuation and fallback both started at `d3a752bc3ddf4ad1e2e4da3e974e1f9fe34558ee`. Railway production source settings showed GitHub autodeploy disabled before the push. The fallback branch is `codex/brant-p2.2-fallback-d3a752b`.
 
 ## Hash-committed standalone orders

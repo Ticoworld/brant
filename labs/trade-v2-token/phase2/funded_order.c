@@ -1,4 +1,7 @@
 #include "market_cells.h"
+#if defined(BRANT_COLLECTOR_FEES) && !defined(BRANT_ORDER_HELPERS_ONLY)
+#include "collector_fee_policy.h"
+#endif
 
 enum {
   SCRIPT_HEADER = 53, OWNER = 2, ASSET = 34, TOTAL = 66, REMAINING = 82,
@@ -149,7 +152,13 @@ static int spend(uint8_t *script, size_t index) {
   uint8_t *args = script + SCRIPT_HEADER;
   const int compact = args[0] == COMPACT;
   const size_t opening_size = args[1] == RECEIPT ? RECEIPT_ARGS : ORDER_ARGS;
+  size_t fill_size = 25;
+#ifdef BRANT_COLLECTOR_FEES
+  fill_size += FEE_ROUTE_SIZE;
+  uint8_t witness_args[20 + 25 + ORDER_ARGS + FEE_ROUTE_SIZE];
+#else
   uint8_t witness_args[20 + 25 + ORDER_ARGS];
+#endif
   uint64_t size = sizeof(witness_args);
   if (ckb_load_witness(witness_args, &size, 0, index, CKB_SOURCE_INPUT) || size < 20 ||
       size > sizeof(witness_args) || read_index(witness_args) != size || read_index(witness_args + 4) != 16 ||
@@ -158,9 +167,9 @@ static int spend(uint8_t *script, size_t index) {
   const uint8_t *witness = witness_args + 20;
   size -= 20;
   if (compact) {
-    if (size != 5 + opening_size && size != 25 + opening_size) return 14;
+    if (size != 5 + opening_size && size != fill_size + opening_size) return 14;
     size -= opening_size;
-    const uint8_t *opening = witness + size;
+    const uint8_t *opening = witness + (size == 5 ? size : 25);
     uint8_t hash[32];
     commitment(opening, opening_size, hash);
     if (opening[0] != VERSION || opening[1] != args[1] || memcmp(hash, args + 2, 32)) return 14;
@@ -172,7 +181,7 @@ static int spend(uint8_t *script, size_t index) {
     const uint32_t authorizer = read_index(witness + 1);
     return authorizer != index && lock_is(authorizer, CKB_SOURCE_INPUT, args + OWNER) ? 0 : 3;
   }
-  if (size != 25 || witness[0] || args[1] == RECEIPT) return 4;
+  if (size != fill_size || witness[0] || args[1] == RECEIPT) return 4;
 
   const int ask = args[1] == ASK;
   const __uint128_t total = phase2_amount(args + TOTAL), remaining = phase2_amount(args + REMAINING);
@@ -191,6 +200,9 @@ static int spend(uint8_t *script, size_t index) {
   const uint64_t gross = after - before;
   const uint64_t reserve = ask ? before : price - before;
   if (!gross || (quantity < remaining && after == price) || capacity < reserve) return 7;
+#ifdef BRANT_COLLECTOR_FEES
+  if (!pay_collector_fees(index, witness + 25 + (compact ? opening_size : 0), before, after)) return 15;
+#endif
   const uint64_t deposit = capacity - reserve;
   uint8_t data[16];
   const uint8_t *asset = args + ASSET;

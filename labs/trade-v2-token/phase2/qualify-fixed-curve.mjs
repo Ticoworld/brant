@@ -11,6 +11,7 @@ import { encodeFixedCurveTerms, fixedCurveReserve } from "../../../apps/trade-te
 import { decodeFixedCustodyLeaf, decodeFixedCustodyState, encodeFixedCustodyLeaf, encodeFixedCustodyState } from "../../../apps/trade-testnet/lib/v2-engine/fixed-custody.ts";
 import { qualifyMarket } from "./qualify-market.mjs";
 import { qualifyMakerVault } from "./qualify-maker-vault.mjs";
+import { qualifyFeeCollectors } from "./qualify-fee-collectors.mjs";
 import { settlementFeeDelta } from "../../../apps/trade-testnet/lib/v2-engine/settlement-fee-math.ts";
 
 const require = createRequire(import.meta.url);
@@ -25,6 +26,8 @@ const fundedOrderPath = process.env.BRANT_PHASE22_ORDER_BINARY;
 const makerVaultPath = process.env.BRANT_PHASE22_VAULT_BINARY;
 const baselineOrderPath = process.env.BRANT_PHASE22_BASELINE_BINARY;
 const communityPath = process.env.BRANT_PHASE22_COMMUNITY_BINARY;
+const collectorBuild = process.env.BRANT_PHASE22_COLLECTOR_BUILD;
+const feeLaunchBuild = process.env.BRANT_PHASE22_FEE_LAUNCH_BUILD;
 const joyArchive = process.env.BRANT_ISOLATED_JOYID_ARCHIVE;
 if (marketBuildDir && !smtTool) throw Error("The market qualification requires the Phase 2 SMT tool");
 const evidenceRoot = process.env.BRANT_PHASE2_EVIDENCE_ROOT ?? tmpdir();
@@ -56,16 +59,24 @@ if (fundedOrderPath) binaries.funded_order = readFileSync(fundedOrderPath);
 if (makerVaultPath) binaries.maker_vault = readFileSync(makerVaultPath);
 if (baselineOrderPath) binaries.baseline_order = readFileSync(baselineOrderPath);
 if (communityPath) binaries.community_registration = readFileSync(communityPath);
+if (collectorBuild) {
+  if (!communityPath) throw Error("Collector qualification requires the matching community registration executable");
+  for (const name of ["fee_collector", "funded_order_fee", "maker_vault_fee"]) binaries[name] = readFileSync(join(collectorBuild, name));
+}
+if (feeLaunchBuild) {
+  if (!collectorBuild || !smtTool) throw Error("Fee-enabled launches require collector artifacts and the SMT tool");
+  for (const name of ["market_lock", "custody_lock", "market_initializer"]) binaries[`fee_${name}`] = readFileSync(join(feeLaunchBuild, name));
+}
 if (process.env.BRANT_PHASE22_SUDT_BINARY) {
   binaries.sudt = readFileSync(process.env.BRANT_PHASE22_SUDT_BINARY);
   assert.equal(native.hash(binaries.sudt), "0xe1e354d6d643ad42724d40967e334984534e0367405c5ae42a9d7d63d77df419");
 }
+if (process.env.BRANT_TEST_OMNI_BINARY) {
+  binaries.omnilock = readFileSync(process.env.BRANT_TEST_OMNI_BINARY);
+  assert.equal(native.hash(binaries.omnilock), "0x6b29b6f10346b43c540e53806ba88ba0fe3a0c3a29d7448ef555840c8f8318fa");
+}
 if (marketBuildDir) {
   for (const name of ["market_lock", "custody_lock", "market_initializer"]) binaries[name] = readFileSync(join(marketBuildDir, name));
-  if (process.env.BRANT_TEST_OMNI_BINARY) {
-    binaries.omnilock = readFileSync(process.env.BRANT_TEST_OMNI_BINARY);
-    assert.equal(native.hash(binaries.omnilock), "0x6b29b6f10346b43c540e53806ba88ba0fe3a0c3a29d7448ef555840c8f8318fa");
-  }
 }
 let systemCells = "";
 for (const [name, binary] of Object.entries(binaries)) {
@@ -330,11 +341,33 @@ try {
     wrong[33] ^= 1;
     await assert.rejects(rpc("estimate_cycles", [snake({ ...check, witnesses: [hx(wrong)] })]), error => error.message.includes(".html#32"));
     const verified = await commit(check);
+    let collectors, collectorExit;
+    if (collectorBuild) {
+      const locate = binary => {
+        const codeHash = hash(binary);
+        const index = genesisCellbase.outputs_data.findIndex(data => hash(b(data)) === codeHash);
+        assert(index >= 0, "Missing isolated qualification code");
+        return { script: { codeHash, hashType: "data1", args: "0x" },
+          dep: { outPoint: point(genesisCellbase.hash, index), depType: "code" } };
+      };
+      const fundIndex = genesisCellbase.outputs.findIndex(({ lock }) => lock.args === locks[1].args && lock.code_hash === locks[1].codeHash);
+      assert(fundIndex >= 0, "Missing collector fixture funding");
+      const funding = fund(point(genesisCellbase.hash, fundIndex), BigInt(genesisCellbase.outputs[fundIndex].capacity));
+      const result = await qualifyFeeCollectors({ funding, code: { collector: locate(binaries.fee_collector), order: locate(binaries.funded_order_fee),
+        vault: locate(binaries.maker_vault_fee) }, token: locate(readFileSync(join(native.ROOT, "vendor/ickb/build/release/xudt"))),
+        secp, genesis: genesis.header.hash, registration: { dep: record, type: publish(owner).outputs[0].type, beneficiary: recipient },
+        rpc, commit, indexerReady, smtTool, rpcAddress, omni: binaries.omnilock ? locate(binaries.omnilock) : undefined,
+        launch: feeLaunchBuild ? { market: locate(binaries.fee_market_lock), custody: locate(binaries.fee_custody_lock),
+          initializer: locate(binaries.fee_market_initializer) } : undefined });
+      const { finish, ...report } = result;
+      collectors = report;
+      collectorExit = finish;
+    }
     const revoke = transaction(fund(record.outPoint, 190n * UNIT), [secp, dependency], [output(190n * UNIT - fee, owner)]);
     revoke.witnesses = signGroup(keys[0], U.rawTransactionToHash(revoke), [{ lock: "", inputType: "", outputType: "" }]);
     const revoked = await commit(revoke);
     assert.notEqual((await rpc("get_live_cell", [snake(record.outPoint), true])).status, "live");
-    registration = { codeHash, authorized, verified, revoked };
+    registration = { codeHash, authorized, verified, revoked, collectors: collectorExit ? { ...collectors, ...await collectorExit() } : undefined };
     console.log(`Community registration: ${authorized.txHash}; authenticated lookup: ${verified.txHash}; revocation: ${revoked.txHash}`);
   }
   let market, vault;

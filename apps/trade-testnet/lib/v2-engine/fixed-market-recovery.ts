@@ -1,6 +1,7 @@
 import { ccc } from "@ckb-ccc/core";
 import { decodeFixedMarketState } from "./fixed-market-fees.ts";
 import { decodeFixedCustodyLeaf, decodeFixedCustodyState } from "./fixed-custody.ts";
+import { readFixedMarketLE } from "./fixed-curve.ts";
 import { recoverMarketHistory, type Point, type Tx } from "./lineage.ts";
 
 type Rpc = Parameters<typeof recoverMarketHistory>[0];
@@ -11,6 +12,7 @@ type Scope = {
   custodyCode: string;
   initializerCode: string;
   tokenCode: string;
+  collectorFees?: boolean;
 };
 
 function custodyOutput(tx: Tx, point: Point) {
@@ -110,7 +112,13 @@ export async function recoverFixedMarket(rpc: Rpc, scope: Scope) {
     previousTotal = state.amount;
   }
 
-  const state = decodeFixedMarketState(marketAsset.lock.args, marketAsset.data);
+  if (scope.collectorFees && (marketArgs.length !== 73 ||
+      (marketAsset.data.length !== 98 && marketAsset.data.length !== 106) ||
+      (market.lineage.length > 1 && marketAsset.data.length !== 106) ||
+      (marketAsset.data.length === 106 && readFixedMarketLE(ccc.bytesFrom(marketAsset.data), 48, 4) >= 100_000_000n))) {
+    throw Error("Invalid recovered launch collector state");
+  }
+  const state = decodeFixedMarketState(marketAsset.lock.args, scope.collectorFees ? marketAsset.data.slice(0, 98) : marketAsset.data);
   if (ccc.hexFrom(state.custodyMarker) !== custodyTypeId || previousTotal > state.terms.supply - state.inventory ||
       marketAsset.capacity !== state.terms.capacityFloor + state.reserve + state.accrued) throw Error("Market reserve and custody do not reconcile");
   const positions = [...saved].map(([owner_lock_hash, value]) => {

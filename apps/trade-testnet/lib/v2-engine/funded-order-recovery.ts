@@ -24,7 +24,8 @@ function outputOf(tx: RpcTransaction, index: number, open = false): OrderCell {
   if (!open || !cell.lock.args.startsWith("0x02")) return cell;
   for (const [input, { previous_output }] of tx.inputs.entries()) {
     const raw = tx.witnesses[input];
-    if (!raw || ccc.bytesFrom(raw).length !== 45 + 146) continue;
+    const size = raw ? ccc.bytesFrom(raw).length : 0;
+    if (size !== 45 + 146 && size !== 45 + 146 + 40) continue;
     try {
       const result = openSettledFundedCell(cell, cell.lock.codeHash,
         { txHash: previous_output.tx_hash, index: previous_output.index }, settlementWitness(raw));
@@ -104,12 +105,15 @@ export async function recoverFundedOrder(rpc: Rpc, request: { genesis: string; c
       break;
     }
     const { tx, input } = await findSpender(rpc, cell);
-    const witness = settlementWitness(tx.witnesses[input]).slice(0, cell.opening ? -146 : undefined);
-    if (witness.length === 5 && witness[0] === 1) {
+    const witness = settlementWitness(tx.witnesses[input]);
+    const openingSize = cell.opening ? 146 : 0;
+    if (witness.length === 5 + openingSize && witness[0] === 1) {
       state = "cancelled";
       break;
     }
-    if (witness.length !== 25 || witness[0] !== 0) throw Error("Unknown committed order transition");
+    if ((witness.length !== 25 + openingSize && witness.length !== 65 + openingSize) || witness[0] !== 0) {
+      throw Error("Unknown committed order transition");
+    }
     const quantity = uintLE(witness.slice(1, 17));
     const quote = quoteFundedOrder(cell, request.codeHash, request.type, quantity);
     const paymentIndex = uintLE(witness.slice(17, 21));
@@ -168,7 +172,8 @@ export async function discoverFundedDepth(rpc: Rpc, request: { genesis: string; 
         const input = producer.inputs.findIndex(input => samePoint(parent, input.previous_output));
         if (input < 0) throw Error("Order parent was not spent by its reported successor");
         const witness = settlementWitness(producer.witnesses[input]);
-        if (witness.length !== (request.compact ? 171 : 25) || witness[0] || uintLE(witness.slice(21, 25)) !== BigInt(point.index)) {
+        const size = request.compact ? 171 : 25;
+        if ((witness.length !== size && witness.length !== size + 40) || witness[0] || uintLE(witness.slice(21, 25)) !== BigInt(point.index)) {
           throw Error("Output is not the committed successor");
         }
         point = parent;

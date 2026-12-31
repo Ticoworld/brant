@@ -12,7 +12,11 @@ type Reservations = ReturnType<typeof fixedTradeReservations>;
 export function reserveFundedOrderReview(store: Reservations, review: Review, context: ReviewContext) {
   const scope = { genesis: context.genesis, owner: ccc.Script.from(context.owner).hash() };
   const funding = review.inputs.slice(review.walletIndex).map(cell => cell.outPoint);
-  const handle = store.reserve(scope, review.tx.hash(), funding);
+  const all = review.tx.inputs.map(({ previousOutput }) => ({ txHash: previousOutput.txHash, index: ccc.numToHex(previousOutput.index) }));
+  if (all.length !== review.inputs.length || review.tx.inputs.some((input, index) => !input.previousOutput.eq(review.inputs[index].outPoint))) {
+    throw Error("Transaction inputs differ from the funding review");
+  }
+  const handle = store.reserve(scope, review.tx.hash(), funding, all);
   return {
     handle,
     async sign(signer: ccc.Signer) {

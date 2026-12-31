@@ -2,6 +2,10 @@
 #include "fixed_curve.h"
 #include "market_fees.h"
 #include "phase2_codes.h"
+#ifdef BRANT_COLLECTOR_FEES
+#include "collector_fee_policy.h"
+#include "launch_collector_route.h"
+#endif
 
 enum {
   MARKET_ARGS_LENGTH = BRANT_FIXED_CURVE_TERMS_LENGTH + 32,
@@ -23,18 +27,34 @@ int main(void) {
   fee_terms fees;
   if (has_fees && fee_load_terms(args + MARKET_ARGS_LENGTH, &fees)) return 2;
 
+#ifdef BRANT_COLLECTOR_FEES
+  uint8_t route[LAUNCH_ROUTE_SIZE];
+  const int inputs = launch_cell_count(CKB_SOURCE_INPUT), outputs = launch_cell_count(CKB_SOURCE_OUTPUT);
+  const int claim = 0, wallet_index = launch_route(inputs, route), change = 4;
+  if (has_fees || wallet_index < 0 || outputs < 5) return 3;
+#else
   const int inputs = count_cells(CKB_SOURCE_INPUT), outputs = count_cells(CKB_SOURCE_OUTPUT);
   const int claim = has_fees && inputs >= 3 && outputs == 3;
-  const int wallet_index = claim ? 2 : 4;
+  const int wallet_index = claim ? 2 : 4, change = wallet_index;
+  if (!claim && (inputs < 5 || outputs != 5)) return 3;
+#endif
   uint8_t owner[32];
-  if ((!claim && (inputs < 5 || outputs != 5)) || !phase2_wallet_group(wallet_index, inputs, wallet_index, owner) ||
+  if (!phase2_wallet_group(wallet_index, inputs, change, owner) ||
       !phase2_only_lock_cells(self, CKB_SOURCE_INPUT, inputs, 0, 1) ||
       !phase2_only_lock_cells(self, CKB_SOURCE_OUTPUT, outputs, 0, 1)) return 3;
 
   uint8_t inventory_in[BRANT_ASSET_STATE_LENGTH + FEE_STATE_LENGTH], inventory_out[BRANT_ASSET_STATE_LENGTH + FEE_STATE_LENGTH];
+#ifdef BRANT_COLLECTOR_FEES
+  const size_t state_length = BRANT_ASSET_STATE_LENGTH + 4;
+  uint64_t old_length = state_length;
+  if (ckb_load_cell_data(inventory_in, &old_length, 0, 0, CKB_SOURCE_INPUT) ||
+      (old_length != BRANT_ASSET_STATE_LENGTH && old_length != state_length)) return 4;
+#else
   const size_t state_length = has_fees ? sizeof(inventory_in) : BRANT_ASSET_STATE_LENGTH;
+  const size_t old_length = state_length;
+#endif
   if (field(asset, 32, 0, CKB_SOURCE_INPUT, CKB_CELL_FIELD_TYPE_HASH) ||
-      !phase2_lineage_cell(0, CKB_SOURCE_INPUT, self, asset, inventory_in, state_length) ||
+      !phase2_lineage_cell(0, CKB_SOURCE_INPUT, self, asset, inventory_in, old_length) ||
       !phase2_lineage_cell(0, CKB_SOURCE_OUTPUT, self, asset, inventory_out, state_length) ||
       !phase2_marker(1, self, args + BRANT_FIXED_CURVE_TERMS_LENGTH, asset) ||
       memcmp(inventory_in + 16, inventory_out + 16, 32)) return 4;
@@ -56,6 +76,12 @@ int main(void) {
   if (before == after || reserve_before == reserve_after) return 8;
   const uint64_t gross = reserve_before > reserve_after ? reserve_before - reserve_after : reserve_after - reserve_before;
   if (has_fees && !fee_accrual_matches(&fees, &fee_before, &fee_after, gross)) return 9;
+#ifdef BRANT_COLLECTOR_FEES
+  const uint32_t volume = old_length == state_length ? launch_volume(inventory_in + BRANT_ASSET_STATE_LENGTH) : 0;
+  if (volume >= LAUNCH_VOLUME_MOD || launch_volume(inventory_out + BRANT_ASSET_STATE_LENGTH) !=
+      (volume + gross % LAUNCH_VOLUME_MOD) % LAUNCH_VOLUME_MOD ||
+      !pay_collector_fees(0, route + 4, volume, (__uint128_t)volume + gross)) return 16;
+#endif
 
   uint8_t custody_script[SCRIPT_HEADER_LENGTH + CUSTODY_ARGS_LENGTH], custody_lock[32];
   size = sizeof(custody_script);

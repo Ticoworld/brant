@@ -99,8 +99,8 @@ export function openPublishedFundedCell(cell: OrderCell, codeHash: string, openi
 }
 
 export function openSettledFundedCell(cell: OrderCell, codeHash: string, parent: Point, witness: Uint8Array) {
-  if (witness.length !== 25 + 146 || witness[0] !== 0) return undefined;
-  const opening = ccc.hexFrom(witness.slice(25));
+  if ((witness.length !== 25 + 146 && witness.length !== 25 + 146 + 40) || witness[0] !== 0) return undefined;
+  const opening = ccc.hexFrom(witness.slice(25, 171));
   const previous = decodeFundedOrder({ outPoint: parent, lock: committedLock(codeHash, opening, true),
     opening, capacity: 0n, data: "0x" }, codeHash);
   const slot = BigInt(cell.outPoint.index);
