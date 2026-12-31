@@ -1,5 +1,4 @@
-import { localRequest } from "../../../../lib/r7-local-request";
-import { openIsolatedExchange } from "../../../../lib/v2-engine/exchange-server";
+import { allowExchangeRequest, openExchange } from "../../../../lib/v2-engine/exchange-server";
 
 export const runtime = "nodejs";
 const readMethods = new Set(["get_block_hash", "get_block", "get_block_by_number", "get_header", "get_header_by_number",
@@ -7,9 +6,9 @@ const readMethods = new Set(["get_block_hash", "get_block", "get_block_by_number
   "get_cells", "get_transactions", "get_transaction", "tx_pool_info", "get_raw_tx_pool", "estimate_cycles"]);
 
 export async function POST(request: Request) {
-  if (process.env.BRANT_P23_ISOLATED !== "1" || !localRequest(request)) return new Response(null, { status: 404 });
+  if (!allowExchangeRequest(request)) return new Response(null, { status: 404 });
   try {
-    const { rpc } = await openIsolatedExchange();
+    const { rpc } = await openExchange();
     const payload = await request.json();
     async function call(input: { method?: string; params?: unknown[]; id?: unknown }) {
       const { id, method, params } = input ?? {};

@@ -19,7 +19,7 @@ import { parseExchangeOperation } from "../../lib/v2-engine/exchange-request";
 import { rovekoSignersController } from "../trader/signers";
 import type { OrderCell } from "../../lib/v2-engine/funded-orders";
 
-type Config = { manifest: ExchangeManifest; directRpc: string; fixtureEnabled: boolean };
+type Config = { manifest: ExchangeManifest; directRpc: string; fixtureEnabled: boolean; preparationOnly?: boolean };
 type Wallet = { signer: ccc.Signer; owner: ccc.Script; joyWitnessBytes?: number };
 type RawTx = ReturnType<typeof cccA.JsonRpcTransformers.transactionFrom>;
 type Review = {
@@ -123,7 +123,7 @@ export default function ExchangeApp(config: Config) {
   </Provider>;
 }
 
-function ExchangeDesk({ manifest, directRpc, fixtureEnabled, client }: Config & { client: ExchangeCkbClient }) {
+function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, client }: Config & { client: ExchangeCkbClient }) {
   const connected = useSigner();
   const { open } = useCcc();
   const [fixture, setFixture] = useState<FixtureWallet>();
@@ -177,7 +177,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, client }: Config & 
         let owner = address.script, signer = connected, joyWitnessBytes: number | undefined;
         if (connected.signType === ccc.SignerSignType.JoyId) {
           joyWitnessBytes = 969;
-          if (owner.codeHash === pudgeJoyIdCodeHash) {
+          if (manifest.chain === "ckb_dev" && owner.codeHash === pudgeJoyIdCodeHash) {
             const bound = await bindHostedJoyIdSigner({
               getAddressObj: () => connected.getRecommendedAddressObj(), getIdentity: () => connected.getIdentity(),
               signMessageRaw: challenge => connected.signMessageRaw(challenge),
@@ -298,7 +298,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, client }: Config & 
   }
 
   async function approve() {
-    if (!review) return;
+    if (preparationOnly || !review) return;
     const selected = requireWallet();
     const key = `brant.exchange.${manifest.genesis}.${selected.owner.hash()}`;
     const last = localStorage.getItem(key);
@@ -457,7 +457,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, client }: Config & 
 
   return <main className="exchange-app">
     <header className="exchange-top">
-      <div><p className="exchange-brand">BRANT <span>ISOLATED</span></p><h1>Exchange</h1></div>
+      <div><p className="exchange-brand">BRANT <span>{preparationOnly ? "PUDGE PREPARATION" : "ISOLATED"}</span></p><h1>Exchange</h1></div>
       <div className="exchange-wallet">
         {wallet && <code title={wallet.owner.hash()}>{brief(wallet.owner.hash())}</code>}
         <button onClick={() => {
@@ -614,7 +614,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, client }: Config & 
         </dl>
         <p className="exchange-reference"><code title={review.txHash}>{brief(review.txHash)}</code> · {review.inputs.length - review.walletIndex} wallet inputs</p>
         <div className="exchange-actions">
-          <button className="exchange-primary" disabled={busy} onClick={() => void run(approve)}>Approve with wallet</button>
+          <button className="exchange-primary" disabled={busy || preparationOnly} onClick={() => void run(approve)}>Approve with wallet</button>
           <button disabled={busy} onClick={() => void run(async () => {
             if (!independent) await api({ action: "release", id: review.id });
             setReview(undefined);

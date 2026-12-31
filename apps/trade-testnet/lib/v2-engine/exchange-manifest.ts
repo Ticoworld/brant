@@ -1,5 +1,7 @@
 import { ccc } from "@ckb-ccc/core";
 import { PUDGE_GATE2_GENESIS } from "./pudge-public-registry.ts";
+import { pudgeJoyIdPins } from "./pudge-joyid-candidate.ts";
+import { pudgeOmniCode } from "./pudge-omnilock.ts";
 import type { FundedRpc } from "./funded-order-recovery.ts";
 
 const dataScripts = [
@@ -16,7 +18,7 @@ type GroupPin = { outPoint: Point; dataHash: string };
 
 export type ExchangeManifest = {
   version: 1;
-  chain: "ckb_dev";
+  chain: "ckb_dev" | "ckb_testnet";
   genesis: string;
   codes: Record<ExchangeCode, Pin>;
   tokens: Pin[];
@@ -48,10 +50,13 @@ function scriptPin(value: unknown, dataOnly = false): Pin {
   return { ...group, codeHash, hashType };
 }
 
-export function parseExchangeManifest(input: unknown): ExchangeManifest {
+export function parseExchangeManifest(input: unknown, network: "isolated" | "pudge" = "isolated"): ExchangeManifest {
   const manifest = (input ?? {}) as Partial<ExchangeManifest>;
-  if (manifest.version !== 1 || manifest.chain !== "ckb_dev" || typeof manifest.genesis !== "string" ||
-      !hash.test(manifest.genesis) || manifest.genesis === PUDGE_GATE2_GENESIS) throw Error("Expected an isolated exchange manifest");
+  const chain = network === "pudge" ? "ckb_testnet" : "ckb_dev";
+  if (manifest.version !== 1 || manifest.chain !== chain || typeof manifest.genesis !== "string" ||
+      !hash.test(manifest.genesis) || (manifest.genesis === PUDGE_GATE2_GENESIS) !== (network === "pudge")) {
+    throw Error("Exchange manifest differs from the selected network");
+  }
   const { platform, rateBps, communityBps } = manifest.feePolicy ?? {};
   if (typeof platform !== "string" || !hash.test(platform) || rateBps !== 30 || communityBps !== 2000) {
     throw Error("Manifest differs from the pinned 30 bps collector profile");
@@ -62,10 +67,24 @@ export function parseExchangeManifest(input: unknown): ExchangeManifest {
   for (const pair of [["launchMarket", "collectorMarket"], ["standalone", "standaloneFee"], ["vault", "vaultFee"]] as const) {
     if (codes[pair[0]].codeHash === codes[pair[1]].codeHash) throw Error("Fee profiles must pin separate contracts");
   }
+  const wallets = { secp: groupPin(manifest.wallets.secp), omni: scriptPin(manifest.wallets.omni, network === "isolated"),
+    joy: manifest.wallets.joy.map(pin => scriptPin(pin)) };
+  const tokens = manifest.tokens.map(pin => scriptPin(pin));
+  if (network === "pudge") {
+    const hasToken = (codeHash: string, dataHash: string, hashType: Pin["hashType"]) =>
+      tokens.some(pin => pin.codeHash === codeHash && pin.dataHash === dataHash && pin.hashType === hashType);
+    const xudt = "0x50bd8d6680b8b9cf98b73f3c08faf8b2a21914311954118ad6609be6e78a1b95";
+    if (wallets.omni.hashType !== "type" || wallets.omni.codeHash !== pudgeOmniCode ||
+        wallets.omni.dataHash !== "0x6b29b6f10346b43c540e53806ba88ba0fe3a0c3a29d7448ef555840c8f8318fa" ||
+        pudgeJoyIdPins.some(([type, data], at) => wallets.joy[at].hashType !== "type" ||
+          wallets.joy[at].codeHash !== "0x" + type || wallets.joy[at].dataHash !== "0x" + data) ||
+        !hasToken(xudt, xudt, "data1") ||
+        !hasToken("0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb", xudt, "type") ||
+        !hasToken("0xc5e5dcf215925f7ef4dfaf5f4b4f105bc321c02776d6e7d52a1db3fcd9d011a4",
+          "0xe1e354d6d643ad42724d40967e334984534e0367405c5ae42a9d7d63d77df419", "type")) throw Error("Unqualified Pudge dependency profile");
+  }
   return {
-    version: 1, chain: "ckb_dev", genesis: manifest.genesis, codes, tokens: manifest.tokens.map(pin => scriptPin(pin)),
-    wallets: { secp: groupPin(manifest.wallets.secp), omni: scriptPin(manifest.wallets.omni, true),
-      joy: manifest.wallets.joy.map(pin => scriptPin(pin)) },
+    version: 1, chain, genesis: manifest.genesis, codes, tokens, wallets,
     feePolicy: { platform, rateBps, communityBps },
   };
 }
@@ -74,7 +93,7 @@ export const exchangeCodeDep = (pin: Pin) => ({ outPoint: pin.outPoint, depType:
 
 export async function verifyExchangeManifest(rpc: FundedRpc, manifest: ExchangeManifest) {
   const [genesis, chain] = await Promise.all([rpc("get_block_hash", ["0x0"]), rpc("get_blockchain_info")]);
-  if (genesis !== manifest.genesis || chain?.chain !== manifest.chain) throw Error("Wrong isolated exchange chain");
+  if (genesis !== manifest.genesis || chain?.chain !== manifest.chain) throw Error("Wrong exchange chain");
   const { secp, omni, joy } = manifest.wallets;
   await Promise.all([...Object.values(manifest.codes), ...manifest.tokens, secp, omni, ...joy].map(async pin => {
     const { txHash, index } = pin.outPoint;

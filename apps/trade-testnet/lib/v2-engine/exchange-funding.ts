@@ -4,6 +4,7 @@ import { fundedTokenAmount, type FundedWallet, type OrderCell } from "./funded-o
 import { exchangePointKey, pendingExchangeSpends } from "./exchange-collectors.ts";
 import { exchangeCodeDep, type ExchangeManifest } from "./exchange-manifest.ts";
 import { isPinnedOmniLock } from "./isolated-omnilock.ts";
+import { isPudgeOmniLock } from "./pudge-omnilock.ts";
 
 const standardSecp = "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8";
 
@@ -12,7 +13,8 @@ export function exchangeWalletTerms(manifest: ExchangeManifest, owner: ccc.Scrip
   if (owner.hashType === "type" && owner.codeHash === standardSecp && /^0x[0-9a-f]{40}$/.test(owner.args)) {
     return { deps: [secp], witnessBytes: 65 };
   }
-  if (isPinnedOmniLock(owner) && owner.codeHash === manifest.wallets.omni.codeHash) {
+  if ((manifest.chain === "ckb_testnet" ? isPudgeOmniLock(owner) : isPinnedOmniLock(owner)) &&
+      owner.codeHash === manifest.wallets.omni.codeHash) {
     return { deps: [secp, exchangeCodeDep(manifest.wallets.omni)], witnessBytes: 85 };
   }
   if (owner.hashType === "type" && owner.codeHash === manifest.wallets.joy[0].codeHash && /^0x0001[0-9a-f]{40}$/.test(owner.args) &&

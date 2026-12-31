@@ -1,7 +1,6 @@
 import { ccc } from "@ckb-ccc/core";
-import { localRequest } from "../../../lib/r7-local-request";
 import { exchangeOutPoint } from "../../../lib/v2-engine/exchange-manifest";
-import { openIsolatedExchange, withExchangeJournal } from "../../../lib/v2-engine/exchange-server";
+import { allowExchangeRequest, openExchange, withExchangeJournal } from "../../../lib/v2-engine/exchange-server";
 import { discoverFundedDepth } from "../../../lib/v2-engine/funded-order-recovery";
 import { discoverMakerVaultDepth } from "../../../lib/v2-engine/maker-vault";
 import { exchangeToken, prepareExchangeSweep } from "../../../lib/v2-engine/exchange-sweep";
@@ -13,7 +12,7 @@ import { localExchangeProof } from "../../../lib/v2-engine/exchange-prover";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const enabled = (request: Request) => process.env.BRANT_P23_ISOLATED === "1" && localRequest(request);
+const enabled = allowExchangeRequest;
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data, (_, value) =>
   typeof value === "bigint" ? value.toString() : value), { status, headers: {
   "Content-Type": "application/json", "Cache-Control": "no-store",
@@ -22,7 +21,7 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data, 
 export async function GET(request: Request) {
   if (!enabled(request)) return new Response(null, { status: 404 });
   try {
-    const { manifest } = await openIsolatedExchange();
+    const { manifest } = await openExchange();
     return json({ manifest });
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : "Exchange is unavailable" }, 503);
@@ -33,9 +32,10 @@ export async function POST(request: Request) {
   if (!enabled(request)) return new Response(null, { status: 404 });
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return json({ error: "Expected JSON" }, 415);
   try {
-    const exchange = await openIsolatedExchange();
+    const exchange = await openExchange();
     const { manifest, rpc } = exchange;
     const body = await request.json();
+    if (exchange.preparationOnly && body.action === "submit") return json({ error: "Pudge submission is closed during publication preparation" }, 403);
     if (body.action === "catalog" || body.action === "import" || body.action === "community") {
       return json(await withExchangeJournal<unknown>(exchange, (_, db) => {
         const catalog = exchangeCatalog(db, rpc, manifest);
