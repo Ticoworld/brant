@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { encodeFixedCurveTerms, fixedCurveReserve } from "../../../apps/trade-testnet/lib/v2-engine/fixed-curve.ts";
 import { decodeFixedCustodyLeaf, decodeFixedCustodyState, encodeFixedCustodyLeaf, encodeFixedCustodyState } from "../../../apps/trade-testnet/lib/v2-engine/fixed-custody.ts";
+import { qualifyMarket } from "./qualify-market.mjs";
 
 const require = createRequire(import.meta.url);
 const native = require("../../rebuild/native/src/lib.cjs");
@@ -17,6 +18,8 @@ const [probePath, smtTool, ckb = join(native.ROOT, "tools/ckb")] = process.argv.
 if (!probePath) throw Error("Pass the compiled fixed curve probe and optionally the Phase 2 SMT tool");
 const probeBinary = readFileSync(probePath);
 const probeHash = native.hash(probeBinary);
+const marketBuildDir = process.env.BRANT_PHASE2_MARKET_BUILD;
+if (marketBuildDir && !smtTool) throw Error("The market qualification requires the Phase 2 SMT tool");
 const evidence = mkdtempSync(join(tmpdir(), "brant-phase2-curve-"));
 const chain = join(evidence, "chain");
 
@@ -38,14 +41,16 @@ execFileSync(process.execPath, [join(native.ROOT, "src/setup.cjs"), chain], {
   },
 });
 const spec = join(chain, "specs/dev.toml");
-writeFileSync(join(chain, "fixed_curve_probe"), probeBinary, { flag: "wx" });
-writeFileSync(spec, readFileSync(spec, "utf8").replace("[genesis.system_cells_lock]", `
-[[genesis.system_cells]]
-file = { file = "../fixed_curve_probe" }
-create_type_id = false
-capacity = 100_000_0000_0000
-
-[genesis.system_cells_lock]`));
+const binaries = { fixed_curve_probe: probeBinary };
+if (marketBuildDir) {
+  for (const name of ["market_lock", "custody_lock", "market_initializer"]) binaries[name] = readFileSync(join(marketBuildDir, name));
+}
+let systemCells = "";
+for (const [name, binary] of Object.entries(binaries)) {
+  writeFileSync(join(chain, name), binary, { flag: "wx" });
+  systemCells += `[[genesis.system_cells]]\nfile = { file = "../${name}" }\ncreate_type_id = false\ncapacity = 100_000_0000_0000\n\n`;
+}
+writeFileSync(spec, readFileSync(spec, "utf8").replace("[genesis.system_cells_lock]", systemCells + "[genesis.system_cells_lock]"));
 await Promise.all([rpcPort, p2pPort].map(server => new Promise(resolveClose => server.close(resolveClose))));
 
 const log = openSync(join(evidence, "node.log"), "wx");
@@ -190,7 +195,32 @@ try {
     custody.push({ checked, report: sample.report });
     console.log(`Custody proof for operation ${sample.report.operation} committed: ${checked.txHash} (${BigInt(checked.cycles)} cycles)`);
   }
-  const result = { genesis: genesis.header.hash, probeHash, created, committed, vectors, custody };
+  let market;
+  if (marketBuildDir) {
+    const lookupCode = bytes => {
+      const codeHash = hash(bytes);
+      const index = genesisCellbase.outputs_data.findIndex(data => hash(b(data)) === codeHash);
+      assert(index >= 0, `Missing isolated code cell ${codeHash}`);
+      return {
+        script: { codeHash, hashType: "data1", args: "0x" },
+        dep: { outPoint: point(genesisCellbase.hash, index), depType: "code" },
+      };
+    };
+    market = await qualifyMarket({
+      mintFunding: fund(point(created.txHash, probeOutputs.length), initial.capacity - probeCapacity * BigInt(probeOutputs.length) - fee),
+      secp, genesisHash: genesis.header.hash, commit, rpc, smtTool,
+      chainCodes: {
+        market: lookupCode(binaries.market_lock),
+        custody: lookupCode(binaries.custody_lock),
+        initializer: lookupCode(binaries.market_initializer),
+        xudt: lookupCode(readFileSync(join(native.ROOT, "vendor/ickb/build/release/xudt"))),
+      },
+    });
+    for (const stage of ["minted", "bought", "sold", "withdrawn"]) {
+      console.log(`Phase 2 native ${stage}: ${market[stage].txHash} (${BigInt(market[stage].cycles)} cycles)`);
+    }
+  }
+  const result = { genesis: genesis.header.hash, probeHash, created, committed, vectors, custody, market };
   native.write(join(evidence, "qualification.json"), result);
   console.log(`${vectors.length} reserve vectors committed on isolated CKB: ${committed.txHash} (${BigInt(committed.cycles)} cycles)`);
 } finally {

@@ -22,13 +22,26 @@ The two coefficients are shannons allocated over the entire sale. A gross quote 
 
 The native probe committed on a fresh isolated CKB 0.210.0 node and agreed with TypeScript on 32 interior and boundary cases. The cases include a billion tokens with 18 decimals and the full unsigned 128-bit token range. The spending transaction was `0xacc823a1276a0d6feea6b6b22ae0e13a574c311fdbb38b41576f5cb22a45660c` and used 224,873 cycles. The TypeScript fixed-curve and legacy Gate 2 curve tests both passed.
 
-**UNIMPLEMENTED at this checkpoint.** Phase 2 market launch, buy, sell, and custody settlement still need to consume the new math and wire format. The probe measures arithmetic, so its cycle count is only for that check. Decide the minimum payable trade from capacity and fee accounting during integration.
+The probe cycle count measures the reserve calculation. The settlement checkpoint below records transaction-wide cycle counts.
 
 ## Custody proof checkpoint
 
 **VERIFIED.** The Phase 2 proof generator emits `B2SM` witnesses. The 32-byte leaf holds a 16-byte balance, an 8-byte revision, a 1-byte status and 7 reserved zero bytes. The 48-byte custody state holds a 16-byte asset amount and a 32-byte SMT root. The proof generator and CKB-VM verifier use the existing pinned Nervos SMT library with a Phase 2 owner-key domain. They reconcile entitlement totals without a signed delta or a temporary overflow during transfers.
 
 The isolated CKB probe committed initialization, a two-owner transfer and a withdrawal proof using the full unsigned 128-bit supply. The TypeScript leaf and state codecs matched the Rust proof output byte for byte. The three transactions authenticated proof data in the probe. They did not move market xUDT cells or qualify an independent market exit. All eight Rust tests passed, including the Gate 2 regressions.
+
+## Native market settlement checkpoint
+
+**VERIFIED.** A one-billion-token xUDT market with 18 decimal places launched under the candidate's one-use enhanced-owner initializer on an isolated CKB node. The initializer bound issuance to its creator input, verified the initial purchase proof, and created separate market and custody Type IDs. A single trade spent two 75 CKB plain cells. Each fragment alone was insufficient for that Buy, its fee and change capacity. The same wallet sold a fractional quantity and withdrew its remaining entitlement using native xUDT outputs. The run read the final inventory, custody and wallet token cells directly from CKB and reconciled all tokens.
+
+| Operation | Committed transaction | Cycles |
+| --- | --- | ---: |
+| Atomic launch and creator purchase | `0x3be2bbab1954ed4e039ec8e5cad0de139fe3153db00283a38c2953dfe70cbc75` | 3,968,769 |
+| Buy using two fragments | `0x8d794025cfce5238acc79f0aa3d6a34d618ed548e491e45974ae06ccdbcfc109` | 4,037,586 |
+| Fractional Sell | `0xa336be8086182084dda0dd19c4e514de0c895f0a0d5f36b194115498d3d026fe` | 4,057,506 |
+| Withdrawal | `0xf38f745cd91fe3b517aac17db17c3dbf4f5226b588750a897e74f9b770ef077c` | 2,983,485 |
+
+**OPEN.** Production funding discovery, signing-time reservation integration, fee-rate selection, exchange-wide wallet qualification, economic fees and independent canonical replay still need to be wired to the candidate. The fixture used two standard-secp roles and a fixed 0.01 CKB network fee. Its withdrawal used the locally known custody positions.
 
 ## Reproduce the arithmetic check
 
@@ -63,4 +76,12 @@ cargo build --locked --target-dir "$out/rust" \
   --manifest-path labs/trade-v2-token/gate2/smt-tools/Cargo.toml
 node --experimental-strip-types "$src/qualify-fixed-curve.mjs" \
   "$out/fixed_curve_probe" "$out/rust/debug/trade-v2-smt-tools"
+```
+
+To run the actual market settlement as well, build the candidate contracts into a fresh directory.
+
+```sh
+bash "$src/build-candidate.sh" "$out/market"
+BRANT_PHASE2_MARKET_BUILD="$out/market" node --experimental-strip-types \
+  "$src/qualify-fixed-curve.mjs" "$out/market/fixed_curve_probe" "$out/rust/debug/trade-v2-smt-tools"
 ```
