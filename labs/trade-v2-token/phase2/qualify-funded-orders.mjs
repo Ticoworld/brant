@@ -31,7 +31,8 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
   };
   const issued = await commit(sign(split, 0, 1, keys[1]));
   const issuedCells = split.outputs.map((output, index) => committedCell(issued, output, index, split.outputsData[index]));
-  const params = { codeHash, fee, deps };
+  const compact = process.env.BRANT_PHASE22_COMPACT === "1";
+  const params = { codeHash, fee, deps, compact };
   const signed = async (build, key) => {
     const owner = build.inputs[build.walletIndex].lock;
     const signer = key === walletKey ? makerSigner : orderTakerSigner;
@@ -42,7 +43,8 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
     const approved = await signed(build, key);
     const receipt = await commit(approved);
     const tx = nativeTx(build.tx);
-    const cells = tx.outputs.map((output, index) => committedCell(receipt, output, index, tx.outputsData[index]));
+    const cells = tx.outputs.map((output, index) => ({ ...committedCell(receipt, output, index, tx.outputsData[index]),
+      opening: build.openings[index] }));
     assert.equal(build.inputs.reduce((sum, cell) => sum + cell.capacity, 0n) - cells.reduce((sum, cell) => sum + cell.capacity, 0n), fee);
     return { receipt, cells, fee, serializedBytes: ccc.Transaction.from(approved).toBytes().length };
   };
@@ -74,7 +76,8 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
   const inflated = unsigned.outputsData.map((data, index) => index === 2 ? hx(le(askFill.quantity + 1n, 16)) : data);
   const assetRejection = await rejectOrder({ ...unsigned, outputsData: inflated }, 9);
   const unauthorized = unsigned.witnesses.map((witness, index) => index === 0
-    ? ccc.WitnessArgs.from({ lock: `0x01${hx(le(BigInt(build.walletIndex), 4)).slice(2)}` }).toHex() : witness);
+    ? ccc.WitnessArgs.from({ lock: `0x01${hx(le(BigInt(build.walletIndex), 4)).slice(2)}` +
+      (compact ? ask.cells[0].opening.slice(2) : "") }).toHex() : witness);
   const cancellationRejection = await rejectOrder({ ...unsigned, witnesses: unauthorized }, 3);
   assert.throws(() => buildFundedSweep({ ...params, owner: taker, wallet: issuedCells.slice(0, 3),
     fills: [{ ...askFill, quantity: 0n }] }), /quantity/);
@@ -82,7 +85,6 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
   const makerCapacity = ask.cells[0].capacity + bid.cells[0].capacity + bid.cells.at(-1).capacity;
   assert.equal(swept.cells[0].capacity, ask.cells[0].capacity + build.quotes[0].gross);
   assert.equal(build.quotes[0].sponsoredCapacity + build.quotes[1].sponsoredCapacity, 0n);
-  const makerReceipt = swept.cells[1];
   await restart();
   const scope = { codeHash, genesis: genesisHash };
   const beforeRecovery = performance.now();
@@ -91,9 +93,12 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
   const recoveryMilliseconds = performance.now() - beforeRecovery;
   assert.equal(askRecovered.state, "live");
   assert.equal(bidRecovered.state, "filled");
+  const makerReceipt = bidRecovered.fills[0].payment;
+  assert(makerReceipt);
+  assert.deepEqual(makerReceipt.outPoint, swept.cells[1].outPoint);
   assert.equal(askRecovered.fills[0].gross, build.quotes[0].gross);
   assert.deepEqual(askRecovered.latest.outPoint, swept.cells[0].outPoint);
-  const depth = await discoverFundedDepth(rpc, { ...scope, type: brantToken.type, side: "ask" });
+  const depth = await discoverFundedDepth(rpc, { ...scope, type: brantToken.type, side: "ask", compact });
   assert.equal(depth.entries.length, 1);
   assert.deepEqual(depth.entries[0].cell.outPoint, swept.cells[0].outPoint);
   const exit = buildFundedExit({ ...params, owner: wallet, wallet: [bid.cells.at(-1)],
@@ -173,7 +178,7 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
   assert.equal(race.receipts.filter(record => record?.tx_status.status === "committed").length, 1);
   return { issued, ask, bid, swept, cancelled, partialExit, newBid, race, concurrent, paymentRejection, capacityRejection,
     assetRejection, cancellationRejection, recoveryMilliseconds,
-    takerProfile: orderTakerSigner ? "OmniLock" : "secp256k1", depth: depth.entries.length,
+    compact, takerProfile: orderTakerSigner ? "OmniLock" : "secp256k1", depth: depth.entries.length,
     askQuantity, bidQuantity, fill: build.quotes.map(quote => ({ gross: quote.gross, deposit: quote.deposit,
       sponsoredCapacity: quote.sponsoredCapacity, retainedCapacity: quote.retainedCapacity,
       retainedTokens: quote.retainedTokens, quantity: quote.quantity })) };

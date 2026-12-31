@@ -1,5 +1,6 @@
 import { ccc } from "@ckb-ccc/core";
-import { decodeFundedOrder, plainTokenProfile, quoteFundedOrder, readFundedOrder, type OrderCell } from "./funded-orders.ts";
+import { decodeFundedOrder, openPublishedFundedCell, openSettledFundedCell, plainTokenProfile, quoteFundedOrder,
+  readFundedOrder, type OrderCell } from "./funded-orders.ts";
 
 type Rpc = (method: string, params?: unknown[]) => Promise<any>;
 type Point = OrderCell["outPoint"];
@@ -15,11 +16,24 @@ const scriptOf = (raw: RpcScript) => ccc.Script.from({ codeHash: raw.code_hash, 
 const uintLE = (bytes: Uint8Array) => bytes.reduceRight((sum, byte) => (sum << 8n) | BigInt(byte), 0n);
 const settlementWitness = (witness: string) => ccc.bytesFrom(ccc.WitnessArgs.fromBytes(ccc.bytesFrom(witness)).lock ?? "0x");
 
-function outputOf(tx: RpcTransaction, index: number): OrderCell {
+function outputOf(tx: RpcTransaction, index: number, open = false): OrderCell {
   const output = tx.outputs[index];
   if (!output || tx.outputs_data[index] === undefined) throw Error("Missing transaction output");
-  return { outPoint: { txHash: tx.hash, index: ccc.numToHex(index) }, lock: scriptOf(output.lock),
+  const cell = { outPoint: { txHash: tx.hash, index: ccc.numToHex(index) }, lock: scriptOf(output.lock),
     type: output.type ? scriptOf(output.type) : undefined, data: tx.outputs_data[index], capacity: BigInt(output.capacity) };
+  if (!open || !cell.lock.args.startsWith("0x02")) return cell;
+  for (const [input, { previous_output }] of tx.inputs.entries()) {
+    const raw = tx.witnesses[input];
+    if (!raw || ccc.bytesFrom(raw).length !== 45 + 146) continue;
+    try {
+      const result = openSettledFundedCell(cell, cell.lock.codeHash,
+        { txHash: previous_output.tx_hash, index: previous_output.index }, settlementWitness(raw));
+      if (result) return result;
+    } catch {
+      // Other input groups may carry unrelated witnesses of this size.
+    }
+  }
+  return openPublishedFundedCell(cell, cell.lock.codeHash, tx.witnesses.slice(tx.inputs.length));
 }
 
 async function canonicalTransaction(rpc: Rpc, hash: string): Promise<RpcTransaction> {
@@ -63,7 +77,7 @@ export async function recoverFundedOrder(rpc: Rpc, request: { genesis: string; c
   if (genesis !== request.genesis) throw Error("Wrong order network");
   if (indexed?.block_hash !== start?.hash) throw Error("Order indexer is behind the chain tip");
   const publication = await canonicalTransaction(rpc, request.root.txHash);
-  let cell = outputOf(publication, Number(BigInt(request.root.index)));
+  let cell = outputOf(publication, Number(BigInt(request.root.index)), true);
   const root = decodeFundedOrder(cell, request.codeHash);
   if (root.parent) throw Error("Recovery requires the original publication outpoint");
   let publishedByMaker = false;
@@ -90,7 +104,7 @@ export async function recoverFundedOrder(rpc: Rpc, request: { genesis: string; c
       break;
     }
     const { tx, input } = await findSpender(rpc, cell);
-    const witness = settlementWitness(tx.witnesses[input]);
+    const witness = settlementWitness(tx.witnesses[input]).slice(0, cell.opening ? -146 : undefined);
     if (witness.length === 5 && witness[0] === 1) {
       state = "cancelled";
       break;
@@ -99,14 +113,14 @@ export async function recoverFundedOrder(rpc: Rpc, request: { genesis: string; c
     const quantity = uintLE(witness.slice(1, 17));
     const quote = quoteFundedOrder(cell, request.codeHash, request.type, quantity);
     const paymentIndex = uintLE(witness.slice(17, 21));
-    const payment = paymentIndex === 0xffffffffn ? undefined : outputOf(tx, Number(paymentIndex));
+    const payment = paymentIndex === 0xffffffffn ? undefined : outputOf(tx, Number(paymentIndex), true);
     fills.push({ txHash: tx.hash, payment, quantity, gross: quote.gross, retainedCapacity: quote.retainedCapacity,
       retainedTokens: quote.retainedTokens });
     if (quote.terminal) {
       state = "filled";
       break;
     }
-    const next = outputOf(tx, Number(uintLE(witness.slice(21, 25))));
+    const next = outputOf(tx, Number(uintLE(witness.slice(21, 25))), true);
     const successor = decodeFundedOrder(next, request.codeHash);
     if (!successor.parent || !samePoint(successor.parent, rpcPoint(cell.outPoint)) ||
         successor.remaining !== order.remaining - quantity || next.capacity !== quote.successorCapacity) {
@@ -121,13 +135,14 @@ export async function recoverFundedOrder(rpc: Rpc, request: { genesis: string; c
 
 /** Page live candidates by contract and side, and verify provenance before reporting executable quotes. */
 export async function discoverFundedDepth(rpc: Rpc, request: { genesis: string; codeHash: string;
-  type: ccc.ScriptLike; side: "ask" | "bid"; quantity?: bigint; cursor?: string }) {
+  type: ccc.ScriptLike; side: "ask" | "bid"; quantity?: bigint; cursor?: string; compact?: boolean }) {
   plainTokenProfile(request.type);
   const [genesis, start, index] = await Promise.all([
     rpc("get_block_hash", ["0x0"]), rpc("get_tip_header"), rpc("get_indexer_tip"),
   ]);
   if (genesis !== request.genesis || index?.block_hash !== start?.hash) throw Error("Wrong network or stale order indexer");
-  const book = { script: { code_hash: request.codeHash, hash_type: "data1", args: request.side === "ask" ? "0x0100" : "0x0101" },
+  const book = { script: { code_hash: request.codeHash, hash_type: "data1",
+    args: `0x${request.compact ? "02" : "01"}${request.side === "ask" ? "00" : "01"}` },
     script_type: "lock", script_search_mode: "prefix" };
   const page = await rpc("get_cells", [book, "asc", "0x64", request.cursor ?? null]);
   if (!Array.isArray(page?.objects)) throw Error("Order indexer returned an invalid page");
@@ -138,8 +153,9 @@ export async function discoverFundedDepth(rpc: Rpc, request: { genesis: string; 
     let quote;
     try {
       const { output, output_data } = indexed;
-      const cell: OrderCell = { outPoint: point, capacity: BigInt(output.capacity), lock: scriptOf(output.lock),
-        type: output.type ? scriptOf(output.type) : undefined, data: output_data };
+      const cell: OrderCell = request.compact ? outputOf(await canonicalTransaction(rpc, point.txHash), Number(BigInt(point.index)), true) :
+        { outPoint: point, capacity: BigInt(output.capacity), lock: scriptOf(output.lock),
+          type: output.type ? scriptOf(output.type) : undefined, data: output_data };
       const order = decodeFundedOrder(cell, request.codeHash);
       if (order.asset !== asset) continue;
       const quantity = request.quantity === undefined || request.quantity > order.remaining ? order.remaining : request.quantity;
@@ -152,11 +168,11 @@ export async function discoverFundedDepth(rpc: Rpc, request: { genesis: string; 
         const input = producer.inputs.findIndex(input => samePoint(parent, input.previous_output));
         if (input < 0) throw Error("Order parent was not spent by its reported successor");
         const witness = settlementWitness(producer.witnesses[input]);
-        if (witness.length !== 25 || witness[0] || uintLE(witness.slice(21)) !== BigInt(point.index)) {
+        if (witness.length !== (request.compact ? 171 : 25) || witness[0] || uintLE(witness.slice(21, 25)) !== BigInt(point.index)) {
           throw Error("Output is not the committed successor");
         }
         point = parent;
-        current = decodeFundedOrder(outputOf(await canonicalTransaction(rpc, point.txHash), Number(BigInt(point.index))), request.codeHash);
+        current = decodeFundedOrder(outputOf(await canonicalTransaction(rpc, point.txHash), Number(BigInt(point.index)), true), request.codeHash);
       }
       const recovered = await recoverFundedOrder(rpc, { ...request, root: point });
       if (recovered.state !== "live" || !samePoint(first, rpcPoint(recovered.latest.outPoint)) || recovered.tip !== start.hash) continue;

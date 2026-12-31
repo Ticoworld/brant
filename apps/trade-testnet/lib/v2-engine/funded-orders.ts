@@ -24,7 +24,7 @@ export function plainTokenProfile(script: ccc.ScriptLike) {
 }
 
 type Point = { txHash: string; index: string };
-export type OrderCell = { outPoint: Point; lock: ccc.ScriptLike; type?: ccc.ScriptLike | null; capacity: bigint; data: string };
+export type OrderCell = { outPoint: Point; lock: ccc.ScriptLike; type?: ccc.ScriptLike | null; capacity: bigint; data: string; opening?: string };
 type Terms = { side: "ask" | "bid"; maker: string; asset: string; total: bigint; quote: bigint };
 type Order = Terms & { remaining: bigint; parent: Point | null; slot: bigint };
 type Output = Omit<OrderCell, "outPoint">;
@@ -50,15 +50,30 @@ function pointBytes(point: Point) {
   return digest(point.txHash) + le(BigInt(point.index), 4);
 }
 
-function orderLock(codeHash: string, order: Order) {
+function orderOpening(order: Order) {
   const { side, maker, asset, total, remaining, quote, parent, slot } = order;
-  return ccc.Script.from({ codeHash, hashType: "data1", args: `0x01${side === "ask" ? "00" : "01"}${digest(maker)}` +
-    digest(asset) + le(total, 16) + le(remaining, 16) + le(quote, 8) + (parent ? pointBytes(parent) : NULL_PARENT) + le(slot, 4) });
+  return `0x01${side === "ask" ? "00" : "01"}${digest(maker)}` +
+    digest(asset) + le(total, 16) + le(remaining, 16) + le(quote, 8) + (parent ? pointBytes(parent) : NULL_PARENT) + le(slot, 4);
+}
+
+function committedLock(codeHash: string, opening: string, compact: boolean) {
+  return ccc.Script.from({ codeHash, hashType: "data1", args: compact ?
+    `0x02${opening.slice(4, 6)}${ccc.hashCkb(opening).slice(2)}` : opening });
+}
+
+function verifiedOpening(cell: OrderCell, codeHash: string) {
+  const { args, hashType, codeHash: code } = ccc.Script.from(cell.lock);
+  const compact = args.startsWith("0x02");
+  const opening = compact ? cell.opening : args;
+  if (hashType !== "data1" || code !== codeHash || !opening ||
+      !/^0x01(?:0[01][0-9a-f]{288}|02[0-9a-f]{144})$/.test(opening) ||
+      committedLock(codeHash, opening, compact).args !== args) throw Error("Unknown or unauthenticated funded order opening");
+  return { compact, opening };
 }
 
 export function decodeFundedOrder(cell: OrderCell, codeHash: string): Order {
-  const { args, hashType, codeHash: code } = ccc.Script.from(cell.lock);
-  if (hashType !== "data1" || code !== codeHash || !/^0x010[01][0-9a-f]{288}$/.test(args)) throw Error("Unknown funded order lock");
+  const { opening: args } = verifiedOpening(cell, codeHash);
+  if (args.startsWith("0x0102")) throw Error("Expected a funded order rather than a receipt");
   const data = args.slice(2);
   const parent = data.slice(212, 284);
   const order: Order = { side: data[3] === "0" ? "ask" : "bid", maker: `0x${data.slice(4, 68)}`,
@@ -70,9 +85,34 @@ export function decodeFundedOrder(cell: OrderCell, codeHash: string): Order {
   return order;
 }
 
-function receiptLock(codeHash: string, maker: string, parent: Point, slot: number) {
-  return ccc.Script.from({ codeHash, hashType: "data1",
-    args: `0x0102${digest(maker)}${pointBytes(parent)}${le(BigInt(slot), 4)}` });
+function receiptOpening(maker: string, parent: Point, slot: bigint) {
+  return `0x0102${digest(maker)}${pointBytes(parent)}${le(slot, 4)}`;
+}
+
+export function openPublishedFundedCell(cell: OrderCell, codeHash: string, openings: string[]) {
+  for (const witness of openings) {
+    if (!witness.startsWith("0x42324f52")) continue;
+    const opening = `0x${witness.slice(10)}`;
+    if (committedLock(codeHash, opening, true).eq(cell.lock)) return { ...cell, opening };
+  }
+  throw Error("Canonical publication is missing the order opening");
+}
+
+export function openSettledFundedCell(cell: OrderCell, codeHash: string, parent: Point, witness: Uint8Array) {
+  if (witness.length !== 25 + 146 || witness[0] !== 0) return undefined;
+  const opening = ccc.hexFrom(witness.slice(25));
+  const previous = decodeFundedOrder({ outPoint: parent, lock: committedLock(codeHash, opening, true),
+    opening, capacity: 0n, data: "0x" }, codeHash);
+  const slot = BigInt(cell.outPoint.index);
+  const bytes = ccc.hexFrom(witness).slice(2);
+  const payment = read(bytes.slice(34, 42));
+  const successor = read(bytes.slice(42, 50));
+  const quantity = read(bytes.slice(2, 34));
+  if (quantity <= 0n || quantity > previous.remaining) return undefined;
+  const expected = quantity === previous.remaining && slot === payment ? receiptOpening(previous.maker, parent, slot) :
+    quantity < previous.remaining && slot === successor ? orderOpening({ ...previous, parent, slot, remaining: previous.remaining - quantity }) : undefined;
+  if (!expected || !committedLock(codeHash, expected, true).eq(cell.lock)) return undefined;
+  return { ...cell, opening: expected };
 }
 
 function tokenAmount(cell: Pick<Output, "data" | "type">) {
@@ -115,7 +155,8 @@ export function quoteFundedOrder(cell: OrderCell, codeHash: string, type: ccc.Sc
   const paymentType = ask ? undefined : type;
   const paymentData = ask ? "0x" : `0x${le(order.total, 16)}`;
   const retainsProceeds = !terminal;
-  const paymentFloor = retainsProceeds ? 0n : occupied(receiptLock(codeHash, order.maker, cell.outPoint, 0), paymentType, paymentData);
+  const { compact } = verifiedOpening(cell, codeHash);
+  const paymentFloor = retainsProceeds ? 0n : occupied(committedLock(codeHash, receiptOpening(order.maker, cell.outPoint, 0n), compact), paymentType, paymentData);
   const makerDue = retainsProceeds ? 0n : ask ? cell.capacity + gross : terminal ? deposit : 0n;
   const paymentCapacity = makerDue > paymentFloor ? makerDue : paymentFloor;
   if (paymentCapacity > MAX_CAPACITY) throw Error("Maker payment exceeds a capacity field");
@@ -129,7 +170,7 @@ export function quoteFundedOrder(cell: OrderCell, codeHash: string, type: ccc.Sc
     retainedTokens: retainsProceeds && !ask ? quantity : 0n, successorCapacity };
 }
 
-function assemble(input: Funding, fixed: readonly OrderCell[], outputs: Output[], witnesses: string[]) {
+function assemble(input: Funding, fixed: readonly OrderCell[], outputs: Output[], witnesses: string[], extraWitnesses: string[] = []) {
   const owner = ccc.Script.from(input.owner);
   const cells = [...fixed, ...input.wallet];
   if (!input.wallet.length || input.fee < 0n || input.wallet.some(cell => !owner.eq(cell.lock)) ||
@@ -152,9 +193,9 @@ function assemble(input: Funding, fixed: readonly OrderCell[], outputs: Output[]
   const tx = ccc.Transaction.from({ cellDeps: [...input.deps],
     inputs: cells.map(cell => ({ previousOutput: cell.outPoint, since: "0x0" })),
     outputs: outputs.map(({ data: _data, ...output }) => output), outputsData: outputs.map(output => output.data),
-    witnesses: [...witnesses, ...input.wallet.map(() => "0x")],
+    witnesses: [...witnesses, ...input.wallet.map(() => "0x"), ...extraWitnesses],
   });
-  return { tx, inputs: cells, walletIndex: fixed.length, fee: input.fee };
+  return { tx, inputs: cells, walletIndex: fixed.length, fee: input.fee, openings: outputs.map(output => output.opening) };
 }
 
 function tokenOutput(outputs: Output[], lock: ccc.ScriptLike, type: ccc.ScriptLike, amount: bigint) {
@@ -185,21 +226,22 @@ function balanceAssets(wallet: readonly OrderCell[], movements: Map<string, { ty
 }
 
 export function buildFundedOrder(input: Funding & { codeHash: string; type: ccc.ScriptLike; side: Terms["side"];
-  quantity: bigint; quote: bigint; deposit?: bigint }) {
+  quantity: bigint; quote: bigint; deposit?: bigint; compact?: boolean }) {
   plainTokenProfile(input.type);
   const { type, side, quantity, quote, owner } = input;
   if (quantity <= 0n || quote <= 0n) throw Error("Order quantity and total quote must be positive");
   const maker = ccc.Script.from(owner).hash(), asset = ccc.Script.from(type).hash();
-  const lock = orderLock(input.codeHash, { side, maker, asset, total: quantity, remaining: quantity, quote, parent: null, slot: 0n });
+  const opening = orderOpening({ side, maker, asset, total: quantity, remaining: quantity, quote, parent: null, slot: 0n });
+  const lock = committedLock(input.codeHash, opening, !!input.compact);
   const ask = side === "ask";
   const escrowType = ask ? type : undefined;
   const data = ask ? `0x${le(quantity, 16)}` : "0x";
   const deposit = input.deposit ?? occupied(lock, type, `0x${le(quantity, 16)}`);
   if (deposit < 0n || (ask && deposit + quote > MAX_CAPACITY)) throw Error("Order deposit cannot cover settlement");
-  const outputs: Output[] = [{ lock, type: escrowType, data, capacity: deposit + (ask ? 0n : quote) }];
+  const outputs: Output[] = [{ lock, opening: input.compact ? opening : undefined, type: escrowType, data, capacity: deposit + (ask ? 0n : quote) }];
   const movements = new Map([[asset, { type, amount: ask ? -quantity : 0n }]]);
   balanceAssets(input.wallet, movements, outputs, owner);
-  return assemble(input, [], outputs, []);
+  return assemble(input, [], outputs, [], input.compact ? [`0x42324f52${opening.slice(2)}`] : []);
 }
 
 export function buildFundedSweep(input: Funding & { codeHash: string;
@@ -209,17 +251,23 @@ export function buildFundedSweep(input: Funding & { codeHash: string;
   const movements = new Map<string, { type: ccc.ScriptLike; amount: bigint }>();
   const quotes = input.fills.map(({ cell, type, quantity }) => {
     const quote = quoteFundedOrder(cell, input.codeHash, type, quantity);
+    const { compact, opening } = verifiedOpening(cell, input.codeHash);
     const { order, terminal, paymentCapacity, paymentType, paymentData, successorCapacity } = quote;
     const payment = paymentCapacity ? BigInt(outputs.length) : NO_SUCCESSOR;
-    if (paymentCapacity) outputs.push({ lock: receiptLock(input.codeHash, order.maker, cell.outPoint, Number(payment)),
-      type: paymentType, data: paymentData, capacity: paymentCapacity });
+    if (paymentCapacity) {
+      const receipt = receiptOpening(order.maker, cell.outPoint, payment);
+      outputs.push({ lock: committedLock(input.codeHash, receipt, compact), opening: compact ? receipt : undefined,
+        type: paymentType, data: paymentData, capacity: paymentCapacity });
+    }
     const successor = terminal ? NO_SUCCESSOR : BigInt(outputs.length);
     if (!terminal) {
       const remaining = order.remaining - quantity;
-      outputs.push({ lock: orderLock(input.codeHash, { ...order, remaining, parent: cell.outPoint, slot: successor }),
+      const next = orderOpening({ ...order, remaining, parent: cell.outPoint, slot: successor });
+      outputs.push({ lock: committedLock(input.codeHash, next, compact), opening: compact ? next : undefined,
         type, data: `0x${le(order.side === "ask" ? remaining : order.total - remaining, 16)}`, capacity: successorCapacity });
     }
-    witnesses.push(ccc.WitnessArgs.from({ lock: `0x00${le(quantity, 16)}${le(payment, 4)}${le(successor, 4)}` }).toHex());
+    witnesses.push(ccc.WitnessArgs.from({ lock: `0x00${le(quantity, 16)}${le(payment, 4)}${le(successor, 4)}` +
+      (compact ? opening.slice(2) : "") }).toHex());
     const delta = order.side === "ask" ? quantity : -quantity;
     movements.set(order.asset, { type, amount: (movements.get(order.asset)?.amount ?? 0n) + delta });
     return quote;
@@ -232,12 +280,14 @@ export function buildFundedExit(input: Funding & { codeHash: string; recover: re
   if (!input.recover.length) throw Error("Exit requires an order or payment receipt");
   const maker = ccc.Script.from(input.owner).hash();
   const movements = new Map<string, { type: ccc.ScriptLike; amount: bigint }>();
+  const witnesses: string[] = [];
   for (const cell of input.recover) {
-    const lock = ccc.Script.from(cell.lock);
-    if (lock.codeHash !== input.codeHash || lock.hashType !== "data1" ||
-        !/^0x01(?:0[01][0-9a-f]{288}|02[0-9a-f]{144})$/.test(lock.args) || lock.args.slice(6, 70) !== digest(maker)) {
+    const { compact, opening } = verifiedOpening(cell, input.codeHash);
+    if (opening.slice(6, 70) !== digest(maker)) {
       throw Error("Exit requires the order or receipt owner");
     }
+    witnesses.push(ccc.WitnessArgs.from({ lock: `0x01${le(BigInt(input.recover.length), 4)}` +
+      (compact ? opening.slice(2) : "") }).toHex());
     if (cell.type) {
       const type = ccc.Script.from(cell.type), asset = type.hash();
       movements.set(asset, { type, amount: (movements.get(asset)?.amount ?? 0n) + tokenAmount(cell) });
@@ -245,6 +295,5 @@ export function buildFundedExit(input: Funding & { codeHash: string; recover: re
   }
   const outputs: Output[] = [];
   balanceAssets(input.wallet, movements, outputs, input.owner);
-  const witness = ccc.WitnessArgs.from({ lock: `0x01${le(BigInt(input.recover.length), 4)}` }).toHex();
-  return assemble(input, input.recover, outputs, input.recover.map(() => witness));
+  return assemble(input, input.recover, outputs, witnesses);
 }

@@ -4,7 +4,7 @@ enum {
   SCRIPT_HEADER = 53, OWNER = 2, ASSET = 34, TOTAL = 66, REMAINING = 82,
   PRICE = 98, PARENT = 106, SLOT = 142, ORDER_ARGS = 146,
   RECEIPT_PARENT = 34, RECEIPT_SLOT = 70, RECEIPT_ARGS = 74,
-  ASK = 0, BID = 1, RECEIPT = 2, VERSION = 1,
+  ASK = 0, BID = 1, RECEIPT = 2, VERSION = 1, COMPACT = 2, COMPACT_ARGS = 34,
 };
 
 static const uint8_t xudt_data[] = {
@@ -117,6 +117,23 @@ static int matching_lock(uint32_t output, const uint8_t *expected, uint64_t size
   return !field(lock, size, output, CKB_SOURCE_OUTPUT, CKB_CELL_FIELD_LOCK) && !memcmp(lock, expected, size);
 }
 
+static void commitment(const uint8_t *opening, size_t size, uint8_t hash[32]) {
+  blake2b_state state;
+  blake2b_init(&state, 32);
+  blake2b_update(&state, opening, size);
+  blake2b_final(&state, hash, 32);
+}
+
+static int matching_output(uint32_t output, const uint8_t *script, uint32_t length, int compact) {
+  if (!compact) return matching_lock(output, script, SCRIPT_HEADER + length);
+  uint8_t encoded[SCRIPT_HEADER + COMPACT_ARGS];
+  memcpy(encoded, script, SCRIPT_HEADER + 2);
+  set_args_length(encoded, COMPACT_ARGS);
+  encoded[SCRIPT_HEADER] = COMPACT;
+  commitment(script + SCRIPT_HEADER, length, encoded + SCRIPT_HEADER + 2);
+  return matching_lock(output, encoded, sizeof(encoded));
+}
+
 static int output_amount(uint32_t index, const uint8_t *asset, __uint128_t amount) {
   uint8_t data[16];
   return type_is(index, CKB_SOURCE_OUTPUT, asset) && !bytes(data, 16, index, CKB_SOURCE_OUTPUT) &&
@@ -129,7 +146,9 @@ static int empty_output(uint32_t index) {
 
 static int spend(uint8_t *script, size_t index) {
   uint8_t *args = script + SCRIPT_HEADER;
-  uint8_t witness_args[20 + 25];
+  const int compact = args[0] == COMPACT;
+  const size_t opening_size = args[1] == RECEIPT ? RECEIPT_ARGS : ORDER_ARGS;
+  uint8_t witness_args[20 + 25 + ORDER_ARGS];
   uint64_t size = sizeof(witness_args);
   if (ckb_load_witness(witness_args, &size, 0, index, CKB_SOURCE_INPUT) || size < 20 ||
       size > sizeof(witness_args) || read_index(witness_args) != size || read_index(witness_args + 4) != 16 ||
@@ -137,6 +156,16 @@ static int spend(uint8_t *script, size_t index) {
       read_index(witness_args + 16) != size - 20) return 2;
   const uint8_t *witness = witness_args + 20;
   size -= 20;
+  if (compact) {
+    if (size != 5 + opening_size && size != 25 + opening_size) return 14;
+    size -= opening_size;
+    const uint8_t *opening = witness + size;
+    uint8_t hash[32];
+    commitment(opening, opening_size, hash);
+    if (opening[0] != VERSION || opening[1] != args[1] || memcmp(hash, args + 2, 32)) return 14;
+    memcpy(args, opening, opening_size);
+    set_args_length(script, opening_size);
+  }
   // The chosen maker lock runs as a separate input group and authorizes this spend.
   if (size == 5 && witness[0] == 1) {
     const uint32_t authorizer = read_index(witness + 1);
@@ -193,7 +222,7 @@ static int spend(uint8_t *script, size_t index) {
     const __uint128_t due = ask ? (__uint128_t)capacity + gross : terminal ? deposit : 0;
     uint64_t payment_capacity;
     if (phase2_capacity(payment, CKB_SOURCE_OUTPUT, &payment_capacity) ||
-        payment_capacity < due || !matching_lock(payment, receipt, sizeof(receipt))) return 11;
+        payment_capacity < due || !matching_output(payment, receipt, RECEIPT_ARGS, compact)) return 11;
     if (terminal) return 0;
   }
 
@@ -202,7 +231,7 @@ static int spend(uint8_t *script, size_t index) {
   memcpy(args + PARENT, parent, sizeof(parent));
   memcpy(args + SLOT, &successor, 4);
   uint64_t successor_capacity;
-  if (!matching_lock(successor, script, SCRIPT_HEADER + ORDER_ARGS) ||
+  if (!matching_output(successor, script, ORDER_ARGS, compact) ||
       phase2_capacity(successor, CKB_SOURCE_OUTPUT, &successor_capacity) ||
       successor_capacity != (ask ? (__uint128_t)capacity + gross : capacity - gross)) return 12;
   return !ask || output_amount(successor, asset, next) ? 0 : 13;
@@ -211,11 +240,11 @@ static int spend(uint8_t *script, size_t index) {
 int main(void) {
   uint8_t script[SCRIPT_HEADER + ORDER_ARGS], self[32];
   uint64_t size = sizeof(script);
-  if (ckb_load_script(script, &size, 0) ||
-      (size != SCRIPT_HEADER + RECEIPT_ARGS && size != sizeof(script)) ||
-      script[48] != 2 || script[SCRIPT_HEADER] != VERSION) return 1;
+  if (ckb_load_script(script, &size, 0) || size < SCRIPT_HEADER + 2 || size > sizeof(script) || script[48] != 2) return 1;
+  const uint8_t version = script[SCRIPT_HEADER];
   const uint8_t mode = script[SCRIPT_HEADER + 1];
-  if (mode > RECEIPT || size != SCRIPT_HEADER + (mode == RECEIPT ? RECEIPT_ARGS : ORDER_ARGS)) return 1;
+  const size_t length = SCRIPT_HEADER + (version == COMPACT ? COMPACT_ARGS : mode == RECEIPT ? RECEIPT_ARGS : ORDER_ARGS);
+  if ((version != VERSION && version != COMPACT) || mode > RECEIPT || size != length) return 1;
   size = sizeof(self);
   if (ckb_load_script_hash(self, &size, 0) || size != sizeof(self)) return 1;
   for (size_t index = 0; ; index++) {
@@ -225,7 +254,6 @@ int main(void) {
     if (status) return 1;
     if (!memcmp(self, lock, sizeof(lock))) {
       uint8_t input_script[sizeof(script)];
-      const size_t length = SCRIPT_HEADER + (mode == RECEIPT ? RECEIPT_ARGS : ORDER_ARGS);
       memcpy(input_script, script, length);
       const int error = spend(input_script, index);
       if (error) return error;
