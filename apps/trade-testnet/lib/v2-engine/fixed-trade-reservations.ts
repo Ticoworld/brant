@@ -103,6 +103,17 @@ export function fixedTradeReservations(db: DatabaseSync) {
         return handle;
       });
     },
+    assertUnsigned(handle: Reservation, funding: readonly Point[]) {
+      const expected = new Set(funding.map(pointKey));
+      atomic(() => {
+        cleanup(Date.now());
+        const current = owned(handle);
+        const rows = db.prepare("SELECT point FROM phase2_trade_funding WHERE genesis=? AND review_id=?")
+          .all(handle.genesis, handle.id);
+        if (!current || current.submitted || expected.size !== funding.length || rows.length !== expected.size ||
+            rows.some(row => !expected.has(String(row.point)))) throw Error("Funding reservation expired or changed");
+      });
+    },
     markSubmitted(handle: Reservation) {
       atomic(() => {
         cleanup(Date.now());

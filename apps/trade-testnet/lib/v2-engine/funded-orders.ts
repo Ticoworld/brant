@@ -225,23 +225,32 @@ function balanceAssets(wallet: readonly OrderCell[], movements: Map<string, { ty
   }
 }
 
-export function buildFundedOrder(input: Funding & { codeHash: string; type: ccc.ScriptLike; side: Terms["side"];
-  quantity: bigint; quote: bigint; deposit?: bigint; compact?: boolean }) {
-  plainTokenProfile(input.type);
-  const { type, side, quantity, quote, owner } = input;
-  if (quantity <= 0n || quote <= 0n) throw Error("Order quantity and total quote must be positive");
-  const maker = ccc.Script.from(owner).hash(), asset = ccc.Script.from(type).hash();
-  const opening = orderOpening({ side, maker, asset, total: quantity, remaining: quantity, quote, parent: null, slot: 0n });
-  const lock = committedLock(input.codeHash, opening, !!input.compact);
-  const ask = side === "ask";
-  const escrowType = ask ? type : undefined;
-  const data = ask ? `0x${le(quantity, 16)}` : "0x";
-  const deposit = input.deposit ?? occupied(lock, type, `0x${le(quantity, 16)}`);
-  if (deposit < 0n || (ask && deposit + quote > MAX_CAPACITY)) throw Error("Order deposit cannot cover settlement");
-  const outputs: Output[] = [{ lock, opening: input.compact ? opening : undefined, type: escrowType, data, capacity: deposit + (ask ? 0n : quote) }];
-  const movements = new Map([[asset, { type, amount: ask ? -quantity : 0n }]]);
-  balanceAssets(input.wallet, movements, outputs, owner);
-  return assemble(input, [], outputs, [], input.compact ? [`0x42324f52${opening.slice(2)}`] : []);
+type NewOrder = { type: ccc.ScriptLike; side: Terms["side"]; quantity: bigint; quote: bigint; deposit?: bigint };
+
+export function buildFundedOrders(input: Funding & { codeHash: string; orders: readonly NewOrder[]; compact?: boolean }) {
+  if (!input.orders.length) throw Error("Publication needs at least one order");
+  const maker = ccc.Script.from(input.owner).hash(), openings: string[] = [];
+  const movements = new Map<string, { type: ccc.ScriptLike; amount: bigint }>();
+  const outputs: Output[] = input.orders.map(({ type, side, quantity, quote, deposit: supplied }, slot) => {
+    plainTokenProfile(type);
+    if (quantity <= 0n || quote <= 0n) throw Error("Order quantity and total quote must be positive");
+    const asset = ccc.Script.from(type).hash();
+    const opening = orderOpening({ side, maker, asset, total: quantity, remaining: quantity, quote, parent: null, slot: BigInt(slot) });
+    const lock = committedLock(input.codeHash, opening, !!input.compact);
+    const ask = side === "ask", tokenData = `0x${le(quantity, 16)}`;
+    const deposit = supplied ?? occupied(lock, type, tokenData);
+    if (deposit < 0n || (ask && deposit + quote > MAX_CAPACITY)) throw Error("Order deposit cannot cover settlement");
+    if (input.compact) openings.push(`0x42324f52${opening.slice(2)}`);
+    movements.set(asset, { type, amount: (movements.get(asset)?.amount ?? 0n) - (ask ? quantity : 0n) });
+    return { lock, opening: input.compact ? opening : undefined, type: ask ? type : undefined,
+      data: ask ? tokenData : "0x", capacity: deposit + (ask ? 0n : quote) };
+  });
+  balanceAssets(input.wallet, movements, outputs, input.owner);
+  return assemble(input, [], outputs, [], openings);
+}
+
+export function buildFundedOrder(input: Funding & NewOrder & { codeHash: string; compact?: boolean }) {
+  return buildFundedOrders({ ...input, orders: [input] });
 }
 
 export function buildFundedSweep(input: Funding & { codeHash: string;
@@ -297,3 +306,7 @@ export function buildFundedExit(input: Funding & { codeHash: string; recover: re
   balanceAssets(input.wallet, movements, outputs, input.owner);
   return assemble(input, input.recover, outputs, witnesses);
 }
+
+export { assemble as assembleFundedTransaction, balanceAssets as balanceFundedAssets, occupied as fundedOccupiedCapacity,
+  pointBytes as fundedPointBytes, le as fundedLE, read as readFundedLE, tokenAmount as fundedTokenAmount };
+export type { Funding as FundedWallet, Output as FundedOutput };

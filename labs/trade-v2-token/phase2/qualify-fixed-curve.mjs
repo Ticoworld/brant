@@ -10,6 +10,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { encodeFixedCurveTerms, fixedCurveReserve } from "../../../apps/trade-testnet/lib/v2-engine/fixed-curve.ts";
 import { decodeFixedCustodyLeaf, decodeFixedCustodyState, encodeFixedCustodyLeaf, encodeFixedCustodyState } from "../../../apps/trade-testnet/lib/v2-engine/fixed-custody.ts";
 import { qualifyMarket } from "./qualify-market.mjs";
+import { qualifyMakerVault } from "./qualify-maker-vault.mjs";
+import { settlementFeeDelta } from "../../../apps/trade-testnet/lib/v2-engine/settlement-fee-math.ts";
 
 const require = createRequire(import.meta.url);
 const native = require("../../rebuild/native/src/lib.cjs");
@@ -20,6 +22,9 @@ const probeBinary = readFileSync(probePath);
 const probeHash = native.hash(probeBinary);
 const marketBuildDir = process.env.BRANT_PHASE2_MARKET_BUILD;
 const fundedOrderPath = process.env.BRANT_PHASE22_ORDER_BINARY;
+const makerVaultPath = process.env.BRANT_PHASE22_VAULT_BINARY;
+const baselineOrderPath = process.env.BRANT_PHASE22_BASELINE_BINARY;
+const communityPath = process.env.BRANT_PHASE22_COMMUNITY_BINARY;
 const joyArchive = process.env.BRANT_ISOLATED_JOYID_ARCHIVE;
 if (marketBuildDir && !smtTool) throw Error("The market qualification requires the Phase 2 SMT tool");
 const evidenceRoot = process.env.BRANT_PHASE2_EVIDENCE_ROOT ?? tmpdir();
@@ -48,6 +53,9 @@ execFileSync(process.execPath, [join(native.ROOT, "src/setup.cjs"), chain], {
 const spec = join(chain, "specs/dev.toml");
 const binaries = { fixed_curve_probe: probeBinary };
 if (fundedOrderPath) binaries.funded_order = readFileSync(fundedOrderPath);
+if (makerVaultPath) binaries.maker_vault = readFileSync(makerVaultPath);
+if (baselineOrderPath) binaries.baseline_order = readFileSync(baselineOrderPath);
+if (communityPath) binaries.community_registration = readFileSync(communityPath);
 if (process.env.BRANT_PHASE22_SUDT_BINARY) {
   binaries.sudt = readFileSync(process.env.BRANT_PHASE22_SUDT_BINARY);
   assert.equal(native.hash(binaries.sudt), "0xe1e354d6d643ad42724d40967e334984534e0367405c5ae42a9d7d63d77df419");
@@ -226,10 +234,13 @@ try {
   for (let i = 0; i < 12; i++) await rpc("generate_block");
   const probeCapacity = 100n * UNIT;
   const custodyCases = smtTool ? custodyProofs(genesis.header.hash) : [];
-  const probeOutputs = Array.from({ length: 1 + custodyCases.length }, () => output(probeCapacity, probeLock));
+  const feeProbe = process.env.BRANT_PHASE22_FEE_PROBE === "1";
+  const probeOutputs = Array.from({ length: 1 + custodyCases.length + Number(feeProbe) + Number(Boolean(communityPath)) },
+    () => output(probeCapacity, probeLock));
+  const registrationFunding = communityPath ? 800n * UNIT : 0n;
+  const marketFunding = initial.capacity - probeCapacity * BigInt(probeOutputs.length) - registrationFunding - fee;
   const create = transaction(initial, [secp], [
-    ...probeOutputs,
-    output(initial.capacity - probeCapacity * BigInt(probeOutputs.length) - fee, locks[0]),
+    ...probeOutputs, ...(communityPath ? [output(registrationFunding, locks[0])] : []), output(marketFunding, locks[0]),
   ]);
   create.witnesses = signGroup(keys[0], U.rawTransactionToHash(create), [{ lock: "", inputType: "", outputType: "" }]);
   const created = await commit(create);
@@ -259,7 +270,74 @@ try {
     custody.push({ checked, report: sample.report });
     console.log(`Custody proof for operation ${sample.report.operation} committed: ${checked.txHash} (${BigInt(checked.cycles)} cycles)`);
   }
-  let market;
+  let fees;
+  if (feeProbe) {
+    const vectors = [];
+    for (const [rate, share, amounts] of [
+      [30n, 2000n, [1n, 332n, 1n, 1333n, 2_500_000_325n, 1_250_000_300n]],
+      [75n, 3500n, [1n, 133n, 400n, 25_600_130_816n]],
+      [0n, 0n, [maxCapacity]], [10_000n, 10_000n, [maxCapacity]],
+      [9_999n, 9_999n, [maxCapacity - 1n, 1n]],
+    ]) {
+      let feeCarry = 0n, communityCarry = 0n, totalFee = 0n, totalCommunity = 0n;
+      for (const amount of amounts) {
+        const delta = settlementFeeDelta(amount, rate, share, feeCarry, communityCarry);
+        assert.equal(delta.platform + delta.community, delta.fee);
+        vectors.push({ amount, rate, share, feeCarry, communityCarry, delta });
+        ({ feeCarry, communityCarry } = delta);
+        totalFee += delta.fee;
+        totalCommunity += delta.community;
+      }
+      const whole = settlementFeeDelta(amounts.reduce((total, amount) => total + amount, 0n), rate, share, 0n, 0n);
+      assert.deepEqual([totalFee, totalCommunity, feeCarry, communityCarry],
+        [whole.fee, whole.community, whole.feeCarry, whole.communityCarry]);
+    }
+    const packed = hx(Buffer.concat([Buffer.from([3]), ...vectors.map(({ amount, rate, share, feeCarry, communityCarry, delta }) =>
+      Buffer.concat([le(amount), le(rate, 2), le(share, 2), le(feeCarry, 2), le(communityCarry, 2),
+        le(delta.platform), le(delta.community), le(delta.feeCarry, 2), le(delta.communityCarry, 2)]))]));
+    const spend = transaction(fund(point(created.txHash, 1 + custodyCases.length), probeCapacity), [probeDep],
+      [output(probeCapacity - fee, locks[0])], packed);
+    const malformed = Buffer.from(b(packed));
+    malformed[17] ^= 1;
+    await assert.rejects(rpc("estimate_cycles", [snake({ ...spend, witnesses: [hx(malformed)] })]), error => error.message.includes(".html#31"));
+    fees = { vectors, checked: await commit(spend) };
+    console.log(`Settlement fee vectors committed: ${fees.checked.txHash} (${vectors.length} cases)`);
+  }
+  let registration;
+  if (communityPath) {
+    const codeHash = hash(binaries.community_registration);
+    const codeIndex = genesisCellbase.outputs_data.findIndex(data => hash(b(data)) === codeHash);
+    assert(codeIndex >= 0, "Missing isolated community executable");
+    const dependency = { outPoint: point(genesisCellbase.hash, codeIndex), depType: "code" };
+    const fundingPoint = point(created.txHash, probeOutputs.length);
+    const id = hash(Buffer.concat([b(fundingPoint.txHash), le(fundingPoint.index, 4), le(0)]));
+    const owner = locks[0], recipient = U.scriptToHash(locks[2]);
+    function publish(lock) {
+      const type = { codeHash, hashType: "data1", args: U.scriptToHash(lock) + id.slice(2) };
+      const tx = transaction(fund(fundingPoint, registrationFunding), [secp, dependency], [
+        { lock, type, capacity: hex(190n * UNIT) }, output(registrationFunding - 190n * UNIT - fee, owner),
+      ]);
+      tx.outputsData[0] = recipient;
+      tx.witnesses = signGroup(keys[0], U.rawTransactionToHash(tx), [{ lock: "", inputType: "", outputType: "" }]);
+      return tx;
+    }
+    await assert.rejects(rpc("estimate_cycles", [snake(publish(locks[1]))]), error => error.message.includes(`${codeHash.slice(2)}.html#42`));
+    const authorized = await commit(publish(owner));
+    const record = { outPoint: point(authorized.txHash, 0), depType: "code" };
+    const check = transaction(fund(point(created.txHash, probeOutputs.length - 1), probeCapacity), [probeDep, record],
+      [output(probeCapacity - fee, owner)], hx(Buffer.concat([Buffer.from([4]), b(codeHash), b(recipient), le(1, 4)])));
+    const wrong = b(check.witnesses[0]);
+    wrong[33] ^= 1;
+    await assert.rejects(rpc("estimate_cycles", [snake({ ...check, witnesses: [hx(wrong)] })]), error => error.message.includes(".html#32"));
+    const verified = await commit(check);
+    const revoke = transaction(fund(record.outPoint, 190n * UNIT), [secp, dependency], [output(190n * UNIT - fee, owner)]);
+    revoke.witnesses = signGroup(keys[0], U.rawTransactionToHash(revoke), [{ lock: "", inputType: "", outputType: "" }]);
+    const revoked = await commit(revoke);
+    assert.notEqual((await rpc("get_live_cell", [snake(record.outPoint), true])).status, "live");
+    registration = { codeHash, authorized, verified, revoked };
+    console.log(`Community registration: ${authorized.txHash}; authenticated lookup: ${verified.txHash}; revocation: ${revoked.txHash}`);
+  }
+  let market, vault;
   if (marketBuildDir) {
     const lookupCode = bytes => {
       const codeHash = hash(bytes);
@@ -271,7 +349,7 @@ try {
       };
     };
     market = await qualifyMarket({
-      mintFunding: fund(point(created.txHash, probeOutputs.length), initial.capacity - probeCapacity * BigInt(probeOutputs.length) - fee),
+      mintFunding: fund(point(created.txHash, probeOutputs.length + Number(Boolean(communityPath))), marketFunding),
       secp, genesisHash: genesis.header.hash, commit, rpc, smtTool, indexerReady, rpcAddress, settleCompetingTrades,
       reservationPath: join(evidence, "funding.sqlite"), qualifyJoyId: Boolean(joyArchive),
       restart: async () => {
@@ -303,8 +381,46 @@ try {
     if (market.walletClaim) console.log(`Phase 2 fee claims: ${market.claim.txHash}, ${market.walletClaim.txHash}`);
     if (market.race) console.log(`Mixed-profile winner: ${market.race.hashes[market.race.winner]}; refreshed fill: ${market.race.retry.txHash}`);
     if (market.joy) console.log(`JoyID fixture Buy using ${market.joy.fundedCells} cells: ${market.joy.bought.txHash}; Sell: ${market.joy.sold.txHash}; withdrawal: ${market.joy.withdrawn.txHash}`);
+    if (binaries.maker_vault) {
+      const executable = lookupCode(binaries.maker_vault);
+      const token = lookupCode(readFileSync(join(native.ROOT, "vendor/ickb/build/release/xudt")));
+      const sharedDependency = outPoint => {
+        const transaction = genesis.transactions.find(tx => tx.hash === outPoint.txHash);
+        const at = Number(BigInt(outPoint.index));
+        const output = transaction.outputs[at];
+        const data = transaction.outputs_data[at];
+        return { outPoint, capacity: output.capacity, occupied: native.occupied({ ...native.camel(output), data }), bytes: b(data).length };
+      };
+      const groupData = b(genesis.transactions[1].outputs_data[Number(BigInt(secp.outPoint.index))]);
+      const groupEntries = Array.from({ length: groupData.readUInt32LE(0) }, (_, index) => {
+        const offset = 4 + index * 36;
+        return sharedDependency(point(hx(groupData.subarray(offset, offset + 32)), groupData.readUInt32LE(offset + 32)));
+      });
+      const orderModes = [["compact", binaries.funded_order], ["baseline", binaries.baseline_order]].flatMap(([name, binary]) => {
+        if (!binary) return [];
+        const code = lookupCode(binary);
+        return [{ name, codeHash: code.script.codeHash, deps: [secp, token.dep, code.dep], bytes: binary.length,
+          sharedCode: sharedDependency(code.dep.outPoint) }];
+      });
+      const index = genesisCellbase.outputs.findIndex(({ lock }) => lock.args === locks[2].args &&
+        lock.code_hash === locks[2].codeHash && lock.hash_type === locks[2].hashType);
+      assert(index >= 0, "Independent vault funding unavailable");
+      vault = await qualifyMakerVault({ funding: fund(point(genesisCellbase.hash, index), BigInt(genesisCellbase.outputs[index].capacity)),
+        deps: [secp, token.dep, executable.dep], codeHash: executable.script.codeHash, tokenCode: token.script,
+        genesis: genesis.header.hash, rpc, commit, indexerReady, orderModes,
+        sharedCode: sharedDependency(executable.dep.outPoint),
+        commonDependencies: [sharedDependency(token.dep.outPoint), sharedDependency(secp.outPoint), ...groupEntries],
+        restart: async () => {
+          await stopNode();
+          node = startNode();
+          assert.equal((await readGenesis()).header.hash, genesis.header.hash);
+          await indexerReady();
+        },
+      });
+      for (const run of vault.results) console.log(`Vault filled ${run.levels} levels in ${run.fill.transaction.hash} (${BigInt(run.cycleEstimate)} cycles, ${run.signedBytes} bytes)`);
+    }
   }
-  const result = { genesis: genesis.header.hash, probeHash, created, committed, vectors, custody, market };
+  const result = { genesis: genesis.header.hash, probeHash, created, committed, vectors, custody, market, vault, fees, registration };
   native.write(join(evidence, "qualification.json"), result);
   console.log(`${vectors.length} reserve vectors committed on isolated CKB: ${committed.txHash} (${BigInt(committed.cycles)} cycles)`);
 } finally {

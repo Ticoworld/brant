@@ -144,6 +144,7 @@ static int empty_output(uint32_t index) {
   return plain(index, CKB_SOURCE_OUTPUT) && !bytes(NULL, 0, index, CKB_SOURCE_OUTPUT);
 }
 
+#ifndef BRANT_ORDER_HELPERS_ONLY
 static int spend(uint8_t *script, size_t index) {
   uint8_t *args = script + SCRIPT_HEADER;
   const int compact = args[0] == COMPACT;
@@ -260,3 +261,4 @@ int main(void) {
     }
   }
 }
+#endif

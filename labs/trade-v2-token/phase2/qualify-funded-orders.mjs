@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
+import { DatabaseSync } from "node:sqlite";
 import { buildFundedOrder, buildFundedSweep, buildFundedExit } from "../../../apps/trade-testnet/lib/v2-engine/funded-orders.ts";
 import { discoverFundedDepth, recoverFundedOrder } from "../../../apps/trade-testnet/lib/v2-engine/funded-order-recovery.ts";
-import { signFundedOrderReview } from "../../../apps/trade-testnet/lib/v2-engine/funded-order-review.ts";
+import { reserveFundedOrderReview, signFundedOrderReview } from "../../../apps/trade-testnet/lib/v2-engine/funded-order-review.ts";
+import { fixedTradeReservations } from "../../../apps/trade-testnet/lib/v2-engine/fixed-trade-reservations.ts";
 
 const require = createRequire(import.meta.url);
 const { U, b, hex, hx, keys, le, locks, snake, UNIT } = require("../../rebuild/native/src/lib.cjs");
@@ -11,11 +13,11 @@ const { ccc } = require("../../rebuild/native/node_modules/@ckb-ccc/core");
 
 export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, genesisHash, commit, rpc,
   restart, indexerReady, settleCompetingTrades, nativeTx, sign, committedCell, brantToken, wallet, walletKey,
-  orderTakerSigner, makerSigner }) {
+  orderTakerSigner, orderTakerDeps, makerSigner, orderReservationPath }) {
   const fee = 10_000n;
   const { codeHash } = chainCodes.fundedOrder.script;
   const deps = [secp, chainCodes.xudt.dep, chainCodes.fundedOrder.dep, ...(chainCodes.sudt ? [chainCodes.sudt.dep] : []),
-    ...(orderTakerSigner ? [chainCodes.omni.dep] : [])];
+    ...orderTakerDeps];
   const issuer = locks[1], taker = orderTakerSigner ? (await orderTakerSigner.getRecommendedAddressObj()).script : locks[2];
   const feeRate = BigInt((await rpc("tx_pool_info")).min_fee_rate);
   const type = { ...(chainCodes.sudt ?? chainCodes.xudt).script, args: U.scriptToHash(issuer) };
@@ -39,8 +41,8 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
     return signer ? nativeTx(await signFundedOrderReview(signer, build, { owner, genesis: genesisHash, feeRate })) :
       sign(nativeTx(build.tx), build.walletIndex, build.inputs.length - build.walletIndex, key);
   };
-  const measure = async (build, key) => {
-    const approved = await signed(build, key);
+  const measure = async (build, key, approved) => {
+    approved ??= await signed(build, key);
     const receipt = await commit(approved);
     const tx = nativeTx(build.tx);
     const cells = tx.outputs.map((output, index) => ({ ...committedCell(receipt, output, index, tx.outputsData[index]),
@@ -79,9 +81,38 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
     ? ccc.WitnessArgs.from({ lock: `0x01${hx(le(BigInt(build.walletIndex), 4)).slice(2)}` +
       (compact ? ask.cells[0].opening.slice(2) : "") }).toHex() : witness);
   const cancellationRejection = await rejectOrder({ ...unsigned, witnesses: unauthorized }, 3);
+  let openingRejection;
+  if (compact) {
+    const first = ccc.WitnessArgs.fromBytes(ccc.bytesFrom(unsigned.witnesses[0]));
+    const opening = Buffer.from(b(first.lock));
+    opening[27] ^= 1;
+    const witnesses = [ccc.WitnessArgs.from({ ...first, lock: hx(opening) }).toHex(), ...unsigned.witnesses.slice(1)];
+    openingRejection = await rejectOrder({ ...unsigned, witnesses }, 14);
+  }
   assert.throws(() => buildFundedSweep({ ...params, owner: taker, wallet: issuedCells.slice(0, 3),
     fills: [{ ...askFill, quantity: 0n }] }), /quantity/);
-  const swept = await measure(build, keys[2]);
+  let swept, persistentReservation = false;
+  if (orderTakerSigner) {
+    using db = new DatabaseSync(orderReservationPath);
+    const store = fixedTradeReservations(db);
+    const context = { owner: taker, genesis: genesisHash, feeRate };
+    const review = reserveFundedOrderReview(store, build, context);
+    assert.throws(() => reserveFundedOrderReview(store, build, context), /reserved/);
+    const approved = nativeTx(await review.sign(orderTakerSigner));
+    review.markSubmitted();
+    assert.throws(() => review.releaseUnsigned(), /canonical reconciliation/);
+    {
+      using reopened = new DatabaseSync(orderReservationPath);
+      const durable = fixedTradeReservations(reopened);
+      const scope = { genesis: genesisHash, owner: ccc.Script.from(taker).hash() };
+      assert.equal(durable.points(scope).size, 3);
+      assert.equal(await durable.reconcile(review.handle, rpc), false);
+      swept = await measure(build, keys[2], approved);
+      assert.equal(await durable.reconcile(review.handle, rpc), true);
+      assert.equal(durable.points(scope).size, 0);
+    }
+    persistentReservation = true;
+  } else swept = await measure(build, keys[2]);
   const makerCapacity = ask.cells[0].capacity + bid.cells[0].capacity + bid.cells.at(-1).capacity;
   assert.equal(swept.cells[0].capacity, ask.cells[0].capacity + build.quotes[0].gross);
   assert.equal(build.quotes[0].sponsoredCapacity + build.quotes[1].sponsoredCapacity, 0n);
@@ -177,8 +208,9 @@ export async function qualifyFundedOrders({ orderFunding, secp, chainCodes, gene
   const race = await settleCompetingTrades(await signed(raceCancel, walletKey), await signed(raceFill, keys[2]));
   assert.equal(race.receipts.filter(record => record?.tx_status.status === "committed").length, 1);
   return { issued, ask, bid, swept, cancelled, partialExit, newBid, race, concurrent, paymentRejection, capacityRejection,
-    assetRejection, cancellationRejection, recoveryMilliseconds,
-    compact, takerProfile: orderTakerSigner ? "OmniLock" : "secp256k1", depth: depth.entries.length,
+    assetRejection, cancellationRejection, openingRejection, recoveryMilliseconds,
+    compact, takerProfile: orderTakerSigner?.signType === ccc.SignerSignType.JoyId ? "JoyID" : orderTakerSigner ? "OmniLock" : "secp256k1",
+    persistentReservation, depth: depth.entries.length,
     askQuantity, bidQuantity, fill: build.quotes.map(quote => ({ gross: quote.gross, deposit: quote.deposit,
       sponsoredCapacity: quote.sponsoredCapacity, retainedCapacity: quote.retainedCapacity,
       retainedTokens: quote.retainedTokens, quantity: quote.quantity })) };

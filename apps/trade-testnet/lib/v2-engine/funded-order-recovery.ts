@@ -187,3 +187,7 @@ export async function discoverFundedDepth(rpc: Rpc, request: { genesis: string; 
   if (tip?.hash !== start.hash) throw Error("Chain advanced during depth discovery");
   return { entries, cursor: page.objects.length ? page.last_cursor as string : undefined, tip: start.hash as string };
 }
+
+export { canonicalTransaction as canonicalFundedTransaction, findSpender as findFundedSpender,
+  outputOf as fundedOutputOf, rpcPoint as fundedRpcPoint };
+export type { Rpc as FundedRpc };

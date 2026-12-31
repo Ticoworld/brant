@@ -271,7 +271,7 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
     assert.equal(afterClaims.fees.state.accrued[0], afterExit.fees.state.accrued[0]);
     assert.equal(accruedFixedFees(afterClaims.fees.state) + amount + 1n, marketFees);
   }
-  let race, orderTakerSigner;
+  let race, orderTakerSigner, orderTakerDeps = [];
   if (chainCodes.omni) {
     const evm = Wallet.createRandom();
     class NativeOmniSigner extends ccc.SignerEvm {
@@ -281,6 +281,7 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
     }
     const omni = new NativeOmniSigner(new FixtureClient({ url: rpcAddress, fallbacks: [] }));
     orderTakerSigner = omni;
+    orderTakerDeps = [chainCodes.omni.dep];
     const omniOwner = (await omni.getRecommendedAddressObj()).script;
     const omniFunding = {
       version: "0x0", headerDeps: [], cellDeps: [secp], witnesses: ["0x"],
@@ -363,6 +364,10 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
           { lock: joyOwner, coordinates }, async digest => assertion(digest), origin);
       },
     };
+    if (process.env.BRANT_PHASE22_JOYID === "1") {
+      orderTakerSigner = joySigner;
+      orderTakerDeps = verifiedJoy.dependencies.map(({ outPoint, depType }) => ({ outPoint, depType }));
+    }
     const joyFunding = {
       version: "0x0", headerDeps: [], cellDeps: [secp], witnesses: ["0x"],
       inputs: [{ previousOutput: issuerChange.outPoint, since: "0x0" }],
@@ -439,7 +444,8 @@ export async function qualifyMarket({ mintFunding, secp, chainCodes, genesisHash
   const fundedOrders = orderFunding ? await qualifyFundedOrders({ orderFunding, secp, chainCodes, genesisHash,
     commit, rpc, restart, indexerReady, settleCompetingTrades, nativeTx, sign, committedCell,
     brantToken: committedCell(withdrawn, withdrawal.tx.outputs[2], 2, withdrawal.tx.outputsData[2]),
-    wallet, walletKey, orderTakerSigner, makerSigner: signer }) : undefined;
+    wallet, walletKey, orderTakerSigner, orderTakerDeps, makerSigner: signer,
+    orderReservationPath: `${reservationPath}.orders` }) : undefined;
   return { terms, domain, minted, bought, sold, withdrawn, fundedOrders,
     zeroGrossBuy, zeroGrossSell, seedQuantity, boughtAmount, soldAmount, withdrawnAmount: outstanding, buyGross: buy.gross, sellGross: sell.gross,
     withdrawalTokenCapacity: withdrawal.tokenCapacity, buyNetworkFee: buy.fee, sellNetworkFee: sell.fee, feeRate,

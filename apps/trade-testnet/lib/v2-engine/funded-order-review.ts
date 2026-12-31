@@ -1,10 +1,33 @@
 import { ccc } from "@ckb-ccc/core";
 import { signExchangeReview } from "./exchange-wallet.ts";
 import type { OrderCell } from "./funded-orders.ts";
+import type { fixedTradeReservations } from "./fixed-trade-reservations.ts";
 
-export async function signFundedOrderReview(signer: ccc.Signer, review: {
+type Review = {
   tx: ccc.Transaction; inputs: readonly OrderCell[]; walletIndex: number; fee: bigint;
-}, context: { owner: ccc.ScriptLike; genesis: string; feeRate: bigint; verifyReservations?: () => Promise<void> }) {
+};
+type ReviewContext = { owner: ccc.ScriptLike; genesis: string; feeRate: bigint; verifyReservations?: () => Promise<void> };
+type Reservations = ReturnType<typeof fixedTradeReservations>;
+
+export function reserveFundedOrderReview(store: Reservations, review: Review, context: ReviewContext) {
+  const scope = { genesis: context.genesis, owner: ccc.Script.from(context.owner).hash() };
+  const funding = review.inputs.slice(review.walletIndex).map(cell => cell.outPoint);
+  const handle = store.reserve(scope, review.tx.hash(), funding);
+  return {
+    handle,
+    async sign(signer: ccc.Signer) {
+      return signFundedOrderReview(signer, review, { ...context, verifyReservations: async () => {
+        if (review.tx.hash() !== handle.txHash) throw Error("Reserved transaction changed");
+        store.assertUnsigned(handle, funding);
+        await context.verifyReservations?.();
+      } });
+    },
+    markSubmitted: () => store.markSubmitted(handle),
+    releaseUnsigned: () => store.releaseUnsigned(handle),
+  };
+}
+
+export async function signFundedOrderReview(signer: ccc.Signer, review: Review, context: ReviewContext) {
   const { genesis, feeRate, verifyReservations } = context;
   const owner = ccc.Script.from(context.owner);
   const verifyLive = async () => {

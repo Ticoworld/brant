@@ -3,6 +3,8 @@
 #include "ckb_syscalls.h"
 #include "fixed_curve.h"
 #include "custody_transition.h"
+#include "settlement_fee_math.h"
+#include "community_registration.h"
 
 enum { VECTOR_LENGTH = BRANT_FIXED_CURVE_TERMS_LENGTH + 16 + 8, MAX_VECTORS = 32 };
 enum { CUSTODY_PROBE_HEADER = 1 + BRANT_CUSTODY_DOMAIN_LENGTH + 2 * BRANT_CUSTODY_CELL_LENGTH };
@@ -27,6 +29,22 @@ int main(void) {
     const int result = brant_custody_verify(domain, before, after,
       witness + CUSTODY_PROBE_HEADER, length - CUSTODY_PROBE_HEADER, &transition);
     return result ? 20 + result : 0;
+  }
+  if (witness[0] == 3) {
+    const size_t fee_vector = 36;
+    if (length < 1 + fee_vector || (length - 1) % fee_vector) return 30;
+    for (size_t offset = 1; offset < length; offset += fee_vector) {
+      const uint8_t *v = witness + offset;
+      settlement_fee_delta result;
+      if (settlement_fee(read_le(v, 8), read_le(v + 8, 2), read_le(v + 10, 2),
+          read_le(v + 12, 2), read_le(v + 14, 2), &result) ||
+          result.platform != read_le(v + 16, 8) || result.community != read_le(v + 24, 8) ||
+          result.fee_carry != read_le(v + 32, 2) || result.community_carry != read_le(v + 34, 2)) return 31;
+    }
+    return 0;
+  }
+  if (witness[0] == 4) {
+    return length == 69 && community_payout_is(witness + 1, (size_t)read_le(witness + 65, 4), witness + 33) ? 0 : 32;
   }
   if (length > VECTOR_LENGTH * MAX_VECTORS || length % VECTOR_LENGTH) return 10;
 

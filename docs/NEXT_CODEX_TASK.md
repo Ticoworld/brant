@@ -2,7 +2,7 @@
 
 This work order applies to the hosted P1.4 external trial. The [P2.1 work order](BRANT_P2_1_WORK_ORDER.md) governs engineering on `codex/brant-phase-2`.
 
-The Phase 2 branch also has an [isolated P2.2 funded order checkpoint](BRANT_P2_2_CHECKPOINT.md) authorized from `6c10505`. The checkpoint records its qualification scope and open P2.2 work before P2.3.
+The Phase 2 branch has an [isolated P2.2 funded order checkpoint](BRANT_P2_2_CHECKPOINT.md) authorized from `6c10505` and a [compact order and Maker Vault continuation](BRANT_P2_2_CAPITAL.md) from `d3a752b`. Complete secondary fee custody and launch-market referral wiring before closing P2.2 or advancing to P2.3.
 
 P1.1 / WO2 and P1.2 / TP03 are closed. The founder accepted combined baseline `1b4c613` on 2026-12-12. See the [milestones](BRANT_MILESTONES.md) and [release evidence](ui-redesign/QUALIFICATION.md).
 
