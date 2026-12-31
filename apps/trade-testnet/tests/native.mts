@@ -11,7 +11,7 @@ import {
   requirePublicApproval,
 } from "../lib/approval.ts";
 import { cccA } from "@ckb-ccc/core/advanced";
-import { chromium } from "playwright-core";
+import { chromium, type Route } from "playwright-core";
 import { ccc } from "@ckb-ccc/core";
 import * as M from "../lib/market.ts";
 const require = createRequire(import.meta.url),
@@ -19,7 +19,7 @@ const require = createRequire(import.meta.url),
   C = require("../../../labs/rebuild/native/src/lib.cjs");
 const root = path.resolve(import.meta.dirname, ".."),
   out = path.join(root, "evidence", "browser-native-" + Date.now());
-fs.mkdirSync(out, { recursive: true });
+fs.mkdirSync(path.dirname(out), { recursive: true });
 const e = new Engine("wo10-browser");
 fs.renameSync(e.out, out);
 e.out = out;
@@ -76,8 +76,9 @@ const cl = (c: any) => ({
       process.execPath,
       [
         root + "/node_modules/next/dist/bin/next",
-        "dev",
-        "--webpack",
+        ...(process.env.BRANT_CLAIMS_PRODUCTION_BUILD === "1" ? ["start"] : ["dev", "--webpack"]),
+        "--hostname",
+        "127.0.0.1",
         "--port",
         "3100",
       ],
@@ -87,6 +88,7 @@ const cl = (c: any) => ({
           ...process.env,
           NEXT_PUBLIC_LOCAL_FIXTURE: "1",
           NEXT_TELEMETRY_DISABLED: "1",
+          BRANT_LAUNCH_SQLITE_PATH: path.join(out, "fixture-launch.sqlite"),
         },
         stdio: ["ignore", log, log],
       },
@@ -98,11 +100,27 @@ const cl = (c: any) => ({
       await new Promise((r) => setTimeout(r, 500));
     }
     browser = await chromium.launch({
-      executablePath: "/usr/bin/chromium",
+      executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
       headless: true,
       args: ["--no-sandbox"],
     });
     const page = await browser.newPage();
+    let withholdAppHistory = false;
+    const appRpcMethods: string[] = [];
+    const fixtureRpc = M.httpRpc("http://127.0.0.1:19224");
+    await page.route("**/api/local-rpc", async (route: Route) => {
+      const { method, id, params } = route.request().postDataJSON();
+      assert(["get_blockchain_info", "get_block_hash", "get_block_by_number", "get_cells", "get_transaction",
+        "get_live_cell", "get_tip_header", "get_header"].includes(method));
+      appRpcMethods.push(method);
+      try {
+        const result = withholdAppHistory && method === "get_transaction" ?
+          { transaction: null, tx_status: { status: "unknown" } } : await fixtureRpc(method, params);
+        await route.fulfill({ json: { jsonrpc: "2.0", id, result } });
+      } catch (error) {
+        await route.fulfill({ json: { jsonrpc: "2.0", id, error: { code: -32000, message: String(error) } } });
+      }
+    });
     const errors: string[] = [];
     page.on("pageerror", (x: any) => {
       errors.push(String(x));
@@ -292,138 +310,32 @@ const cl = (c: any) => ({
       unavailable_history_excluded: withheld.failures.length,
       overview,
     });
-    // Actual application read-only journey over the committed private-chain state.
-    // No browser signer is injected. The manifest explicitly disables public signing.
-    const appPage = await browser.newPage();
-    let withholdAppHistory = false;
-    const appRpcMethods: string[] = [];
-    await appPage.route("**/pudge.json", (route: any) =>
-      route.fulfill({
-        json: { ...d, network: "pudge", publicSigningEnabled: false },
-      }),
-    );
-    await appPage.route("https://testnet.ckb.dev/**", async (route: any) => {
-      if (route.request().method() === "OPTIONS") {
-        await route.fulfill({
-          status: 204,
-          headers: {
-            "access-control-allow-origin": "*",
-            "access-control-allow-methods": "POST, OPTIONS",
-            "access-control-allow-headers": "content-type",
-          },
-        });
-        return;
-      }
-      const req = route.request().postDataJSON();
-      appRpcMethods.push(req.method);
-      assert(
-        [
-          "get_cells",
-          "get_live_cell",
-          "get_transaction",
-          "get_block_by_number",
-          "get_tip_header",
-        ].includes(req.method),
-        "Unexpected application RPC " + req.method,
-      );
-      let response;
-      try {
-        if (withholdAppHistory && req.method === "get_transaction")
-          response = { transaction: null, tx_status: { status: "unknown" } };
-        else if (
-          req.method === "get_cells" &&
-          req.params[0]?.script_type === "type"
-        ) {
-          const script = req.params[0].script;
-          response = {
-            objects:
-              script.code_hash === d.codeHash &&
-              (script.args === "0x" || script.args === initial.id)
-                ? [
-                    {
-                      out_point: point,
-                      output: liveMarket.cell.output,
-                      output_data: liveMarket.cell.data.content,
-                    },
-                  ]
-                : [],
-            last_cursor: "0x01",
-          };
-        } else response = await nativeRpc(req.method, req.params);
-        await route.fulfill({
-          headers: { "access-control-allow-origin": "*" },
-          json: { jsonrpc: "2.0", id: req.id, result: response },
-        });
-      } catch (err) {
-        await route.fulfill({
-          headers: { "access-control-allow-origin": "*" },
-          json: {
-            jsonrpc: "2.0",
-            id: req.id,
-            error: { code: -1, message: String(err) },
-          },
-        });
-      }
-    });
-    await appPage.goto("http://127.0.0.1:3100/");
-    await appPage
-      .getByRole("heading", { name: "Markets", exact: true })
-      .waitFor();
-    await appPage
-      .getByRole("button", { name: "Find markets", exact: true })
-      .click();
-    await appPage.getByRole("link", { name: /CKB-backed claims/ }).waitFor();
-    await appPage.getByRole("link", { name: /CKB-backed claims/ }).click();
-    await appPage
-      .getByRole("heading", { name: "CKB-backed claims", exact: true })
-      .waitFor();
-    assert(new URL(appPage.url()).pathname === "/market/" + initial.id);
-    assert.match(await appPage.locator(".market-ledger").innerText(), /0.25/);
-    assert.match(await appPage.locator(".market-ledger").innerText(), /0.05/);
-    await appPage
-      .getByRole("button", { name: "Open position 1", exact: true })
-      .click();
-    await appPage
-      .getByRole("region", { name: "Selected position", exact: true })
-      .waitFor();
-    assert.equal(
-      await appPage
-        .getByRole("button", { name: "Review redemption", exact: true })
-        .count(),
-      0,
-    );
-    await appPage.reload();
-    await appPage
-      .getByRole("region", { name: "Selected position", exact: true })
-      .waitFor();
-    assert.match(await appPage.locator(".market-ledger").innerText(), /0.2/);
-    assert(!(await appPage.locator("body").innerText()).includes(initial.id));
-    await appPage.screenshot({
-      path: out + "/actual-market-workspace.png",
-      fullPage: true,
-    });
+    // The claims workspace was retired from the product root. Exercise the
+    // same chain recovery after discarding the loaded document and its builder state.
+    const appPage = page;
+    const fixtureURL = "http://127.0.0.1:3100/fixture";
+    const browserRecover = async () => {
+      await appPage.waitForFunction(() => Boolean((window as any).tradeFixture));
+      return appPage.evaluate(async ({ deployment, id }: { deployment: typeof d; id: string }) => {
+        const M = (window as any).tradeFixture;
+        const recovered = await M.recover(M.httpRpc("/api/local-rpc"), deployment, id);
+        return { id: recovered.id, root: recovered.tree.root, records: JSON.parse(M.stringify(recovered.tree.records)) };
+      }, { deployment: d, id: initial.id });
+    };
+    assert.equal(appPage.url(), fixtureURL);
+    const firstRead = await browserRecover();
+    assert.equal(firstRead.id, initial.id);
+    assert.equal(firstRead.root, initial.root);
+    await appPage.reload({ waitUntil: "commit", timeout: 120_000 });
+    assert.deepEqual(await browserRecover(), firstRead);
     withholdAppHistory = true;
-    await appPage.getByRole("button", { name: "Refresh", exact: true }).click();
-    await appPage
-      .getByRole("heading", { name: "Market unavailable", exact: true })
-      .waitFor();
-    assert.equal(
-      await appPage
-        .getByRole("region", { name: "Selected position", exact: true })
-        .count(),
-      0,
-    );
-    save("actual-application-market-journey", {
-      qualification:
-        "Actual browser app over committed private CKB state with a controlled read-only RPC/indexer adapter and manifest. No external signer, Pudge transaction or production claim.",
-      url_path: "/market/" + initial.id,
-      discovery: "authenticated native state reconstructed",
-      reload_without_receipts: true,
-      withheld_history: "workspace blocked; no position actions",
-      public_signing_enabled: false,
-      rpc_methods: appRpcMethods,
+    await assert.rejects(browserRecover, /historical witness/);
+    assert(appRpcMethods.includes("get_transaction"));
+    save("claims-browser-canonical-recovery", {
+      fixtureURL, recovered: firstRead, reloadWithoutReceipts: true,
+      withheldHistoryRejected: true, rpcMethods: appRpcMethods,
     });
-    await appPage.close();
+    withholdAppHistory = false;
     // Next dev can refresh the builder tab when the dynamic app route is first compiled.
     // Restore from committed history, not an invented in-memory market.
     await page.waitForFunction(() => !!(window as any).tradeFixture);
@@ -621,7 +533,7 @@ const cl = (c: any) => ({
     await page.goto("http://127.0.0.1:3100");
     await page
       .locator("header")
-      .getByRole("button", { name: "Connect wallet", exact: true })
+      .getByRole("button", { name: /^connect wallet$/i })
       .waitFor({ timeout: 90000 });
     await page.screenshot({ path: out + "/app.png", fullPage: true });
     save("browser-result", {

@@ -1,0 +1,377 @@
+{
+  "status": "draft-unpublished",
+  "sourceBaseline": "24d99c4",
+  "genesis": "0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606",
+  "tip": {
+    "compact_target": "0x1d09a61e",
+    "dao": "0x6e3bb5012859df59c1c150ec1a952a00d77cffd96ea7d30a00331b5babb38909",
+    "epoch": "0x7080575003888",
+    "extra_hash": "0x3f6935c59bc04031cf5c9531070e3df1a63e2b8d561948d1ab16705455c6f23a",
+    "hash": "0x490a319fb7ef958ec053ee0446da7b493cb74f0ae55e958be39e8d999b9df11c",
+    "nonce": "0x38c2bd5abebc962ad46551865db36da",
+    "number": "0x167a8d9",
+    "parent_hash": "0x4d921055269cb10aa62365f2846fc2f173ee7531690f7314cb63e635a134f7cc",
+    "proposals_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "timestamp": "0x1a2cd58f52c",
+    "transactions_root": "0x9044ca2f786c66a10cbabfbea78fc331f46efd1c21b0269c9d7eb6cf1182fa62",
+    "version": "0x0"
+  },
+  "endpoint": "https://testnet.ckb.dev/",
+  "feeRate": "0x3e8",
+  "deps": {
+    "secp": {
+      "outPoint": {
+        "txHash": "0xf8de3bb47d055cdf460d93a2a6e1b05f7432f9777c8c474abf4eec1d4aee5d37",
+        "index": "0"
+      },
+      "depType": "depGroup",
+      "typeHash": null,
+      "dataHash": "0xf66ca3517241864672b7f47d093aec4d6d4d07824068993eacd728eb9078e236"
+    },
+    "secpMembers": [
+      {
+        "outPoint": {
+          "txHash": "0x8f8c79eb6671709633fe6a46de93c0fedc9c1b8a6527a18d3983879542635c9f",
+          "index": "3"
+        },
+        "depType": "code",
+        "typeHash": null,
+        "dataHash": "0x9799bee251b975b82c45a02154ce28cec89c5853ecc14d12b7b8cccfc19e0af4"
+      },
+      {
+        "outPoint": {
+          "txHash": "0x8f8c79eb6671709633fe6a46de93c0fedc9c1b8a6527a18d3983879542635c9f",
+          "index": "1"
+        },
+        "depType": "code",
+        "typeHash": "0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8",
+        "dataHash": "0x709f3fda12f561cfacf92273c57a98fede188a3f1a59b1f888d113f9cce08649"
+      }
+    ],
+    "omni": {
+      "outPoint": {
+        "txHash": "0xec18bf0d857c981c3d1f4e17999b9b90c484b303378e94de1a57b0872f5d4602",
+        "index": "0"
+      },
+      "depType": "code",
+      "typeHash": "0xf329effd1c475a2978453c8600e1eaf0bc2087ee093c3ee64cc96ec6847752cb",
+      "dataHash": "0x6b29b6f10346b43c540e53806ba88ba0fe3a0c3a29d7448ef555840c8f8318fa"
+    },
+    "joy": [
+      {
+        "dep": {
+          "outPoint": {
+            "txHash": "0x862537e61bfb73ce065ec7e7b3a5807d36cf2fdc9d41a215e265ddcfd51fcd8a",
+            "index": "0"
+          },
+          "depType": "code"
+        },
+        "typeHash": "0xd23761b364210735c19c60561d213fb3beae2fd6172743719eff6920e020baac",
+        "dataHash": "0x7821abbf9119f9accc9ba81c4f5d90b69afc4efeaf5886ecf31b2198b10806b7"
+      },
+      {
+        "dep": {
+          "outPoint": {
+            "txHash": "0x05836e21a7f08cc0eb9492ce457f22108ee9a1ce83487a5a44c5fd2c46068c30",
+            "index": "2"
+          },
+          "depType": "code"
+        },
+        "typeHash": "0x9a93803da5f8a3d11d47ca04b5a12109b840409febbf4a37c72aabb6a69c1bda",
+        "dataHash": "0x497beeb6346d53dc7217231e7de9749a1e163973e1227976117c3ebea82ae9e8"
+      },
+      {
+        "dep": {
+          "outPoint": {
+            "txHash": "0xf2c9dbfe7438a8c622558da8fa912d36755271ea469d3a25cb8d3373d35c8638",
+            "index": "1"
+          },
+          "depType": "code"
+        },
+        "typeHash": "0x13f8e9fe476346f10c0a85cd3817e3488313efaa40efcbe352e415da4db711fa",
+        "dataHash": "0xb511b5400d7adc48c027b513e22d6ebd058519b2f128c9562b1e6a7ba36dfe84"
+      },
+      {
+        "dep": {
+          "outPoint": {
+            "txHash": "0x95ecf9b41701b45d431657a67bbfa3f07ef7ceb53bf87097f3674e1a4a19ce62",
+            "index": "1"
+          },
+          "depType": "code"
+        },
+        "typeHash": "0x70678dc6e21d4fd8ed59d464db31c517d665489be546a2831f093d48d6ea5ad0",
+        "dataHash": "0xbe1a3fd8ce6b89f05c9016e2d507d34d424adc54733d3ccffba109b0db61d65b"
+      },
+      {
+        "dep": {
+          "outPoint": {
+            "txHash": "0x8b3255491f3c4dcc1cfca33d5c6bcaec5409efe4bbda243900f9580c47e0242e",
+            "index": "1"
+          },
+          "depType": "code"
+        },
+        "typeHash": "0xf234b81ed08fb76e1a6afed4d7902d5925e0fae92dd5a585094a18fbc187842c",
+        "dataHash": "0xa638f65f650bdac13bf91134ed7eec8feded1dac5e6add9e26cf658b2a693066"
+      }
+    ],
+    "tokens": [
+      {
+        "outPoint": {
+          "txHash": "0xe12877ebd2c3c364dc46c5c992bcfaf4fee33fa13eebdf82c591fc9825aab769",
+          "index": "0"
+        },
+        "depType": "code",
+        "typeHash": "0xc5e5dcf215925f7ef4dfaf5f4b4f105bc321c02776d6e7d52a1db3fcd9d011a4",
+        "dataHash": "0xe1e354d6d643ad42724d40967e334984534e0367405c5ae42a9d7d63d77df419"
+      },
+      {
+        "outPoint": {
+          "txHash": "0xbf6fb538763efec2a70a6a3dcb7242787087e1030c4e7d86585bc63a9d337f5f",
+          "index": "0"
+        },
+        "depType": "code",
+        "typeHash": "0x25c29dc317811a6f6f3985a7a9ebc4838bd388d19d0feeecf0bcd60f6c0975bb",
+        "dataHash": "0x50bd8d6680b8b9cf98b73f3c08faf8b2a21914311954118ad6609be6e78a1b95"
+      }
+    ]
+  },
+  "publication": null,
+  "feePolicy": {
+    "platform": "0xc47b33f79bb3439876bf5be3af7d790eca8ae73779346297b5290ad73e4436ca",
+    "approval": "pending",
+    "rateBps": 30,
+    "communityBps": 2000
+  },
+  "contracts": [
+    {
+      "name": "collector",
+      "file": "books/fee_collector",
+      "expectedDataHash": "0x3728e40f794934056a2e6c2a9bed01e9426e840b5c7b6fa86408e6a82fbe4e41",
+      "hashType": "data1",
+      "bytes": 12328,
+      "sha256": "98e5d5d702ab1980625d101b09e0b0a36eb5a13e97824fd069a48fbbdda5800e",
+      "deployment": {
+        "txHash": null,
+        "index": "0x0"
+      },
+      "occupiedShannons": "1238900000000"
+    },
+    {
+      "name": "community",
+      "file": "books/community_registration",
+      "expectedDataHash": "0xb408d5b8e98504c3beff34bc086deae841095504a5344201ad52d8a0e38486d1",
+      "hashType": "data1",
+      "bytes": 11800,
+      "sha256": "be1729afc1a055dac0c3d55b982809e1526b746c23a7c2de4f32d5165189be2f",
+      "deployment": {
+        "txHash": null,
+        "index": "0x1"
+      },
+      "occupiedShannons": "1186100000000"
+    },
+    {
+      "name": "standaloneFee",
+      "file": "books/funded_order_fee",
+      "expectedDataHash": "0x9f8f76415740fea022ea05c354d5931160d3903f2216f8f355998fdbfce02d29",
+      "hashType": "data1",
+      "bytes": 17504,
+      "sha256": "8cbe7fb7afd0270e35aec2610303556ce002cc695e66be7fdd2ce808c912f5a0",
+      "deployment": {
+        "txHash": null,
+        "index": "0x2"
+      },
+      "occupiedShannons": "1756500000000"
+    },
+    {
+      "name": "vaultFee",
+      "file": "books/maker_vault_fee",
+      "expectedDataHash": "0x52109dc97ab7e1386ab500b571b7e7c9cc545581417c7782aa131dca9dc5d3ca",
+      "hashType": "data1",
+      "bytes": 17720,
+      "sha256": "5f83b455323fe52184cad5f51a6a4b5e743121d6e3c6d077401e9cd735cd48e4",
+      "deployment": {
+        "txHash": null,
+        "index": "0x3"
+      },
+      "occupiedShannons": "1778100000000"
+    },
+    {
+      "name": "collectorMarket",
+      "file": "collector/market_lock",
+      "expectedDataHash": "0xb4ccbd4bfcafbce5e91fcf501da25aee02c3037c7d8114ffdeec0b35ec98884a",
+      "hashType": "data1",
+      "bytes": 11064,
+      "sha256": "ba5653f5d152bbc30072faa2ae8b045aa444f3220315c544f0eeeec2b1edb89c",
+      "deployment": {
+        "txHash": null,
+        "index": "0x4"
+      },
+      "occupiedShannons": "1112500000000"
+    },
+    {
+      "name": "collectorCustody",
+      "file": "collector/custody_lock",
+      "expectedDataHash": "0x3b863513d7b301ccea89835ef81d7b81b4b3ba13104c11250d9c170dd068973d",
+      "hashType": "data1",
+      "bytes": 20680,
+      "sha256": "4f97af55a63921f0102289f0ca0294622de9505c94fc30043643f8f52a59f59d",
+      "deployment": {
+        "txHash": null,
+        "index": "0x5"
+      },
+      "occupiedShannons": "2074100000000"
+    },
+    {
+      "name": "collectorInitializer",
+      "file": "collector/market_initializer",
+      "expectedDataHash": "0xab733b8a4aa5fe4aa274a68ed1c4f92f4c2fca430110db996bba74ee16a87f30",
+      "hashType": "data1",
+      "bytes": 38184,
+      "sha256": "4dfa7747b8b78f0774e06aa23b72b32135d4f865fe1805169f07c87c41478a46",
+      "deployment": {
+        "txHash": null,
+        "index": "0x6"
+      },
+      "occupiedShannons": "3824500000000"
+    },
+    {
+      "name": "standalone",
+      "file": "books/funded_order",
+      "expectedDataHash": "0x67fcada35d0d00d0887973e38f6366b5e7a6dfed606254193cfc510f2460f43f",
+      "hashType": "data1",
+      "bytes": 15488,
+      "sha256": "0ee3256c0051c7b7425b3ae0a9b01c81e2ca8388b548c1da65d9e893459586ea",
+      "deployment": {
+        "txHash": null,
+        "index": "0x7"
+      },
+      "occupiedShannons": "1554900000000"
+    },
+    {
+      "name": "vault",
+      "file": "books/maker_vault",
+      "expectedDataHash": "0x572234e93634dcaa40021c892c4273ddb340b459669ab8ab782f8d3e133857ce",
+      "hashType": "data1",
+      "bytes": 15704,
+      "sha256": "85dc87a14885ce84fef58f66168e2fd958454bef34255e5723612b3dac0bd94e",
+      "deployment": {
+        "txHash": null,
+        "index": "0x8"
+      },
+      "occupiedShannons": "1576500000000"
+    },
+    {
+      "name": "launchMarket",
+      "file": "fallback/market_lock",
+      "expectedDataHash": "0x7324e2f93ec701b1e9d8c4cc44d3a04a7306049ff7243ac444a00d2eb97ade42",
+      "hashType": "data1",
+      "bytes": 10272,
+      "sha256": "da24ee12b95d742292cc2adf3b2c53a20c97124e76fc30e85d0bdf4fea28c03c",
+      "deployment": {
+        "txHash": null,
+        "index": "0x9"
+      },
+      "occupiedShannons": "1033300000000"
+    },
+    {
+      "name": "launchCustody",
+      "file": "fallback/custody_lock",
+      "expectedDataHash": "0xfeca5827ca66d35b3ef70c024bd9758b892ec321739110bc635c6ece0e33054a",
+      "hashType": "data1",
+      "bytes": 20584,
+      "sha256": "09293343fbb78b8b8dec65df1c482259522ed7e0a1b9b3571ba6b58ddaccc752",
+      "deployment": {
+        "txHash": null,
+        "index": "0xa"
+      },
+      "occupiedShannons": "2064500000000"
+    },
+    {
+      "name": "launchInitializer",
+      "file": "fallback/market_initializer",
+      "expectedDataHash": "0xfc8f066b516aadf2319a200f65bf67bb5530202e3abfd8bf24b9a9fd50e2ebb2",
+      "hashType": "data1",
+      "bytes": 39536,
+      "sha256": "cccd487b3559abf369dfd04e8b1bccca27fd7a42ce8cf142a841b1ccf9a0d3be",
+      "deployment": {
+        "txHash": null,
+        "index": "0xb"
+      },
+      "occupiedShannons": "3959700000000"
+    }
+  ],
+  "funding": {
+    "deployer": {
+      "source": "0xbfa09c0f795c32a5d409b750f5c505f9ca4cb0b1d5685955dffb404ca1dae175",
+      "address": "ckt1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqfkauuw6p3sp7s0x4l37dst397ywmzuf7gzldwps",
+      "lockHash": "0xc47b33f79bb3439876bf5be3af7d790eca8ae73779346297b5290ad73e4436ca",
+      "plainLiveCells": [
+        {
+          "outPoint": {
+            "index": "0x3",
+            "tx_hash": "0x48bb81baabc25d61dc4a85c0b9fd67154536f973a7dbdf0f6ec39a1408e5eb5f"
+          },
+          "capacity": "0x528274146d"
+        },
+        {
+          "outPoint": {
+            "index": "0x0",
+            "tx_hash": "0xb3d40e0f0b7f12bc47efaf1ee37b47cc808e561446f6f12ae05c5c8587489600"
+          },
+          "capacity": "0x83213d960"
+        },
+        {
+          "outPoint": {
+            "index": "0x1",
+            "tx_hash": "0x4fdf3e37682c33b208aa1a936521df1ce3767a03dfaaec545166d10e84b9f0ff"
+          },
+          "capacity": "0x460d155ab2"
+        }
+      ],
+      "totalShannons": "690443077759"
+    },
+    "primaryOnly": {
+      "rate": "1000",
+      "occupiedShannons": "12970700000000",
+      "minimumChangeShannons": "6100000000",
+      "feeWithCurrentInputCountShannons": "130502",
+      "shortfallAtCurrentInputCountShannons": "12286357052743",
+      "oneInputSerializedBytes": "130394",
+      "oneInputFeeShannons": "130398"
+    },
+    "allProfiles": {
+      "rate": "1000",
+      "occupiedShannons": "23159600000000",
+      "minimumChangeShannons": "6100000000",
+      "feeWithCurrentInputCountShannons": "232631",
+      "shortfallAtCurrentInputCountShannons": "22475257154872",
+      "oneInputSerializedBytes": "232523",
+      "oneInputFeeShannons": "232527"
+    },
+    "allProfilesAt20000": {
+      "rate": "20000",
+      "occupiedShannons": "23159600000000",
+      "minimumChangeShannons": "6100000000",
+      "feeWithCurrentInputCountShannons": "4652620",
+      "shortfallAtCurrentInputCountShannons": "22475261574861",
+      "oneInputSerializedBytes": "232523",
+      "oneInputFeeShannons": "4650540"
+    }
+  },
+  "incident": {
+    "txHash": "0xf467f58cbe73716a0b4f9c01666d6e36fb3db4b8eca561b748146f3cbad25ec1",
+    "block": "0x1679934",
+    "blockHash": "0xbb67870eb94aebf55d9c3cc3e705e77976fbed6f1dee0ae5166fe53b180c5b04",
+    "acquired": "2",
+    "gross": "4400000000",
+    "networkFee": "1000000"
+  },
+  "historicalJoyFeeSizing": {
+    "txHash": "0x39feeb23fc63982d267ccc679d33c39ea343e62618ec29e9ae0dff616fb13963",
+    "witnessIndex": 4,
+    "lockBytes": 456,
+    "signedBytes": 2893,
+    "requiredFeeAt1000": "2897",
+    "estimatedFeeAt969ByteHeadroom": "3410"
+  }
+}

@@ -22,6 +22,9 @@ fi
 if [[ "${BRANT_PHASE2_ISOLATED_JOYID:-0}" == 1 ]]; then
   profiles+=(-DBRANT_ISOLATED_JOYID)
 fi
+if [[ "${BRANT_PHASE2_PUDGE_JOYID:-0}" == 1 ]]; then
+  profiles+=(-DBRANT_PUDGE_JOYID_CANDIDATE)
+fi
 
 compile_ckb() {
   "$clang" "${flags[@]}" -I"$std" -I"$std/libc" -I"$out" "${profiles[@]}" \
