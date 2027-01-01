@@ -289,12 +289,22 @@ export async function discoverMakerVaultDepth(rpc: FundedRpc, input: { genesis: 
     filter: { script: { code_hash: input.codeHash, hash_type: "data1", args: "0x03" } },
   }, "asc", "0x64", input.cursor ?? null]);
   if (!Array.isArray(page?.objects)) throw Error("Vault indexer returned an invalid page");
+  // Discovery and forward replay can read the same committed block. Cache
+  // block bodies for this quote only, and always recheck canonical hashes.
+  const blocks = new Map<string, Promise<unknown>>();
+  const replay:FundedRpc=(method,params)=>{
+    if(method!=="get_block"||typeof params?.[0]!=="string")return rpc(method,params);
+    const hash=params[0];
+    let block=blocks.get(hash);
+    if(!block){block=rpc(method,params);blocks.set(hash,block);}
+    return block;
+  };
   const entries = [];
   for (const { out_point } of page.objects) {
     const point = { txHash: out_point.tx_hash as string, index: out_point.index as string };
     try {
-      const root = await findVaultPublication(rpc, point, input.codeHash);
-      const recovered = await recoverMakerVault(rpc, { ...input, root, depthSnapshot:true });
+      const root = await findVaultPublication(replay, point, input.codeHash);
+      const recovered = await recoverMakerVault(replay, { ...input, root, depthSnapshot:true });
       if (recovered.state !== "live" || !ccc.OutPoint.from(point).eq(recovered.cell.outPoint)) continue;
       const levels = recovered.book.levels.flatMap((level, position) => {
         if (level.side !== input.side || !level.remaining) return [];

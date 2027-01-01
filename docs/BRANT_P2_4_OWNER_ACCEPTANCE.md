@@ -40,3 +40,11 @@ The Phase 2 service is separate from `brant-jqt-web` and mounts its own volume. 
 Railway deployment `fca9e3e1-7a0f-4d3d-89cf-96503326a310` served both listed markets in a Chromium smoke test. The phase 2 health endpoint returned Pudge and an available journal. The browser confirmed the Pudge genesis and recorded zero API 4xx/5xx responses or page errors. Orchard recovered 1,000,000 ORCH of inventory and zero traded reserve. BPT returned asks of 250 for 2.5 CKB, 500 for 6 CKB, and 1,000 for 15 CKB, and a bid of 250 for 2 CKB. These totals are gross quotes. The smoke checked executable depth and did not use a taker wallet.
 
 The Phase 2 deployment reports serverless enabled and no GitHub repository source. The JQT deployment remained `fd13dc93-36b1-4ef1-a57d-121d8f771988`; both service volumes were retained. Hosted JQT backup verification and the real-wallet trading and recovery checklist remain open.
+
+## Unified Brant frontend
+
+The Phase 2 runtime uses the existing Brant product routes. Markets combines the legacy directory and the Phase 2 journal catalog. Each Phase 2 token has a canonical market URL with the Brant trade layout and shared price chart. Portfolio opens funded orders, Maker Vaults, wallet holdings and independent recovery. Activity includes exchange journal outcomes. Launch supports fractional issuance and existing-token import alongside the legacy launch and recovery flow. Community handles referral links, campaigns and fee claims.
+
+On the unified build, the former public exchange URL redirects to Markets, or to Community for an existing referral link. The engineering desk remains available only in the isolated qualification profile. The deployment continues to use the original Phase 2 Railway service, Pudge manifest and SQLite volume.
+
+Run the production build and legacy browser suite from `apps/trade-testnet`. Run the new browser suite with `node tests/phase2-hosted-ui.mjs <preview-origin>` and `CHROMIUM_PATH` set to Chromium. It checks market navigation, both BPT depth sides, the ORCH launch curve, maker and recovery controls, launch/import, community, activity, themes, translations, responsive widths and API errors. It reports catalog and first-depth timings per viewport without using a wallet.

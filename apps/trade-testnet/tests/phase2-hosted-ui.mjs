@@ -28,13 +28,23 @@ try {
     await page.getByRole("link",{name:"View market BPT"}).click();
     await page.getByRole("heading",{name:"BPT / CKB"}).waitFor();
     await page.getByRole("heading",{name:"Price chart"}).waitFor();
+    await page.getByText(/Confirmed book volume recorded by Brant/).waitFor();
     const load=page.getByRole("button",{name:"Load live depth"});
-    await load.click();
+    async function depth(side){
+      const response=page.waitForResponse(r=>r.request().method()==="POST"&&r.request().postDataJSON()?.action==="depth"
+        &&r.request().postDataJSON()?.side===side,{timeout:90_000});
+      await load.click();
+      const resolved=await response;
+      const body=await resolved.json();
+      assert.equal(resolved.status(),200,JSON.stringify(body));
+      assert(body.entries.some(row=>row.levels?.length),JSON.stringify(body));
+    }
+    await depth("ask");
     await page.getByText(/Executable on loaded levels.*1,?750 BPT/).waitFor();
     const bookMs=Date.now()-tradeStart;
     assert(await checkWidth());
     await page.getByRole("button",{name:"Sell",exact:true}).click();
-    await load.click();
+    await depth("bid");
     await page.getByText(/Executable on loaded levels.*250 BPT/).waitFor();
     await page.getByRole("link",{name:"Manage orders and vaults"}).click();
     await page.getByRole("heading",{name:"Orders and Maker Vaults"}).waitFor();
