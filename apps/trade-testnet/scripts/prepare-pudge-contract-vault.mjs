@@ -7,6 +7,7 @@ import {exchangePointKey, pendingExchangeSpends} from "../lib/v2-engine/exchange
 import {exchangeOutPoint, parseExchangeManifest, verifyExchangeManifest} from "../lib/v2-engine/exchange-manifest.ts";
 import {PUDGE_GATE2_CODES, PUDGE_GATE2_GENESIS, PUDGE_GATE2_OWNER, PUDGE_GATE2_STAGE_TXS} from "../lib/v2-engine/pudge-public-registry.ts";
 import {registeredRvkCustodyOutPoint} from "../lib/v2-engine/pudge-rvk-custody-dep.ts";
+import {contractVaultRpc as rpc} from "./pudge-contract-vault-rpc.mjs";
 
 const [manifestFile, draftFile, outputFile, ...approvedTopUps] = process.argv.slice(2);
 assert(manifestFile && draftFile, "Pass the current Phase 2 manifest and release draft");
@@ -19,16 +20,6 @@ const {script:owner} = await ccc.Address.fromString(funder, client);
 const {script:custody} = await ccc.Address.fromString(custodyAddress, client);
 assert.equal(owner.hash(), PUDGE_GATE2_OWNER);
 assert.equal(custody.hash(), "0xb490e89c0621dd784159f1978a0533477dbbd03439557728f1053df1f5230574");
-
-async function rpc(method, params = []) {
-  const result = await fetch("https://testnet.ckb.dev/", {
-    method:"POST", headers:{"content-type":"application/json"},
-    body:JSON.stringify({jsonrpc:"2.0", id:1, method, params}), signal:AbortSignal.timeout(35_000),
-  });
-  const reply = await result.json();
-  if (!result.ok || reply.error) throw Error(method + " — " + (reply.error?.message ?? result.statusText));
-  return reply.result;
-}
 
 const parse = value => ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(value));
 const canonical = new Map();

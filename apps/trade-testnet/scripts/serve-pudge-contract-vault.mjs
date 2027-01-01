@@ -7,6 +7,7 @@ import {cccA} from "@ckb-ccc/core/advanced";
 import {exchangePointKey, pendingExchangeSpends} from "../lib/v2-engine/exchange-collectors.ts";
 import {verifyInitializationSignature} from "../lib/v2-engine/initialization-signature.ts";
 import {PUDGE_GATE2_GENESIS, PUDGE_GATE2_OWNER} from "../lib/v2-engine/pudge-public-registry.ts";
+import {contractVaultRpc as rpc} from "./pudge-contract-vault-rpc.mjs";
 
 const [dir, filename, pinnedHash] = process.argv.slice(2);
 const review = JSON.parse(readFileSync(filename, "utf8"));
@@ -44,15 +45,6 @@ const secp = await client.getKnownScript(ccc.KnownScript.Secp256k1Blake160);
 const [secpDep] = await client.getCellDeps(secp.cellDeps);
 assert(tx.cellDeps.length === 1 && tx.cellDeps[0].eq(secpDep));
 
-async function rpc(method, params = []) {
-  const response = await fetch("https://testnet.ckb.dev/", {
-    method:"POST", headers:{"content-type":"application/json"},
-    body:JSON.stringify({jsonrpc:"2.0", id:1, method, params}), signal:AbortSignal.timeout(35_000),
-  });
-  const reply = await response.json();
-  if (!response.ok || reply.error) throw Error(method + " — " + (reply.error?.message ?? response.statusText));
-  return reply.result;
-}
 function readCell({txHash,index}) {return rpc("get_live_cell", [{tx_hash:txHash,index}, true, true]);}
 function liveLock(live) {
   assert.equal(live.status, "live", "A reviewed cell is unavailable");
