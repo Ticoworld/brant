@@ -16,6 +16,15 @@ export function exchangeMode() {
   return pudge ? "pudge" : "isolated";
 }
 
+export async function pudgeExchangeUiConfig(){
+  if(exchangeMode()!=="pudge")throw Error("Pudge exchange is not configured");
+  const path=process.env.BRANT_P24_MANIFEST;
+  const config=process.env.BRANT_P24_MANIFEST_JSON??(path?await readFile(path,"utf8"):undefined);
+  if(!config)throw Error("Pudge manifest is missing");
+  return {manifest:parseExchangeManifest(JSON.parse(config),"pudge"),directRpc:pudgeRpc,
+    preparationOnly:process.env.BRANT_P24_ENABLE_SUBMISSION!=="1"};
+}
+
 export function allowExchangeRequest(request: Request) {
   const mode = exchangeMode();
   if (mode === "isolated") return localRequest(request);
@@ -47,10 +56,13 @@ export async function openExchange() {
       target.pathname !== "/" || target.search || target.hash)) throw Error("The isolated exchange requires a loopback CKB node");
   const rpc: FundedRpc = async (method, params = []) => {
     if (preparationOnly && method === "send_transaction") throw Error("Pudge submission is closed during publication preparation");
-    const response = await fetch(target, { method: "POST", headers: { "Content-Type": "application/json" },
+    const query=()=>fetch(target, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), cache: "no-store", redirect: "error",
       signal: AbortSignal.timeout(15_000) });
-    if (!response.ok) throw Error("The configured CKB node is unavailable");
+    const retry=publicPudge&&method!=="send_transaction"&&method!=="estimate_cycles";
+    let response=await query().catch(error=>{if(!retry)throw error;return undefined;});
+    if(retry&&(!response||response.status===429||response.status>=500))response=await query();
+    if (!response?.ok) throw Error("The configured CKB node is unavailable");
     const reply = await response.json();
     if (reply.error) throw Error(`${method}: ${reply.error.message}`);
     return reply.result;
@@ -62,8 +74,11 @@ export async function openExchange() {
   }
   if (verified?.config !== config || verified.until <= Date.now()) {
     const pending = verifyExchangeManifest(rpc, parseExchangeManifest(JSON.parse(config), mode));
-    verified = { config, until: Date.now() + 30_000, pending };
-    void pending.catch(() => { if (verified?.pending === pending) verified = undefined; });
+    verified = { config, until: Infinity, pending };
+    void pending.then(
+      ()=>{if(verified?.pending===pending)verified.until=Date.now()+120_000;},
+      ()=>{if(verified?.pending===pending)verified=undefined;},
+    );
   }
   const manifest = await verified.pending;
   await mkdir(dirname(journalPath), { recursive: true });

@@ -18,14 +18,14 @@ import type {ExchangeMarket} from '../../lib/v2-engine/exchange-catalog';
 
 const geist = localFont({src:'../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2',weight:'100 900'});
 
-export default function MarketsScreen() {
+export default function MarketsScreen({initialMarkets=[]}:{initialMarkets?:ExchangeMarket[]}={}) {
   const query = useMarketData('pudge-xudt');
   const [catalog, setCatalog] = useState<CatalogMarket[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [catalogError, setCatalogError] = useState(false);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
   const phase2=usePhase2();
-  const [exchangeMarkets,setExchangeMarkets]=useState<ExchangeMarket[]>([]);
+  const [exchangeMarkets,setExchangeMarkets]=useState<ExchangeMarket[]>(initialMarkets);
   const [exchangeError,setExchangeError]=useState(false);
 
   async function loadExchangeMarkets(signal?:AbortSignal){
@@ -54,7 +54,7 @@ export default function MarketsScreen() {
   useEffect(() => {
     const controller = new AbortController();
     void loadCatalog(undefined, controller.signal);
-    void loadExchangeMarkets(controller.signal);
+    if(!initialMarkets.length)void loadExchangeMarkets(controller.signal);
     return () => controller.abort();
   }, [phase2]);
 
