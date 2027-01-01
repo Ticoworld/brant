@@ -24,7 +24,7 @@ import type { OrderCell } from "../../lib/v2-engine/funded-orders";
 
 export type ExchangeSurface = "trade" | "launch" | "import" | "maker" | "community" | "recovery" | "activity" | "holdings";
 type Config = { manifest: ExchangeManifest; directRpc: string; fixtureEnabled: boolean; preparationOnly?: boolean;
-  surface?:ExchangeSurface;initialMarket?:ExchangeMarket };
+  surface?:ExchangeSurface;initialMarket?:ExchangeMarket;initialCatalog?:ExchangeMarket[] };
 type Wallet = { signer: ccc.Signer; owner: ccc.Script; joyWitnessBytes?: number };
 type RawTx = ReturnType<typeof cccA.JsonRpcTransformers.transactionFrom>;
 type Review = {
@@ -173,7 +173,7 @@ export default function ExchangeApp(config: Config) {
   </Provider>;
 }
 
-function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, client,surface,initialMarket }: Config & { client: ExchangeCkbClient }) {
+function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, client,surface,initialMarket,initialCatalog }: Config & { client: ExchangeCkbClient }) {
   const connected = useSigner();
   const { open } = useCcc();
   const {locale}=useLocale();
@@ -183,7 +183,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   const [wallet, setWallet] = useState<Wallet>();
   const [tab, setTab] = useState<Tab>(surface==="trade"||surface==="holdings"||!surface?"Markets":surface==="activity"?"Recovery":
     ({launch:"Launch",import:"Import",maker:"Maker",community:"Community",recovery:"Recovery"} as const)[surface]);
-  const [catalog, setCatalog] = useState<ExchangeMarket[]>(initialMarket?[initialMarket]:[]);
+  const [catalog, setCatalog] = useState<ExchangeMarket[]>(initialCatalog??(initialMarket?[initialMarket]:[]));
   const [marketId, setMarketId] = useState(initialMarket?.id??"");
   const [book, setBook] = useState<ExchangeBook>(initialMarket&&initialMarket.kind!=="launch"?"vaultFee":"standaloneFee");
   const [tradeSide, setTradeSide] = useState<"ask" | "bid">("ask");
@@ -257,7 +257,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
     setReferral(link??sessionStorage.getItem("brant.exchange.referral")??"");
     if(link&&!surface)setTab("Community");
     if(params.get("asset"))setMarketId(params.get("asset")!);
-    if(!initialMarket&&surface!=="activity"&&surface!=="launch"&&surface!=="import"){
+    if(!initialMarket&&!initialCatalog?.length&&surface!=="activity"&&surface!=="launch"&&surface!=="import"){
       void refreshCatalog().catch(err => setError(String(err.message)));
     }
   }, []);

@@ -23,12 +23,13 @@ export function phase2Catalog(id?:string):ExchangeMarket[] {
 
 export function phase2Market(id:string){return phase2Catalog(id)[0];}
 
-export async function Phase2Surface({ surface, market }: { surface: ExchangeSurface; market?: ExchangeMarket }) {
+export async function Phase2Surface({ surface, market,asset }: { surface: ExchangeSurface; market?: ExchangeMarket; asset?:string }) {
   if (exchangeMode() !== 'pudge') return null;
   try {
     const {manifest,directRpc,preparationOnly}=await pudgeExchangeUiConfig();
+    const catalog=["holdings","maker","recovery","community"].includes(surface)?phase2Catalog():undefined;
     return <ExchangeApp manifest={manifest} directRpc={directRpc} preparationOnly={preparationOnly}
-      fixtureEnabled={false} surface={surface} initialMarket={market}/>;
+      fixtureEnabled={false} surface={surface} initialMarket={market??catalog?.find(item=>item.id===asset)} initialCatalog={catalog}/>;
   } catch {
     return <p role="status">Pudge exchange data is temporarily unavailable. · Pudge 交易数据暂不可用。</p>;
   }
