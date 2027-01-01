@@ -7,6 +7,7 @@ import type { FundedRpc } from "./funded-order-recovery.ts";
 import { localRequest } from "../r7-local-request.ts";
 
 const pudgeRpc = "https://testnet.ckb.dev/";
+const pudgeReadFallback = "https://testnet.ckbapp.dev/";
 let verified: { config: string; until: number; pending: ReturnType<typeof verifyExchangeManifest> } | undefined;
 
 export function exchangeMode() {
@@ -56,12 +57,15 @@ export async function openExchange() {
       target.pathname !== "/" || target.search || target.hash)) throw Error("The isolated exchange requires a loopback CKB node");
   const rpc: FundedRpc = async (method, params = []) => {
     if (preparationOnly && method === "send_transaction") throw Error("Pudge submission is closed during publication preparation");
-    const query=()=>fetch(target, { method: "POST", headers: { "Content-Type": "application/json" },
+    const query=(url:URL|string)=>fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), cache: "no-store", redirect: "error",
       signal: AbortSignal.timeout(15_000) });
     const retry=publicPudge&&method!=="send_transaction"&&method!=="estimate_cycles";
-    let response=await query().catch(error=>{if(!retry)throw error;return undefined;});
-    if(retry&&(!response||response.status===429||response.status>=500))response=await query();
+    let response=await query(target).catch(error=>{if(!retry)throw error;return undefined;});
+    if(retry&&(!response||response.status===429||response.status>=500)){
+      try{response=await query(pudgeReadFallback);}
+      catch{throw Error(`Pudge RPC could not complete ${method}`);}
+    }
     if (!response?.ok) throw Error("The configured CKB node is unavailable");
     const reply = await response.json();
     if (reply.error) throw Error(`${method}: ${reply.error.message}`);

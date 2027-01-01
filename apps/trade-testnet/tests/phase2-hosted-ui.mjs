@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import { chromium } from "playwright-core";
 
 const base = process.argv[2];
 if (!base) throw Error("Pass the Phase 2 preview origin");
+const replayPath=process.env.BRANT_UI_DEPTH_REPLAY;
+if(replayPath&&new URL(base).hostname!=="127.0.0.1")throw Error("Depth replay is local only");
+const replay=replayPath?JSON.parse(readFileSync(replayPath,"utf8")):undefined;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const results=[];
 try {
@@ -10,6 +14,13 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     page.setDefaultTimeout(45_000);
     const errors=[], api=[];
+    if(replay)await page.route("**/api/exchange",route=>{
+      const body=route.request().method()==="POST"?route.request().postDataJSON():null;
+      if(body?.action==="depth")return route.fulfill({json:{entries:[{root:replay.asks[0].outPoint,outPoint:replay.asks[0].outPoint,
+        levels:body.side==="ask"?replay.asks:replay.bids}]}});
+      if(body?.action==="launchState")return route.fulfill({json:replay.curve});
+      return route.continue();
+    });
     page.on("pageerror", error=>errors.push(error.message));
     page.on("response", response=>{
       if(new URL(response.url()).pathname.startsWith("/api/")){
@@ -76,7 +87,7 @@ try {
     await page.getByRole("button",{name:"Review buy"}).waitFor();
     assert(await checkWidth());
     assert.deepEqual(errors,[]);
-    results.push({width,catalogMs,bookMs,apiResponses:api.length,apiErrors:errors});
+    results.push({width,catalogMs,bookMs,replayedDepth:Boolean(replay),apiResponses:api.length,apiErrors:errors});
     await page.close();
   }
   console.log(JSON.stringify(results));
