@@ -1,0 +1,36 @@
+.brant-phase2 { min-width:0; margin-block:1rem 2rem; color:var(--ink); }
+.phase2-local-nav,.brant-phase2 .exchange-actions,.phase2-side { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
+.phase2-local-nav { margin-block:1rem; }
+.phase2-local-nav a,.brant-phase2 button,.brant-phase2 input,.brant-phase2 textarea,.brant-phase2 select {
+  border:1px solid var(--line-strong); border-radius:6px; background:var(--raised);
+  color:var(--ink); padding:.55rem .75rem; min-height:42px; font:inherit; max-width:100%;
+}
+.phase2-local-nav a[aria-current],.brant-phase2 button[aria-pressed=true] { color:var(--brand-strong); border-color:var(--brand); background:var(--brand-soft); }
+.brant-phase2 .exchange-primary { background:var(--brand); color:var(--on-brand); border-color:var(--brand); font-weight:650; }
+.brant-phase2 button:not(:disabled) { cursor:pointer; }
+.brant-phase2 button:disabled { opacity:.55; }
+.brant-phase2 :is(input,select,button,textarea,a):focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.brant-phase2 .exchange-panel,.phase2-ticket,.brant-phase2 .preview-recent { background:var(--surface); border:1px solid var(--line); border-radius:8px; padding:clamp(.8rem,2vw,1.35rem); }
+.brant-phase2 .exchange-fields,.brant-phase2 .exchange-market-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap:.65rem; align-items:end; margin-block:.8rem; }
+.brant-phase2 label { display:grid; gap:.3rem; min-width:0; }
+.brant-phase2 label.exchange-check { display:flex; align-items:center; gap:.5rem; }
+.brant-phase2 label.exchange-check input { min-height:0; }
+.brant-phase2 .wide { grid-column:1/-1; }
+.brant-phase2 .exchange-review,.phase2-disclosure { margin-block:1rem; }
+.brant-phase2 .exchange-review dl>div { display:flex; justify-content:space-between; gap:.75rem; }
+.brant-phase2 .exchange-review dd { white-space:nowrap; }
+.brant-phase2 .exchange-message,.brant-phase2 .exchange-subpanel { padding:.75rem; margin-block:.65rem; border:1px solid var(--line); border-radius:6px; }
+.brant-phase2 .exchange-message.error { border-color:var(--danger,var(--line)); }
+.brant-phase2 h2 { font-size:1.15rem;font-weight:650;margin-block:0 .55rem; }
+.brant-phase2 h3 { font-weight:650;margin-block:.65rem .3rem; }
+.brant-phase2 p { margin-block:.45rem; }
+.brant-phase2 code,.brant-phase2 a { overflow-wrap:anywhere; }
+.brant-phase2 .exchange-table-wrap { overflow-x:auto; margin-block:.6rem; }
+.brant-phase2 table { width:100%; }
+.brant-phase2 table td,.brant-phase2 table th { text-align:start;padding:.35rem; }
+.brant-phase2 table input { width:6.5rem; }
+.brant-phase2 .phase2-side { display:grid;grid-template-columns:1fr 1fr; }
+.brant-phase2 .phase2-ticket { display:grid;gap:.7rem; }
+.brant-phase2 .exchange-grid.reviewing { display:grid;grid-template-columns:minmax(0,1fr) minmax(16rem,24rem);gap:1rem;align-items:start; }
+.brant-phase2 .preview-layout>* { min-width:0; }
+@media(max-width:800px) { .brant-phase2 .exchange-grid.reviewing { grid-template-columns:minmax(0,1fr); } }

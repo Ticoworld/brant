@@ -104,6 +104,11 @@ export function exchangeReviewJournal(db: DatabaseSync, rpc: FundedRpc, genesis:
       return { ...status(row(booking.id)), ...snapshot };
     },
     async status(id: string) { return reconcile(row(id)); },
+    activity(owner: string) {
+      const entries=db.prepare("SELECT * FROM phase23_review WHERE genesis=? AND owner=? AND state IN ('submitted','confirmed','competing-spend') ORDER BY rowid DESC")
+        .all(genesis,owner) as Row[];
+      return entries.map(status);
+    },
     async recover(owner: string) {
       const entries = db.prepare(`SELECT * FROM phase23_review WHERE genesis=? AND owner=? AND state='submitted'`)
         .all(genesis, owner) as Row[];

@@ -28,8 +28,30 @@ function timelineWhitespace(bars: PriceBar[], frame: Timeframe): WhitespaceData<
   return points;
 }
 
-export default function PreviewChart({market, zh, loading, stale}: {
+export type ObservedExecution = {timestampMs:string;gross:string;amount:string};
+
+function observedSeries(rows:readonly ObservedExecution[],decimals:number,frame:Timeframe){
+  const bars:PriceBar[]=[];
+  const scale=tokenScale(decimals), interval=intervals[frame];
+  for(const row of rows){
+    const amount=BigInt(row.amount),gross=BigInt(row.gross);
+    if(amount<=0n||gross<=0n)continue;
+    const time=Math.floor(Number(row.timestampMs)/1000/interval)*interval;
+    if(!Number.isFinite(time)||time<=0)continue;
+    const price=gross*scale/amount;
+    const last=bars.at(-1);
+    if(last?.time===time){
+      last.close=price;last.volume+=gross;last.quantity+=amount;
+      if(price>last.high)last.high=price;
+      if(price<last.low)last.low=price;
+    }else bars.push({time,open:price,high:price,low:price,close:price,volume:gross,quantity:amount,buys:0,sells:0});
+  }
+  return bars.length?{bars,latest:bars.at(-1)!.close}:null;
+}
+
+export default function PreviewChart({market, zh, loading, stale, observed}: {
   market: MarketData | null; zh: boolean; loading: boolean; stale: boolean;
+  observed?:{symbol:string;decimals:number;executions:readonly ObservedExecution[]};
 }) {
   const [frame, setFrame] = useState<Timeframe>('4h');
   const [hover, setHover] = useState<PriceBar | null>(null);
@@ -37,7 +59,11 @@ export default function PreviewChart({market, zh, loading, stale}: {
   const themeKey = useThemeKey();
   const ranges = useRef(new Map<Timeframe, {range: LogicalRange; times: number[]}>());
   const reset = useRef<() => void>(() => {});
-  const series = useMemo(() => market && buildVerifiedPriceSeries(market, frame), [market, frame]);
+  const executions=observed?.executions, observedDecimals=observed?.decimals??0;
+  const series = useMemo(() => executions ? observedSeries(executions,observedDecimals,frame)
+    : market && buildVerifiedPriceSeries(market, frame), [market, frame, executions, observedDecimals]);
+  const symbol=observed?.symbol??market?.token.symbol??'Token';
+  const decimals=observed?.decimals??market?.token.decimals??0;
   const locale = zh ? 'zh-CN' : 'en';
   const utc = useMemo(() => new Intl.DateTimeFormat(locale, {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
@@ -114,7 +140,8 @@ export default function PreviewChart({market, zh, loading, stale}: {
         {series && <button className="preview-chart-fit" type="button" onClick={() => reset.current()}><RefreshIcon/>{zh ? '重置视图' : 'Reset view'}</button>}
       </div>
       <div className="preview-chart-toolbar">
-        <p id="preview-price-basis">{zh ? '已验证交易形成的边际买入价' : 'Marginal Buy price from verified trades'}</p>
+        <p id="preview-price-basis">{observed ? (zh?'已确认成交均价':'Confirmed execution prices')
+          : (zh ? '已验证交易形成的边际买入价' : 'Marginal Buy price from verified trades')}</p>
         <div className="preview-chart-tabs" aria-label={zh ? '时间周期' : 'Timeframe'}>
           {(Object.keys(intervals) as Timeframe[]).map(item => <button key={item} type="button" aria-pressed={frame === item} onClick={() => {setHover(null); setFrame(item);}}>{item}</button>)}
         </div>
@@ -122,11 +149,11 @@ export default function PreviewChart({market, zh, loading, stale}: {
       {series && active ? <>
         <div className="preview-candle-readout" aria-label={zh ? '蜡烛图数据' : 'Candle details'}>
           <span>{utc.format(active.time * 1000)} UTC</span>
-          <span>{zh ? '开' : 'O'} <b>{formatCkb(active.open)}</b> · {zh ? '高' : 'H'} <b>{formatCkb(active.high)}</b> · {zh ? '低' : 'L'} <b>{formatCkb(active.low)}</b> · {zh ? '收' : 'C'} <b>{formatCkb(active.close)}</b> CKB/{market?.token.symbol ?? 'Token'}</span>
-          <span>{zh ? '成交量' : 'Volume'} <b>{formatCkb(active.volume)} CKB</b> · {active.buys} {zh ? '笔买入' : 'Buy'} / {active.sells} {zh ? '笔卖出' : 'Sell'} · {formatTokenAmount(active.quantity,market?.token.decimals??0)} {market?.token.symbol ?? 'Token'}</span>
+          <span>{zh ? '开' : 'O'} <b>{formatCkb(active.open)}</b> · {zh ? '高' : 'H'} <b>{formatCkb(active.high)}</b> · {zh ? '低' : 'L'} <b>{formatCkb(active.low)}</b> · {zh ? '收' : 'C'} <b>{formatCkb(active.close)}</b> CKB/{symbol}</span>
+          <span>{zh ? '成交量' : 'Volume'} <b>{formatCkb(active.volume)} CKB</b> · {!observed&&<>{active.buys} {zh ? '笔买入' : 'Buy'} / {active.sells} {zh ? '笔卖出' : 'Sell'} · </>}{formatTokenAmount(active.quantity,decimals)} {symbol}</span>
         </div>
         <div className="preview-plot-wrap">
-          {series.latest !== null && <span className="preview-current-price">{stale ? (zh ? '上次验证' : 'Last verified') : (zh ? '当前' : 'Current')} · {formatCkb(series.latest)} CKB/{market?.token.symbol ?? 'Token'}</span>}
+          {series.latest !== null && <span className="preview-current-price">{stale||observed ? (zh ? '上次验证' : 'Last verified') : (zh ? '当前' : 'Current')} · {formatCkb(series.latest)} CKB/{symbol}</span>}
           
           <div ref={plot} className="preview-plot" role="img" aria-label={zh ? '价格蜡烛图和成交量' : 'Price candles and volume'} aria-describedby="preview-price-basis"/>
         </div>

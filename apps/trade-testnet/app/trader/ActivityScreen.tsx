@@ -19,7 +19,7 @@ import './activity.css';
 const geist=localFont({src:'../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2',weight:'100 900'});
 const explorer=(hash:string)=>'https://pudge.explorer.nervos.org/transaction/'+hash;
 
-export function ActivityScreen(){
+export function ActivityScreen({phase2}:{phase2?:React.ReactNode}={}){
   const {locale}=useLocale();
   const zh=locale==='zh-CN';
   const t=(en:string,cn:string)=>zh?cn:en;
@@ -113,7 +113,7 @@ export function ActivityScreen(){
         </>:<p className="activity-empty">{filter==='all'||!activityRows(market,scope,owner,'all')?.length?t('No trades yet','暂无成交'):t('No trades match this filter','没有符合筛选条件的成交')}</p>}
       </>}
     </section>
-  </div></TraderShell>;
+  </div>{phase2}</TraderShell>;
 }
 
 function AttemptRow({attempt,marketId}:{attempt:LocalAttempt;marketId:string}){

@@ -61,7 +61,7 @@ async function launchApi(action: string, payload: object, signal?: AbortSignal) 
   return response.json();
 }
 
-export default function LaunchScreen() {
+export default function LaunchScreen({phase2,mode}:{phase2?:React.ReactNode;mode?:string}={}) {
   const {locale} = useLocale();
   const t = (en: string, zh: string) => locale === 'zh-CN' ? zh : en;
   const account = useAccount();
@@ -553,8 +553,17 @@ export default function LaunchScreen() {
     <div className={geist.className + ' launch-page'}>
       <header className="launch-head">
         <h1>{t('Launch a token','发行代币')}</h1>
-        <p>{t('Create a CKB / xUDT market on Pudge. You fund the first purchase; Brant never supplies trading liquidity.','在 Pudge 上创建 CKB / xUDT 市场。首次购买由你出资，Brant 不提供交易流动性。')}</p>
+        <p>{phase2?t('Create a fractional market or list a token you already own.','创建小数代币市场，或上架你已有的代币。'):
+          t('Create a CKB / xUDT market on Pudge. You fund the first purchase; Brant never supplies trading liquidity.','在 Pudge 上创建 CKB / xUDT 市场。首次购买由你出资，Brant 不提供交易流动性。')}</p>
       </header>
+      {phase2&&<><nav className="phase2-local-nav" aria-label={t('Launch options','发行方式')}>
+        <a href="/launch" aria-current={mode!=="import"?"page":undefined}>{t('Create token','创建代币')}</a>
+        <a href="/launch?mode=import" aria-current={mode==="import"?"page":undefined}>{t('Import existing token','导入现有代币')}</a>
+      </nav>{phase2}</>}
+      {phase2&&<details className="phase2-disclosure"><summary>{t('Resume an earlier launch or use the legacy launch flow','恢复旧版发行或使用旧版发行流程')}</summary>
+        <a href="/launch?mode=legacy">{t('Open legacy launch and recovery','打开旧版发行与恢复')}</a>
+      </details>}
+      {!phase2&&<>
       <ol className="launch-steps">
         {steps.map((label, index) => <li key={label} aria-current={step === index ? 'step' : undefined} data-done={step > index}>
           <span className="launch-step-n" aria-hidden="true">{step > index ? <CheckIcon/> : index + 1}</span>{label}
@@ -727,7 +736,7 @@ export default function LaunchScreen() {
           </section>
 
         </aside>
-      </div>
+      </div></>}
     </div>
   </TraderShell>;
 }

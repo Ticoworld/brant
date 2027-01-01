@@ -4,6 +4,8 @@ import localFont from 'next/font/local';
 import TradePreview from '../../trader/TradePreview';
 import {MarketScreen} from '../../trader/screens';
 import '../../trade-preview/preview.css';
+import {Phase2Surface,phase2Market} from '../../trader/phase2-server';
+import TraderShell from '../../trader/shell';
 
 const geist = localFont({
   src: '../../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2',
@@ -14,6 +16,10 @@ const geist = localFont({
 export default async function Page({params}:{params:Promise<{id:string}>}){
   const {id}=await params;
   if (marketHash.test(id)) {
+    const exchangeMarket=await phase2Market(id);
+    if(exchangeMarket)return <TraderShell wide><div className={geist.variable+' trade-preview'}>
+      <Phase2Surface surface="trade" market={exchangeMarket}/>
+    </div></TraderShell>;
     const market = await getCatalogMarket(id);
     if (!market) notFound();
     return <div className={geist.variable}><TradePreview key={id} marketId={id}/></div>;

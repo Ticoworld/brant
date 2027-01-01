@@ -21,7 +21,7 @@ import WithdrawalPanel from './WithdrawalPanel';
 import './portfolio.css';
 
 const geist = localFont({src:'../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2',weight:'100 900'});
-export function PortfolioScreen(){
+export function PortfolioScreen({phase2}:{phase2?:React.ReactNode}={}){
   const selection=useMarketSelection();
   const account=useAccount(),query=useMarketData(selection.id),market=query.data,owner=account.state==='ready'?account.owner:'';
   const position=useOwnerPosition(owner,market);
@@ -89,7 +89,7 @@ export function PortfolioScreen(){
   const scanState=scan?.key===balanceKey ? scan.state : 'refreshing';
   const currentWallet=isExternalBalanceCurrent(matching,balanceKey,Date.now());
   const walletState=matching&&!currentWallet&&scanState!=='failed'?'expired':scanState;
-  return <PortfolioOverview account={account} market={market} position={position}
+  return <PortfolioOverview account={account} market={market} position={position} phase2={phase2}
     walletBalance={walletBalance} currentWallet={currentWallet} walletState={walletState} retryWallet={()=>setRetryScan(value=>value+1)} marketError={query.error} refreshMarket={query.refresh}>
     <label>Market <select aria-label="Portfolio market" value={selection.id} onChange={event=>selection.select(event.target.value)}>{selection.options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
     {selection.error&&<p role="status">{selection.error}</p>}
@@ -100,7 +100,7 @@ export function PortfolioScreen(){
   </PortfolioOverview>;
 }
 
-export function PortfolioOverview({account, market, position, walletBalance, currentWallet, walletState, retryWallet, marketError='', refreshMarket, children}: {
+export function PortfolioOverview({account, market, position, walletBalance, currentWallet, walletState, retryWallet, marketError='', refreshMarket, children,phase2}: {
   account: ReturnType<typeof useAccount>;
   market: MarketData | null;
   position: ReturnType<typeof useOwnerPosition>;
@@ -111,6 +111,7 @@ export function PortfolioOverview({account, market, position, walletBalance, cur
   marketError?: string;
   refreshMarket?: () => Promise<void>;
   children?: React.ReactNode;
+  phase2?:React.ReactNode;
 }) {
   const {locale}=useLocale();
   const zh=locale==='zh-CN';
@@ -174,7 +175,7 @@ export function PortfolioOverview({account, market, position, walletBalance, cur
         <div className="portfolio-withdrawal">{children}</div>
       </aside>}
     </div>}
-  </div></TraderShell>;
+  </div>{phase2}</TraderShell>;
 }
 
 function Balance({label,value,unit,state,note}: {label:string;value:string|null;unit:string;state:string;note?:string}) {

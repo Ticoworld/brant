@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { exchangeMode, openExchange } from "../../lib/v2-engine/exchange-server";
 import ExchangeApp from "./exchange-app";
 import "./exchange.css";
@@ -6,9 +6,13 @@ import "./exchange.css";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Brant Exchange" };
 
-export default async function ExchangePage() {
+export default async function ExchangePage({searchParams}:{searchParams:Promise<{ref?:string}>}) {
   const mode = exchangeMode();
   if (!mode) notFound();
+  if (mode === "pudge") {
+    const {ref}=await searchParams;
+    redirect(ref?"/community?ref="+encodeURIComponent(ref):"/");
+  }
   try {
     const { manifest, directRpc, preparationOnly } = await openExchange();
     return <ExchangeApp manifest={manifest} directRpc={directRpc} preparationOnly={preparationOnly}

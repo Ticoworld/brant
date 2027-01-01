@@ -12,6 +12,7 @@ import {copy} from './copy';
 import {ActivityIcon,AlertIcon,GlobeIcon,LaunchIcon,MarketsIcon,PortfolioIcon,TradeIcon,WalletIcon} from '../design/icons';
 import {ThemeToggle} from '../design/theme';
 import './navigation.css';
+import {usePhase2} from '../providers';
 
 const geist = localFont({src:'../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2',weight:'100 900'});
 const items = [['/','markets'],['/','trade'],['/portfolio','portfolio'],['/activity','activity'],['/launch','launch']] as const;
@@ -32,6 +33,7 @@ export default function TraderNavigation() {
 
 export function NavigationHeader({account}: {account: Pick<ReturnType<typeof useAccount>, 'state'|'address'|'connect'>}) {
   const pathname = usePathname();
+  const phase2=usePhase2();
   const [lastMarket,setLastMarket]=useState('');
   useEffect(()=>{
     try{
@@ -64,6 +66,9 @@ export function NavigationHeader({account}: {account: Pick<ReturnType<typeof use
         {items.map(([href,key]) => <Link key={key} href={hrefFor(key,href)} aria-current={current(key,href) ? 'page' : undefined}>
           <NavigationLabel label={copy(locale,key)}/>
         </Link>)}
+        {phase2&&<Link href="/community" aria-current={pathname==="/community"?"page":undefined}>
+          <NavigationLabel label={zh?"社区":"Community"}/>
+        </Link>}
       </nav>
       <div className="brant-header-meta">
         <span className="brant-network" data-wrong-network={account.state==='wrong-network'} title={network==='Pudge'?copy(locale,'pudge'):network} aria-label={`${network} ${zh?'测试网':'testnet'}`}><i aria-hidden="true"/>{network}<span className="brant-network-kind">{zh?'测试网':'Testnet'}</span></span>

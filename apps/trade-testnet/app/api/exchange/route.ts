@@ -137,6 +137,9 @@ export async function POST(request: Request) {
       if (typeof body.owner !== "string" || !/^0x[0-9a-f]{64}$/.test(body.owner)) throw Error("Invalid wallet identity");
       return json(await withExchangeJournal(exchange, journal => journal.recover(body.owner)));
     }
+    if (body.action === "activity") {
+      return json(await withExchangeJournal(exchange, journal=>journal.activity(exchangeHash(body.owner))));
+    }
     if (typeof body.id !== "string" || !/^[0-9a-f-]{36}$/.test(body.id)) throw Error("Invalid exchange review");
     if (body.action === "status") return json(await withExchangeJournal(exchange, journal => journal.status(body.id)));
     if (body.action === "release") return json(await withExchangeJournal(exchange, journal => journal.release(body.id)));

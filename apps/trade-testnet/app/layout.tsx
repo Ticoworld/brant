@@ -3,9 +3,11 @@ import {LocaleProvider} from './i18n-provider';
 import {themeBootScript} from './design/theme';
 import AppProviders from './providers';
 import type {Metadata} from 'next';
+import {exchangeMode} from '../lib/v2-engine/exchange-server';
 
 const title = 'Brant · CKB Pudge Testnet';
 const description = 'Brant is a native CKB token launch and trading platform on CKB Pudge Testnet.';
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title,
@@ -28,7 +30,7 @@ export default function RootLayout({children}:{children:React.ReactNode}){
     <html lang="en" data-theme="dark" suppressHydrationWarning>
       <body>
         <script dangerouslySetInnerHTML={{__html:themeBootScript}}/>
-        <LocaleProvider><AppProviders>{children}</AppProviders></LocaleProvider>
+        <LocaleProvider><AppProviders phase2={exchangeMode()==='pudge'}>{children}</AppProviders></LocaleProvider>
       </body>
     </html>
   );

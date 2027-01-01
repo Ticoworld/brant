@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useLocale } from "../i18n-provider";
+import PreviewChart from "../trader/PreviewChart";
 import { Provider, useCcc, useSigner } from "@ckb-ccc/connector-react";
 import { ccc } from "@ckb-ccc/core";
 import { cccA } from "@ckb-ccc/core/advanced";
@@ -19,7 +22,9 @@ import { parseExchangeOperation } from "../../lib/v2-engine/exchange-request";
 import { rovekoSignersController } from "../trader/signers";
 import type { OrderCell } from "../../lib/v2-engine/funded-orders";
 
-type Config = { manifest: ExchangeManifest; directRpc: string; fixtureEnabled: boolean; preparationOnly?: boolean };
+export type ExchangeSurface = "trade" | "launch" | "import" | "maker" | "community" | "recovery" | "activity" | "holdings";
+type Config = { manifest: ExchangeManifest; directRpc: string; fixtureEnabled: boolean; preparationOnly?: boolean;
+  surface?:ExchangeSurface;initialMarket?:ExchangeMarket };
 type Wallet = { signer: ccc.Signer; owner: ccc.Script; joyWitnessBytes?: number };
 type RawTx = ReturnType<typeof cccA.JsonRpcTransformers.transactionFrom>;
 type Review = {
@@ -57,6 +62,7 @@ declare global { interface Window { brantP23Wallet?: FixtureWallet } }
 
 const methods = cccA.JsonRpcTransformers;
 const rpcPath = "/api/exchange/rpc";
+const emptyExecutions:TradeHistory["executions"]=[];
 const tabs = ["Markets", "Launch", "Import", "Maker", "Community", "Recovery"] as const;
 type Tab = typeof tabs[number];
 const books: { key: ExchangeBook; label: string }[] = [
@@ -137,21 +143,23 @@ function PriceHistory({ state, market }: { state: TradeHistory; market: Exchange
     : <p>{prices.length ? `First confirmed trade at ${prices[0]} CKB per ${market.symbol}` : "Price history starts with the first confirmed trade."}</p>;
 }
 
-function LaunchMetrics({ state, market }: { state: LaunchState; market: ExchangeMarket }) {
+function LaunchMetrics({ state, market,integrated=false }: { state: LaunchState; market: ExchangeMarket;integrated?:boolean }) {
+  const {locale}=useLocale();
+  const t=(english:string,chinese:string)=>integrated&&locale==="zh-CN"?chinese:english;
   const supply = BigInt(state.terms.supply), sold = supply - BigInt(state.inventory);
   const scale = 10n ** BigInt(market.decimals);
   const slope = BigInt(state.terms.linearReserve) * supply + 2n * BigInt(state.terms.quadraticReserve) * sold;
   const price = slope * scale / (supply * supply);
   return <>
     <dl className="exchange-market-metrics">
-      <div><dt>Curve price per {market.symbol}</dt><dd>{unit(price)} CKB</dd></div>
-      <div><dt>Implied value of sold supply</dt><dd>{unit(slope * sold / (supply * supply))} CKB</dd></div>
-      <div><dt>Curve reserve</dt><dd>{unit(state.reserve)} CKB</dd></div>
-      <div><dt>Confirmed curve volume</dt><dd>{unit(state.volume)} CKB</dd></div>
+      <div><dt>{t("Curve price per","曲线单价")} {market.symbol}</dt><dd>{unit(price)} CKB</dd></div>
+      <div><dt>{t("Implied value of sold supply","已售代币估值")}</dt><dd>{unit(slope * sold / (supply * supply))} CKB</dd></div>
+      <div><dt>{t("Curve reserve","曲线储备")}</dt><dd>{unit(state.reserve)} CKB</dd></div>
+      <div><dt>{t("Confirmed curve volume","曲线成交量")}</dt><dd>{unit(state.volume)} CKB</dd></div>
     </dl>
     <p>{formatTokenAmount(sold, market.decimals)} of {formatTokenAmount(supply, market.decimals)} {market.symbol} sold</p>
     <progress aria-label="Launch progress" value={Number(sold * 10000n / supply)} max={10000} />
-    <PriceHistory state={state} market={market} />
+    {!integrated&&<PriceHistory state={state} market={market} />}
   </>;
 }
 
@@ -159,22 +167,28 @@ export default function ExchangeApp(config: Config) {
   const client = useMemo(() => new ExchangeCkbClient(rpcPath, config.manifest), [config.manifest]);
   const clients = useMemo(() => [{ name: config.manifest.chain === "ckb_testnet" ? "Pudge Testnet" : "Brant isolated CKB", client }],
     [client, config.manifest.chain]);
+  if(config.surface)return <ExchangeDesk key={config.surface+":"+config.initialMarket?.id} {...config} client={client}/>;
   return <Provider name="Brant Exchange" defaultClient={client} clientOptions={clients} signersController={rovekoSignersController}>
     <ExchangeDesk {...config} client={client} />
   </Provider>;
 }
 
-function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, client }: Config & { client: ExchangeCkbClient }) {
+function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, client,surface,initialMarket }: Config & { client: ExchangeCkbClient }) {
   const connected = useSigner();
   const { open } = useCcc();
+  const {locale}=useLocale();
+  const zh=locale==="zh-CN";
+  const t=(english:string,chinese:string)=>surface&&zh?chinese:english;
   const [fixture, setFixture] = useState<FixtureWallet>();
   const [wallet, setWallet] = useState<Wallet>();
-  const [tab, setTab] = useState<Tab>("Markets");
-  const [catalog, setCatalog] = useState<ExchangeMarket[]>([]);
-  const [marketId, setMarketId] = useState("");
-  const [book, setBook] = useState<ExchangeBook>("standaloneFee");
+  const [tab, setTab] = useState<Tab>(surface==="trade"||surface==="holdings"||!surface?"Markets":surface==="activity"?"Recovery":
+    ({launch:"Launch",import:"Import",maker:"Maker",community:"Community",recovery:"Recovery"} as const)[surface]);
+  const [catalog, setCatalog] = useState<ExchangeMarket[]>(initialMarket?[initialMarket]:[]);
+  const [marketId, setMarketId] = useState(initialMarket?.id??"");
+  const [book, setBook] = useState<ExchangeBook>(initialMarket&&initialMarket.kind!=="launch"?"vaultFee":"standaloneFee");
   const [tradeSide, setTradeSide] = useState<"ask" | "bid">("ask");
   const [depth, setDepth] = useState<DepthRow[]>([]);
+  const [depthChecked,setDepthChecked]=useState(false);
   const [cursor, setCursor] = useState<string>();
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [review, setReview] = useState<Review>();
@@ -193,6 +207,9 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   const [independent, setIndependent] = useState(false);
   const [recoverySigner, setRecoverySigner] = useState<ccc.Signer>();
   const [recoveryProof, setRecoveryProof] = useState<File>();
+  const [activity,setActivity]=useState<Status[]>([]);
+  const [makerRows,setMakerRows]=useState([0]);
+  const [marketSource,setMarketSource]=useState<"curve"|"book">(initialMarket?.kind==="launch"?"curve":"book");
   const market = catalog.find(entry => entry.id === marketId) ?? catalog[0];
 
   async function refreshCatalog() {
@@ -234,9 +251,15 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   }, [market?.id, active?.state, manifest.chain]);
 
   useEffect(() => {
-    const link = new URLSearchParams(window.location.search).get("ref");
-    if (link) { setReferral(link); setTab("Community"); }
-    void refreshCatalog().catch(err => setError(String(err.message)));
+    const params = new URLSearchParams(window.location.search);
+    const link = params.get("ref");
+    if (link) sessionStorage.setItem("brant.exchange.referral",link);
+    setReferral(link??sessionStorage.getItem("brant.exchange.referral")??"");
+    if(link&&!surface)setTab("Community");
+    if(params.get("asset"))setMarketId(params.get("asset")!);
+    if(!initialMarket&&surface!=="activity"&&surface!=="launch"&&surface!=="import"){
+      void refreshCatalog().catch(err => setError(String(err.message)));
+    }
   }, []);
 
   useEffect(() => {
@@ -294,6 +317,14 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
     })().catch(err => { if (alive) setError(err.message); });
     return () => { alive = false; };
   }, [wallet, manifest.genesis]);
+
+  useEffect(()=>{
+    if(surface!=="activity"||!wallet)return;
+    let current=true;
+    void api<Status[]>({action:"activity",owner:wallet.owner.hash()}).then(rows=>{if(current)setActivity(rows);})
+      .catch(err=>{if(current)setError(err.message);});
+    return ()=>{current=false;};
+  },[surface,wallet,active?.state]);
 
   useEffect(() => {
     if (!active || active.state !== "submitted") return;
@@ -355,6 +386,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
       return entry.levels.map(level => ({ ...level, root: entry.root, outPoint: entry.outPoint!, funded: amount }));
     });
     setDepth(prior => next ? [...prior, ...rows] : rows);
+    setDepthChecked(true);
     setCursor(page.cursor);
     if (!next) setPicks({});
   }
@@ -444,6 +476,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
     void run(async () => {
       const item = await api<ExchangeMarket>({ action: "import", source: point(str(data, "source")),
         ...formDataFor(str(data, "name"), str(data, "symbol"), Number(str(data, "decimals"))) });
+      if(surface){window.location.assign("/portfolio?manage=maker&asset="+encodeURIComponent(item.id));return;}
       await refreshCatalog(); setMarketId(item.id); setDepth([]); setTab("Maker"); setNotice(`${item.symbol} is verified and ready for funded orders.`);
     });
   }
@@ -475,7 +508,10 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
     const data = fields(event);
     void run(async () => {
       if (!market) throw Error("Choose an imported or launched token");
-      const levels = str(data, "ladder").split(/\r?\n/).filter(Boolean).map(line => {
+      const lines=surface==="maker"
+        ? data.getAll("levelSide").map((side,index)=>[side,data.getAll("levelQuantity")[index],data.getAll("levelQuote")[index]].join(" "))
+        : str(data, "ladder").split(/\r?\n/).filter(Boolean);
+      const levels = lines.map(line => {
         const [side, quantity, quote, extra] = line.trim().split(/\s+/);
         if (extra || !quantity || !quote || !["ask", "bid"].includes(side)) throw Error("Enter one level per line, with side, token quantity and total price in CKB");
         return { side, quantity: parseTokenAmount(quantity, market.decimals).toString(), quote: parseTokenAmount(quote, 8).toString() };
@@ -533,15 +569,27 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
     });
   }
 
-  const selectedBook = <label>Liquidity pool<select aria-label="Liquidity pool" value={book} onChange={event => {
-    setBook(event.target.value as ExchangeBook); setPicks({}); setDepth([]); setCursor(undefined);
-  }}>{books.map(entry => <option key={entry.key} value={entry.key}>{entry.label}</option>)}</select></label>;
-  const assetPicker = <label>Token<select aria-label="Token" value={market?.id ?? ""} onChange={event => {
+  const selectedBook = <label>{t("Liquidity pool","流动性池")}<select aria-label={t("Liquidity pool","流动性池")} value={book} onChange={event => {
+    setBook(event.target.value as ExchangeBook); setPicks({}); setDepth([]); setDepthChecked(false);setCursor(undefined);
+  }}>{books.map(entry => <option key={entry.key} value={entry.key}>{t(entry.label,
+    (entry.key.startsWith("vault")?"金库":"订单")+(entry.key.endsWith("Fee")?" · 0.30% 手续费":" · 无交易手续费"))}</option>)}</select></label>;
+  const assetPicker = <label>{t("Token","代币")}<select aria-label={t("Token","代币")} value={market?.id ?? ""} onChange={event => {
     setMarketId(event.target.value); setPicks({}); setDepth([]); setCursor(undefined); setLaunchState(undefined);
   }}>{catalog.length ? catalog.map(entry => <option key={entry.id} value={entry.id}>{entry.symbol} · {entry.name}</option>) : <option value="">No tokens yet</option>}</select></label>;
 
-  return <main className="exchange-app">
-    <header className="exchange-top">
+  const Wrapper=surface?"section":"main";
+  const referralField=<label>{t("Community referral","社区推荐")}<input value={referral} onChange={event=>{
+    const value=event.target.value;setReferral(value);
+    if(value)sessionStorage.setItem("brant.exchange.referral",value);else sessionStorage.removeItem("brant.exchange.referral");
+  }} placeholder={t("Optional registration reference","可选的社区登记编号")}/></label>;
+  const statusText=(state:Status)=>({
+    reviewed:t("Ready for wallet approval","等待钱包批准"),submitted:t("Approval saved. Waiting for a chain receipt.","已保存批准，正在等待链上回执。"),
+    confirmed:t("Confirmed on CKB","已在 CKB 确认"),"competing-spend":t("Another transaction used an input first","资金已被另一笔交易使用"),
+    released:t("Review cancelled","已取消审核"),expired:t("Review expired","审核已过期"),
+  } as Record<string,string>)[state.state]??state.message;
+
+  return <Wrapper className={surface?"brant-phase2":"exchange-app"}>
+    {!surface&&<><header className="exchange-top">
       <div><p className="exchange-brand">BRANT <span>{manifest.chain === "ckb_testnet" ? "PUDGE TESTNET" : "ISOLATED"}</span></p><h1>Exchange</h1></div>
       <div className="exchange-wallet">
         {wallet && <code title={wallet.owner.hash()}>{brief(wallet.owner.hash())}</code>}
@@ -552,20 +600,88 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
       </div>
     </header>
     <nav className="exchange-tabs" aria-label="Exchange navigation">{tabs.map(next =>
-      <button key={next} aria-current={tab === next ? "page" : undefined} onClick={() => choose(next)}>{next}</button>)}</nav>
+      <button key={next} aria-current={tab === next ? "page" : undefined} onClick={() => choose(next)}>{next}</button>)}</nav></>}
     {error && <p className="exchange-message error" role="alert">{error}</p>}
     {notice && <p className="exchange-message" role="status">{notice}</p>}
-    {walletBalance && <p className="exchange-message">Spendable CKB cell capacity {unit(walletBalance.capacity)} CKB
-      {market && <> · In wallet {formatTokenAmount(BigInt(walletBalance.tokens), market.decimals)} {market.symbol}</>}</p>}
-    {active && <div className="exchange-message" role="status"><strong>{active.message}</strong>
+    {walletBalance && <p className="exchange-message">{t("Spendable CKB","可用 CKB")} {unit(walletBalance.capacity)} CKB
+      {market && <> · {t("In wallet","钱包余额")} {formatTokenAmount(BigInt(walletBalance.tokens), market.decimals)} {market.symbol}</>}</p>}
+    {active && <div className="exchange-message" role="status"><strong>{surface?statusText(active):active.message}</strong>
       {manifest.chain === "ckb_testnet"
         ? <a href={`https://pudge.explorer.nervos.org/transaction/${active.txHash}`} target="_blank" rel="noreferrer">{brief(active.txHash)}</a>
         : <code title={active.txHash}>{brief(active.txHash)}</code>}
-      {active.state === "competing-spend" && <button onClick={() => void run(() => requestDepth())}>Refresh live quote</button>}
+      {active.state === "competing-spend" && <button onClick={() => void run(() => requestDepth())}>{t('Refresh live quote','刷新实时报价')}</button>}
     </div>}
-    <div className={review ? "exchange-grid reviewing" : "exchange-grid"}>
-      <section className="exchange-panel">
-        {tab === "Markets" && <>
+    <div className={review && surface!=="trade" ? "exchange-grid reviewing" : "exchange-grid"}>
+      <section className={surface==="trade"?"phase2-trade": "exchange-panel"}>
+        {surface==="trade"&&market&&<>
+          <header className="preview-market">
+            <div className="preview-identity"><span className="preview-token-mark" aria-hidden="true">{market.symbol[0]}</span>
+              <div><h1>{market.symbol} / CKB</h1><p>{market.name}</p></div>
+            </div>
+            <div className="exchange-actions">
+              <Link href={`/portfolio?manage=maker&asset=${market.id}`}>{t("Manage orders and vaults","管理订单与金库")}</Link>
+              <Link href={`/portfolio?manage=recovery&asset=${market.id}`}>{t("Withdraw or recover","提取或恢复")}</Link>
+            </div>
+          </header>
+          <div className="preview-layout">
+            <div className="preview-market-column preview-chart-column">
+              <PreviewChart market={null} zh={zh} loading={market.kind==="launch"?!launchState:!bookHistory} stale={false}
+                observed={{symbol:market.symbol,decimals:market.decimals,executions:(market.kind==="launch"?launchState:bookHistory)?.executions??emptyExecutions}}/>
+              <section className="preview-card preview-recent"><h2>{t("Market details","市场详情")}</h2>
+                {market.kind==="launch"&&launchState&&<LaunchMetrics state={launchState} market={market} integrated/>}
+                {market.kind!=="launch"&&bookHistory&&<p>{t("Confirmed book volume recorded by Brant","Brant 记录的已确认成交量")} {unit(bookHistory.volume)} CKB</p>}
+                {depth.length>0&&marketSource==="book"&&<p>{t("Executable on loaded levels","已加载档位可成交数量")} {formatTokenAmount(depth.reduce((sum,row)=>sum+BigInt(row.quantity),0n),market.decimals)} {market.symbol}</p>}
+              </section>
+            </div>
+            <section className="preview-market-column preview-ticket-column">
+              <div className="preview-card phase2-ticket">
+                <h2>{t("Trade","交易")}</h2>
+                <div className="phase2-side" aria-label={t("Trade direction","交易方向")}>
+                  <button type="button" aria-pressed={tradeSide==="ask"} onClick={()=>{setTradeSide("ask");setDepth([]);setDepthChecked(false);setPicks({});setCursor(undefined);}}>{t("Buy","买入")}</button>
+                  <button type="button" aria-pressed={tradeSide==="bid"} onClick={()=>{setTradeSide("bid");setDepth([]);setDepthChecked(false);setPicks({});setCursor(undefined);}}>{t("Sell","卖出")}</button>
+                </div>
+                {market.kind==="launch"&&<label>{t("Trading venue","交易场所")}
+                  <select value={marketSource} onChange={event=>setMarketSource(event.target.value as "curve"|"book")}>
+                    <option value="curve">{t("Launch curve","发行曲线")}</option><option value="book">{t("Order book","订单簿")}</option>
+                  </select></label>}
+                {referralField}
+                {marketSource==="curve"&&market.kind==="launch"?<>
+                  {wallet&&launchState&&<p>{t("Curve holdings","曲线持仓")} {formatTokenAmount(BigInt(launchState.position?.balance??0),market.decimals)} {market.symbol}</p>}
+                  <form className="exchange-fields" onSubmit={event=>curveTrade(event,"curveTrade")}>
+                    <input type="hidden" name="side" value={tradeSide==="ask"?"buy":"sell"}/>
+                    <label>{t("Token amount","代币数量")} <input name="quantity" inputMode="decimal" placeholder="0.00" required/></label>
+                    <button className="exchange-primary" disabled={busy}>{tradeSide==="ask"?t("Review buy","审核买入"):t("Review sell","审核卖出")}</button>
+                  </form>
+                </>:<>
+                  {selectedBook}
+                  <div className="exchange-actions"><button disabled={busy} onClick={()=>void run(()=>requestDepth())}>{t("Load live depth","加载实时深度")}</button>
+                    {cursor&&<button disabled={busy} onClick={()=>void run(()=>requestDepth(cursor))}>{t("More levels","更多档位")}</button>}</div>
+                  {depthChecked&&!depth.length&&<p role="status">{t("No executable levels on this side.","此方向暂无可成交档位。")}</p>}
+                  {!!depth.length&&<form onSubmit={event=>{event.preventDefault();void run(sweep);}}>
+                    <div className="exchange-table-wrap"><table><thead><tr><th>{t("Available","可成交")}</th><th>{t("Gross price","总价")}</th><th>{t("Your amount","数量")}</th></tr></thead>
+                      <tbody>{depth.map(row=><tr key={rowId(row)}><td>{formatTokenAmount(BigInt(row.quantity),market.decimals)} {market.symbol}</td>
+                        <td>{unit(row.gross)} CKB</td><td><input aria-label={t("Amount for level ","档位数量 ")+(row.position+1)} inputMode="decimal"
+                          value={picks[rowId(row)]??""} onChange={event=>setPicks({...picks,[rowId(row)]:event.target.value})}/></td></tr>)}</tbody></table></div>
+                    <button className="exchange-primary" disabled={busy}>{tradeSide==="ask"?t("Review buy","审核买入"):t("Review sell","审核卖出")}</button>
+                  </form>}
+                </>}
+                {!wallet&&<button type="button" onClick={open}>{t("Connect wallet","连接钱包")}</button>}
+              </div>
+            </section>
+          </div>
+        </>}
+        {surface==="activity"&&<>
+          <h2>{t("Exchange transactions","交易所记录")}</h2>
+          {wallet?<ul>{activity.map(entry=><li key={entry.id}><a href={`https://pudge.explorer.nervos.org/transaction/${entry.txHash}`}>{brief(entry.txHash)}</a> · {statusText(entry)}</li>)}</ul>
+            :<p>{t("Connect a wallet to see exchange activity.","连接钱包以查看交易记录。")}</p>}
+        </>}
+        {surface==="holdings"&&<>
+          <h2>{t("Exchange holdings","交易所持仓")}</h2>
+          {assetPicker}
+          {market?.kind==="launch"&&wallet&&launchState&&<p>{t("Held in curve custody","曲线托管持仓")} {formatTokenAmount(BigInt(launchState.position?.balance??0),market.decimals)} {market.symbol}</p>}
+          {market&&<Link href={`/market/${market.id}`}>{t("Open market","打开市场")}</Link>}
+        </>}
+        {!surface&&tab === "Markets" && <>
           <div className="exchange-heading"><div><h2>Market discovery</h2><p>Browse live launch markets and independently funded token books.</p></div>
             <button onClick={() => void run(refreshCatalog)}>Refresh markets</button></div>
           {catalog.length ? <ul className="exchange-markets">{catalog.map(entry => <li key={entry.id}>
@@ -614,96 +730,107 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
             </div>}
           </>}
         </>}
-        {tab === "Launch" && <><h2>Launch a token</h2><p>Choose the supply and what buyers would pay for it in total. The launch creates the fixed supply once. The creator has no ongoing mint authority.</p>
+        {tab === "Launch" && <><h2>{t('Launch a token','发行代币')}</h2><p>{t('Choose the supply and what buyers would pay for it in total. The launch creates the fixed supply once. The creator has no ongoing mint authority.','设置供应量和全部售出时的总价值。发行只创建一次固定供应量，创建者无法继续铸造。')}</p>
           <form className="exchange-fields" onSubmit={submitLaunch}>
-            <label>Token name<input name="name" required placeholder="Juniper" /></label>
-            <label>Ticker<input name="symbol" required placeholder="JUN" /></label>
-            <label>Total supply<input name="supply" inputMode="decimal" defaultValue="1000000" required /></label>
-            <label>Decimal places<input name="decimals" type="number" min="0" max="8" defaultValue="8" required /></label>
-            <label>Total value at full sale (CKB)<input name="raise" inputMode="decimal" defaultValue="10000" required /></label>
-            <label className="exchange-check"><input name="fees" type="checkbox" defaultChecked /> Enable trade fees and community referrals</label>
-            <button className="exchange-primary" disabled={busy}>Review token launch</button>
+            <label>{t('Token name','代币名称')}<input name="name" required placeholder="Juniper" /></label>
+            <label>{t('Ticker','代币简称')}<input name="symbol" required placeholder="JUN" /></label>
+            <label>{t('Total supply','总供应量')}<input name="supply" inputMode="decimal" defaultValue="1000000" required /></label>
+            <label>{t('Decimal places','小数位数')}<input name="decimals" type="number" min="0" max="8" defaultValue="8" required /></label>
+            <label>{t('Total value at full sale (CKB)','全部售出总额（CKB）')}<input name="raise" inputMode="decimal" defaultValue="10000" required /></label>
+            <label className="exchange-check"><input name="fees" type="checkbox" defaultChecked /> {t('Enable trade fees and community referrals','启用手续费和社区推荐')}</label>
+            <button className="exchange-primary" disabled={busy}>{t('Review token launch','审核发行')}</button>
           </form></>}
-        {tab === "Import" && <><h2>Import an existing token</h2><p>Enter a token output from this network to verify its exact identity. Plain xUDT and sUDT assets are supported.</p>
+        {tab === "Import" && <><h2>{t('Import an existing token','导入现有代币')}</h2><p>{t('Enter a token output from this network to verify its exact identity. Plain xUDT and sUDT assets are supported.','输入当前网络上的代币输出以验证其身份。支持标准 xUDT 和 sUDT。')}</p>
           <form className="exchange-fields" onSubmit={importMarket}>
-            <label className="wide">Token output reference<input name="source" placeholder="Transaction ID:output number" required /></label>
-            <label>Display name<input name="name" required /></label><label>Ticker<input name="symbol" required /></label>
-            <label>Decimal places<input name="decimals" type="number" min="0" max="8" defaultValue="8" required /></label>
-            <button className="exchange-primary" disabled={busy}>Verify and import</button>
+            <label className="wide">{t('Token output reference','代币输出编号')}<input name="source" placeholder="Transaction ID:output number" required /></label>
+            <label>{t('Display name','显示名称')}<input name="name" required /></label><label>{t('Ticker','代币简称')}<input name="symbol" required /></label>
+            <label>{t('Decimal places','小数位数')}<input name="decimals" type="number" min="0" max="8" defaultValue="8" required /></label>
+            <button className="exchange-primary" disabled={busy}>{t('Verify and import','验证并导入')}</button>
           </form></>}
-        {tab === "Maker" && <><h2>Maker workspace</h2><p>Fund orders individually or keep several price levels in one Maker Vault.</p>
+        {tab === "Maker" && <><h2>{t("Orders and Maker Vaults","订单与做市金库")}</h2><p>{t("Fund orders individually or keep several price levels in one Maker Vault.","单独为订单提供资金，或在同一金库中设置多个价格档位。")}</p>
           <div className="exchange-fields">{assetPicker}{selectedBook}</div>
           <form className="exchange-fields" onSubmit={makerForm}>
-            <label className="wide">Order or ladder<textarea name="ladder" placeholder={"ask 1.5 12\nask 2 18\nbid 1 5"} rows={4} required />
-              <small>One line per level. Enter ask or bid, token amount, and the total price in CKB.</small></label>
-            {book.startsWith("vault") && <label className="wide">Original vault reference for replacement<input name="root" placeholder="Leave blank to create a vault" /></label>}
+            {surface==="maker"?<div className="wide">
+              {makerRows.map((id,index)=><fieldset key={id} className="exchange-fields"><legend>{t("Price level","价格档位")} {index+1}</legend>
+                <label>{t("Side","方向")}<select name="levelSide"><option value="ask">{t("Sell","卖出")}</option><option value="bid">{t("Buy","买入")}</option></select></label>
+                <label>{t("Token amount","代币数量")}<input name="levelQuantity" inputMode="decimal" required/></label>
+                <label>{t("Total price (CKB)","总价（CKB）")}<input name="levelQuote" inputMode="decimal" required/></label>
+                {makerRows.length>1&&<button type="button" onClick={()=>setMakerRows(makerRows.filter(row=>row!==id))}>{t("Remove level","移除档位")}</button>}
+              </fieldset>)}
+              <button type="button" onClick={()=>setMakerRows([...makerRows,Math.max(...makerRows)+1])}>{t("Add price level","添加价格档位")}</button>
+            </div>:<label className="wide">Order or ladder<textarea name="ladder" placeholder={"ask 1.5 12\nask 2 18\nbid 1 5"} rows={4} required />
+              <small>One line per level. Enter ask or bid, token amount, and the total price in CKB.</small></label>}
+            {book.startsWith("vault") && <label className="wide">{t('Original vault reference for replacement','用于替换的原始金库编号')}<input name="root" placeholder="Leave blank to create a vault" /></label>}
             <button className="exchange-primary" disabled={busy}>Review {book.startsWith("vault") ? "vault" : "orders"}</button>
           </form>
           <form className="exchange-fields exchange-subpanel" onSubmit={event => exit(event, false)}>
-            <label className="wide">Original order or vault reference<input name="root" placeholder="Transaction ID:output number" required /></label>
-            <button disabled={busy}>Review cancellation or exit</button>
+            <label className="wide">{t('Original order or vault reference','原始订单或金库编号')}<input name="root" placeholder="Transaction ID:output number" required /></label>
+            <button disabled={busy}>{t('Review cancellation or exit','审核撤单或退出')}</button>
           </form></>}
-        {tab === "Community" && <><h2>Community fees</h2><p>Register a payout wallet and fund independent collectors. The collector balance and funding can be withdrawn together.</p>
+        {tab === "Community" && <><h2>{t('Community fees','社区费用')}</h2><p>{t('Register a payout wallet and fund independent collectors. The collector balance and funding can be withdrawn together.','登记收款钱包并为独立收款单元提供资金。费用余额和押金可以一起提取。')}</p>
           <form className="exchange-fields" onSubmit={event => { event.preventDefault(); const data = fields(event);
             void run(() => makeReview({ action: "register", shards: Number(str(data, "shards")), curated: data.getAll("curated") })); }}>
-            <label>Refundable collector shards<input name="shards" type="number" min="0" defaultValue="2" required /></label>
-            <label>Featured markets<select name="curated" multiple>{catalog.map(entry => <option key={entry.id} value={entry.id}>{entry.symbol} · {entry.name}</option>)}</select></label>
-            <button className="exchange-primary" disabled={busy}>Review community registration</button>
+            <label>{t('Refundable collector shards','可退还的收款单元')}<input name="shards" type="number" min="0" defaultValue="2" required /></label>
+            <label>{t('Featured markets','推荐市场')}<select name="curated" multiple>{catalog.map(entry => <option key={entry.id} value={entry.id}>{entry.symbol} · {entry.name}</option>)}</select></label>
+            <button className="exchange-primary" disabled={busy}>{t('Review community registration','审核社区登记')}</button>
           </form>
           {published && reviewAction === "register" && <div className="exchange-message">
-            <a href={`/exchange?ref=${encodeURIComponent(pointText(published))}`}>Open shareable referral link</a>
+            <a href={`${surface?"/community":"/exchange"}?ref=${encodeURIComponent(pointText(published))}`}>{t('Open shareable referral link','打开推荐链接')}</a>
             <button onClick={() => void run(async () => {
-              await navigator.clipboard.writeText(new URL(`/exchange?ref=${encodeURIComponent(pointText(published))}`, window.location.origin).href);
+              await navigator.clipboard.writeText(new URL(`${surface?"/community":"/exchange"}?ref=${encodeURIComponent(pointText(published))}`, window.location.origin).href);
               setNotice("Referral link copied.");
-            })}>Copy referral link</button></div>}
+            })}>{t('Copy referral link','复制推荐链接')}</button></div>}
           <form className="exchange-fields exchange-subpanel" onSubmit={communityStats}>
-            <label className="wide">Community payout wallet<input name="beneficiary" placeholder="Use connected wallet" /></label>
-            <label className="wide">Community registration<input name="registration" defaultValue={referral} key={referral} placeholder="Transaction ID:output number" /></label>
-            <label>Campaign starts<input name="from" type="date" defaultValue={new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)} required /></label>
-            <label>Campaign ends (exclusive)<input name="to" type="date" defaultValue={new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)} required /></label>
-            <button disabled={busy}>View community and leaderboard</button></form>
+            <label className="wide">{t('Community payout wallet','社区收款钱包')}<input name="beneficiary" placeholder="Use connected wallet" /></label>
+            <label className="wide">{t('Community registration','社区登记编号')}<input name="registration" defaultValue={referral} key={referral} placeholder="Transaction ID:output number" /></label>
+            <label>{t('Campaign starts','活动开始')}<input name="from" type="date" defaultValue={new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)} required /></label>
+            <label>{t('Campaign ends (exclusive)','活动结束（不含当天）')}<input name="to" type="date" defaultValue={new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)} required /></label>
+            <button disabled={busy}>{t('View community and leaderboard','查看社区与排行榜')}</button></form>
           {community && <div className="exchange-subpanel">
-            <dl className="exchange-metrics"><div><dt>Active traders</dt><dd>{community.activeTraders}</dd></div>
-              <div><dt>Attributed volume</dt><dd>{unit(community.volume)} CKB</dd></div>
-              <div><dt>Claimable fees</dt><dd>{unit(community.claimableFees)} CKB</dd></div>
-              <div><dt>Refundable funding</dt><dd>{unit(community.refundableCapacity)} CKB</dd></div></dl>
-            <h3>Community markets</h3><ul>{community.markets.map(item => <li key={item.id}>{catalog.find(entry => entry.id === item.id)?.symbol ?? brief(item.id)} · {unit(item.gross)} CKB{item.curated && " · Featured"}</li>)}</ul>
-            <h3>Campaign leaderboard</h3><ol>{community.leaderboard.map(item => <li key={item.trader}>{brief(item.trader)} · {unit(item.gross)} CKB</li>)}</ol>
-            <h3>Collector balances</h3>
+            <dl className="exchange-metrics"><div><dt>{t('Active traders','活跃交易者')}</dt><dd>{community.activeTraders}</dd></div>
+              <div><dt>{t('Attributed volume','归因成交额')}</dt><dd>{unit(community.volume)} CKB</dd></div>
+              <div><dt>{t('Claimable fees','可领取费用')}</dt><dd>{unit(community.claimableFees)} CKB</dd></div>
+              <div><dt>{t('Refundable funding','可退还资金')}</dt><dd>{unit(community.refundableCapacity)} CKB</dd></div></dl>
+            <h3>{t('Community markets','社区市场')}</h3><ul>{community.markets.map(item => <li key={item.id}>{catalog.find(entry => entry.id === item.id)?.symbol ?? brief(item.id)} · {unit(item.gross)} CKB{item.curated && " · Featured"}</li>)}</ul>
+            <h3>{t('Campaign leaderboard','活动排行榜')}</h3><ol>{community.leaderboard.map(item => <li key={item.trader}>{brief(item.trader)} · {unit(item.gross)} CKB</li>)}</ol>
+            <h3>{t('Collector balances','收款余额')}</h3>
             {community.shards.map(shard => <label className="exchange-check" key={pointText(shard.outPoint)}>
               <input type="checkbox" checked={Boolean(shards[pointText(shard.outPoint)])} onChange={event => setShards({ ...shards, [pointText(shard.outPoint)]: event.target.checked })} />
               {unit(shard.fees)} CKB accrued · {brief(shard.outPoint.txHash)}
             </label>)}
             {!!community.shards.length && <button disabled={busy} onClick={() => void run(() => makeReview({ action: "claim",
-              shards: community.shards.filter(shard => shards[pointText(shard.outPoint)]).map(shard => shard.outPoint) }))}>Review collector claim</button>}
+              shards: community.shards.filter(shard => shards[pointText(shard.outPoint)]).map(shard => shard.outPoint) }))}>{t('Review collector claim','审核费用领取')}</button>}
           </div>}
         </>}
-        {tab === "Recovery" && <><h2>Recover from CKB</h2><p>Use the original publication reference. The exchange reconstructs the current order or vault directly from your local node.</p>
+        {surface!=="activity"&&tab === "Recovery" && <><h2>{t('Recover from CKB','从 CKB 恢复')}</h2><p>{t('Use the original publication reference. The exchange reconstructs the current order or vault directly from your local node.','使用原始发布编号直接从 CKB 节点恢复当前订单或金库。')}</p>
           <div className="exchange-fields">{assetPicker}{selectedBook}</div>
           <form className="exchange-fields" onSubmit={event => exit(event, true)}>
-            <label className="wide">Original publication reference<input name="root" placeholder="Transaction ID:output number" required /></label>
-            <button className="exchange-primary" disabled={busy}>Review independent exit</button>
+            <label className="wide">{t('Original publication reference','原始发布编号')}<input name="root" placeholder="Transaction ID:output number" required /></label>
+            <button className="exchange-primary" disabled={busy}>{t('Review independent exit','审核独立退出')}</button>
           </form>
-          <button onClick={() => void run(() => prepareIndependent({ action: "claim", shards: [] }))} disabled={busy}>Review independent collector claim</button>
-          {market?.kind === "launch" && <form className="exchange-fields exchange-subpanel" onSubmit={recoverLaunchOffline}>
-            <label>Custody tokens to withdraw<input name="quantity" inputMode="decimal" required /></label>
-            <label>Proof from local Brant custody tool<input type="file" accept=".json,application/json" onChange={event => setRecoveryProof(event.target.files?.[0])} /></label>
-            <button data-recovery="request" disabled={busy}>Save custody proof request</button>
-            <button data-recovery="approve" disabled={busy}>Review independent custody withdrawal</button>
-          </form>}
+          <button onClick={() => void run(() => prepareIndependent({ action: "claim", shards: [] }))} disabled={busy}>{t('Review independent collector claim','审核独立领取费用')}</button>
+          {market?.kind === "launch" && <>{surface&&<form className="exchange-fields exchange-subpanel" onSubmit={event=>curveTrade(event,"withdraw")}>
+            <label>{t("Custody tokens to withdraw","提取托管代币")}<input name="quantity" inputMode="decimal" required/></label>
+            <button disabled={busy}>{t("Review withdrawal","审核提取")}</button>
+          </form>}<form className="exchange-fields exchange-subpanel" onSubmit={recoverLaunchOffline}>
+            <label>{t('Custody tokens to withdraw','提取托管代币')}<input name="quantity" inputMode="decimal" required /></label>
+            <label>{t('Proof from local Brant custody tool','本地 Brant 工具生成的证明')}<input type="file" accept=".json,application/json" onChange={event => setRecoveryProof(event.target.files?.[0])} /></label>
+            <button data-recovery="request" disabled={busy}>{t('Save custody proof request','保存托管证明请求')}</button>
+            <button data-recovery="approve" disabled={busy}>{t('Review independent custody withdrawal','审核独立托管提取')}</button>
+          </form></>}
         </>}
         {published && reviewAction !== "register" && <p className="exchange-reference">Last publication <code>{pointText(published)}</code></p>}
       </section>
       {review && <aside className="exchange-panel exchange-review" aria-label="Transaction review">
-        <h2>Review transaction</h2><p>{review.disclosure ?? (independent ? "This recovery goes directly to your local CKB node." : "Check the amounts before approving in your wallet.")}</p>
+        <h2>{t('Review transaction','审核交易')}</h2><p>{review.disclosure ?? (independent ? "This recovery goes directly to your local CKB node." : "Check the amounts before approving in your wallet.")}</p>
         <dl className="exchange-breakdown">
-          <div><dt>Gross trade amount</dt><dd>{unit(review.gross)} CKB</dd></div>
-          <div><dt>Trade fee</dt><dd>{unit(review.fees.total)} CKB</dd></div>
-          <div><dt>Community share</dt><dd>{unit(review.fees.community)} CKB</dd></div>
-          <div><dt>Platform share</dt><dd>{unit(review.fees.platform)} CKB</dd></div>
-          <div><dt>Network fee</dt><dd>{unit(review.fee)} CKB</dd></div>
-          <div><dt>Capacity occupied in wallet outputs</dt><dd>{unit(review.accounting?.occupied ?? review.occupied)} CKB</dd></div>
-          <div><dt>Spendable capacity returned</dt><dd>{unit(review.accounting?.returned ?? review.returned)} CKB</dd></div>
+          <div><dt>{t('Gross trade amount','交易总额')}</dt><dd>{unit(review.gross)} CKB</dd></div>
+          <div><dt>{t('Trade fee','交易手续费')}</dt><dd>{unit(review.fees.total)} CKB</dd></div>
+          <div><dt>{t('Community share','社区份额')}</dt><dd>{unit(review.fees.community)} CKB</dd></div>
+          <div><dt>{t('Platform share','平台份额')}</dt><dd>{unit(review.fees.platform)} CKB</dd></div>
+          <div><dt>{t('Network fee','网络费')}</dt><dd>{unit(review.fee)} CKB</dd></div>
+          <div><dt>{t('Capacity occupied in wallet outputs','钱包输出占用容量')}</dt><dd>{unit(review.accounting?.occupied ?? review.occupied)} CKB</dd></div>
+          <div><dt>{t('Spendable capacity returned','退回的可用容量')}</dt><dd>{unit(review.accounting?.returned ?? review.returned)} CKB</dd></div>
           {BigInt(review.deposited ?? 0) > 0n && <div><dt>Funded capacity deposited</dt><dd>{unit(review.deposited)} CKB</dd></div>}
           {BigInt(review.released ?? 0) > 0n && <div><dt>Capacity withdrawn</dt><dd>{unit(review.released)} CKB</dd></div>}
           {BigInt(review.collectorClaims ?? 0) > 0n && <div><dt>Fees included in claim</dt><dd>{unit(review.collectorClaims)} CKB</dd></div>}
@@ -711,13 +838,13 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
         </dl>
         <p className="exchange-reference"><code title={review.txHash}>{brief(review.txHash)}</code> · {review.inputs.length - review.walletIndex} wallet inputs</p>
         <div className="exchange-actions">
-          <button className="exchange-primary" disabled={busy || preparationOnly} onClick={() => void run(approve)}>Approve with wallet</button>
+          <button className="exchange-primary" disabled={busy || preparationOnly} onClick={() => void run(approve)}>{t('Approve with wallet','在钱包中批准')}</button>
           <button disabled={busy} onClick={() => void run(async () => {
             if (!independent) await api({ action: "release", id: review.id });
             setReview(undefined);
-          })}>Cancel review</button>
+          })}>{t('Cancel review','取消审核')}</button>
         </div>
       </aside>}
     </div>
-  </main>;
+  </Wrapper>;
 }
