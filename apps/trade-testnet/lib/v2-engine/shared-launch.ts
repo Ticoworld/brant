@@ -5,6 +5,7 @@ import {verifyInitializationStage} from './initialization-lifecycle.ts';
 import {verifyInitializationSignature} from './initialization-signature.ts';
 import {quote} from './curve.ts';
 import {PUDGE_GATE2_ANCHOR, PUDGE_GATE2_CODES, PUDGE_GATE2_GENESIS, PUDGE_GATE2_STAGE_TXS, PUDGE_GATE2_XUDT_DEP} from './pudge-public-registry.ts';
+import {registeredRvkCustodyOutPoint} from './pudge-rvk-custody-dep.ts';
 
 type Rpc = Parameters<typeof verifyInitializationLive>[0];
 type Cell = Parameters<typeof verifyInitializationLive>[2][number];
@@ -22,7 +23,8 @@ const hash = /^0x[0-9a-f]{64}$/i;
 
 function pudgeDependencies(): Dependencies {
   const code = Object.fromEntries(slots.map((name, index) => [name, {
-    outPoint: {txHash: PUDGE_GATE2_STAGE_TXS.code, index: ccc.numToHex(index)},
+    outPoint: name==='custody'?registeredRvkCustodyOutPoint:
+      {txHash: PUDGE_GATE2_STAGE_TXS.code, index: ccc.numToHex(index)},
     dataHash: PUDGE_GATE2_CODES[name],
   }])) as Record<typeof slots[number], Dependency>;
   return {

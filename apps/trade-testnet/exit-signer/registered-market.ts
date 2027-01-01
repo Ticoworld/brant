@@ -1,5 +1,6 @@
 import {ccc} from '@ckb-ccc/core';
 import {deriveMarketIdentity} from '../lib/v2-engine/initialization.ts';
+import {registeredRvkCustodyOutPoint} from '../lib/v2-engine/pudge-rvk-custody-dep.ts';
 import {
   PUDGE_GATE2_ANCHOR, PUDGE_GATE2_CODES, PUDGE_GATE2_GENESIS, PUDGE_GATE2_INITIALIZATION,
   PUDGE_GATE2_JOURNAL, PUDGE_GATE2_STAGE_TXS, PUDGE_GATE2_XUDT_DEP,
@@ -13,8 +14,8 @@ const identity = deriveMarketIdentity({
 const secpHash = '0xf8de3bb47d055cdf460d93a2a6e1b05f7432f9777c8c474abf4eec1d4aee5d37';
 const dependencies = [
   {dep: {outPoint: {txHash: secpHash, index: 0}, depType: 'depGroup'}, hash: '0xf66ca3517241864672b7f47d093aec4d6d4d07824068993eacd728eb9078e236'},
-  ...[[0, PUDGE_GATE2_CODES.custody], [2, PUDGE_GATE2_CODES.custodyMarker]].map(([index, hash]) =>
-    ({dep: {outPoint: {txHash: PUDGE_GATE2_STAGE_TXS.code, index}, depType: 'code'}, hash})),
+  {dep: {outPoint: registeredRvkCustodyOutPoint, depType: 'code'}, hash: PUDGE_GATE2_CODES.custody},
+  {dep: {outPoint: {txHash: PUDGE_GATE2_STAGE_TXS.code, index: 2}, depType: 'code'}, hash: PUDGE_GATE2_CODES.custodyMarker},
   {dep: PUDGE_GATE2_XUDT_DEP, hash: PUDGE_GATE2_CODES.xudt},
 ] as const;
 

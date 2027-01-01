@@ -7,6 +7,7 @@ import {readFileSync,mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {getPudgeMarketData,getPudgeMarketDataForManifest,getPudgeCustodyAnchor,getPudgeDisplaySnapshot} from '../lib/pudge-market-service.ts';
+import {historicalRvkCustodyOutPoint,registeredRvkCustodyOutPoint} from '../lib/v2-engine/pudge-rvk-custody-dep.ts';
 const fixture=JSON.parse(readFileSync(new URL('./fixtures/pudge-market-rpc.json',import.meta.url)));
 process.env.ROVEKO_PUDGE_PROOF_CACHE_DIR??=mkdtempSync(join(tmpdir(),'brant-market-'));
 process.env.ROVEKO_PUDGE_SNAPSHOT_KEY='ab'.repeat(32);
@@ -35,6 +36,12 @@ globalThis.fetch=async(url,options)=>{
   if(offline)throw Error('Simulated provider interruption');
   if(reorg&&method==='get_block_hash')return {id,result:'0x'+'00'.repeat(32)};
   if(reorg&&method==='get_transaction')throw Error('Replacement history unavailable');
+  if(method==='get_live_cell'&&params[0].index==='0x0'){
+   if(params[0].tx_hash===historicalRvkCustodyOutPoint.txHash)return {id,result:{status:'unknown'}};
+   if(params[0].tx_hash===registeredRvkCustodyOutPoint.txHash){
+    return {id,result:read(method,[{tx_hash:historicalRvkCustodyOutPoint.txHash,index:'0x0'},true])};
+   }
+  }
   const key=JSON.stringify([method,params]);
   assert(Object.hasOwn(fixture,key)||method==='get_live_cell'||method==='get_block_hash',key);
   let result=fixture[key];

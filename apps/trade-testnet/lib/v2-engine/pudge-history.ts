@@ -4,6 +4,7 @@ import {buildFirstPurchase,buildInitializationSetup,buildIssuance,deriveMarketId
 import {reconcileCodeAttempt} from './deployment-verification.ts';
 import {parseWizard,type WizardJournal} from './wizard-journal.ts';
 import type {DeploymentAttempt} from './deployment-journal.ts';
+import {historicalRvkCustodyOutPoint,registeredRvkCustodyOutPoint} from './pudge-rvk-custody-dep.ts';
 
 type Rpc=(method:string,params:unknown[])=>Promise<unknown>;
 const genesis='0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606';
@@ -21,7 +22,9 @@ export async function recoverPudgeHistory(rpc:Rpc,attempt:DeploymentAttempt,rawW
  if(!attempt.anchor||attempt.genesis.toLowerCase()!==genesis||journal.genesis.toLowerCase()!==genesis||journal.owner.toLowerCase()!==attempt.owner.toLowerCase()||journal.entries[0]?.txHash.toLowerCase()!==attempt.txHash.toLowerCase())throw Error('Deployment recovery identity mismatch');
  const expected=[hashes.custody,hashes.market,hashes.custodyMarker,hashes.marker,hashes.owner];
  if(attempt.codeHashes.length!==expected.length||attempt.codeHashes.some((h,i)=>h.toLowerCase()!==expected[i]))throw Error('Pinned code identities differ');
- const code=await reconcileCodeAttempt(rpc,attempt),anchor=attempt.anchor,id=deriveMarketIdentity({anchor,genesis,base:1000000000n,step:100000000n,supply:2000n,codes:hashes});
+ const replacement=attempt.txHash.toLowerCase()===historicalRvkCustodyOutPoint.txHash
+  ?{index:0,outPoint:registeredRvkCustodyOutPoint}:undefined;
+ const code=await reconcileCodeAttempt(rpc,attempt,replacement),anchor=attempt.anchor,id=deriveMarketIdentity({anchor,genesis,base:1000000000n,step:100000000n,supply:2000n,codes:hashes});
  if(journal.entries[0].blockHash&&journal.entries[0].blockHash.toLowerCase()!==code.blockHash.toLowerCase())throw Error('Recorded code block changed');
  const codeDep=(index:number)=>({outPoint:{txHash:attempt.txHash,index:'0x'+index.toString(16)},depType:'code' as const});
  const cache=new Map<string,{tx:ccc.Transaction;blockHash:string}>();
