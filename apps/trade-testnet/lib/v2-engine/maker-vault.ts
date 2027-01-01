@@ -179,9 +179,11 @@ function readBook(opening: string): Book {
 }
 
 export async function recoverMakerVault(rpc: FundedRpc, input: { genesis: string; codeHash: string; type: ccc.ScriptLike;
-  root: OrderCell["outPoint"]; collectorFees?: boolean }) {
+  root: OrderCell["outPoint"]; collectorFees?: boolean; depthSnapshot?:boolean }) {
   const [genesis, tip, index] = await Promise.all([rpc("get_block_hash", ["0x0"]), rpc("get_tip_header"), rpc("get_indexer_tip")]);
-  if (genesis !== input.genesis || tip.hash !== index?.block_hash) throw Error("Wrong vault network or unsynchronized indexer");
+  if (genesis !== input.genesis || !tip?.hash || !index?.block_hash ||
+      (tip.hash !== index.block_hash && (!input.depthSnapshot ||
+        await rpc("get_block_hash", [index.block_number]) !== index.block_hash))) throw Error("Wrong vault network or unsynchronized indexer");
   const tx = await canonicalFundedTransaction(rpc, input.root.txHash);
   const cell = fundedOutputOf(tx, Number(BigInt(input.root.index)));
   const publication = tx.witnesses.slice(tx.inputs.length).filter(witness => witness.startsWith(PUBLICATION_MAGIC));
@@ -227,7 +229,12 @@ export async function recoverMakerVault(rpc: FundedRpc, input: { genesis: string
     transitions++;
   }
   const [end, indexEnd] = await Promise.all([rpc("get_tip_header"), rpc("get_indexer_tip")]);
-  if (end.hash !== tip.hash || indexEnd?.block_hash !== tip.hash) throw Error("Chain advanced during vault recovery");
+  if (end.hash !== tip.hash || indexEnd?.block_hash !== tip.hash) {
+    if (!input.depthSnapshot || await rpc("get_block_hash", [tip.number]) !== tip.hash ||
+        (state==="live"&&(await rpc("get_live_cell", [fundedRpcPoint(live.cell.outPoint), false, true]))?.status!=="live")) {
+      throw Error("Chain advanced during vault recovery");
+    }
+  }
   return { ...live, state, transitions };
 }
 
@@ -271,7 +278,10 @@ export async function discoverMakerVaultDepth(rpc: FundedRpc, input: { genesis: 
   side: "ask" | "bid"; quantity?: bigint; cursor?: string; collectorFees?: boolean }) {
   plainTokenProfile(input.type);
   const [genesis, tip, indexed] = await Promise.all([rpc("get_block_hash", ["0x0"]), rpc("get_tip_header"), rpc("get_indexer_tip")]);
-  if (genesis !== input.genesis || !tip?.hash || tip.hash !== indexed?.block_hash) throw Error("Wrong network or stale vault indexer");
+  if (genesis !== input.genesis || !tip?.hash || !indexed?.block_hash ||
+      (tip.hash!==indexed.block_hash&&await rpc("get_block_hash", [indexed.block_number])!==indexed.block_hash)) {
+    throw Error("Wrong network or stale vault indexer");
+  }
   const type = ccc.Script.from(input.type);
   const page = await rpc("get_cells", [{
     script: { code_hash: type.codeHash, hash_type: type.hashType, args: type.args },
@@ -284,7 +294,7 @@ export async function discoverMakerVaultDepth(rpc: FundedRpc, input: { genesis: 
     const point = { txHash: out_point.tx_hash as string, index: out_point.index as string };
     try {
       const root = await findVaultPublication(rpc, point, input.codeHash);
-      const recovered = await recoverMakerVault(rpc, { ...input, root });
+      const recovered = await recoverMakerVault(rpc, { ...input, root, depthSnapshot:true });
       if (recovered.state !== "live" || !ccc.OutPoint.from(point).eq(recovered.cell.outPoint)) continue;
       const levels = recovered.book.levels.flatMap((level, position) => {
         if (level.side !== input.side || !level.remaining) return [];
@@ -303,6 +313,17 @@ export async function discoverMakerVaultDepth(rpc: FundedRpc, input: { genesis: 
     }
   }
   const [end, indexEnd] = await Promise.all([rpc("get_tip_header"), rpc("get_indexer_tip")]);
-  if (end?.hash !== tip.hash || indexEnd?.block_hash !== tip.hash) throw Error("Chain advanced during vault discovery");
+  if (end?.hash !== tip.hash || indexEnd?.block_hash !== tip.hash) {
+    // A new block can extend the same indexed snapshot while recovery is in
+    // flight. Authenticate that snapshot and recheck its quoted outpoints.
+    if (await rpc("get_block_hash", [tip.number]) !== tip.hash) throw Error("Chain reorganized during vault discovery");
+    const checked = await Promise.all(entries.map(async entry => {
+      if (!entry.outPoint) return entry;
+      const live = await rpc("get_live_cell", [fundedRpcPoint(entry.outPoint), false, true]);
+      return live?.status === "live" ? entry : undefined;
+    }));
+    return { entries: checked.filter(entry => entry !== undefined),
+      cursor: page.objects.length ? page.last_cursor as string : undefined, tip: tip.hash as string };
+  }
   return { entries, cursor: page.objects.length ? page.last_cursor as string : undefined, tip: tip.hash as string };
 }
