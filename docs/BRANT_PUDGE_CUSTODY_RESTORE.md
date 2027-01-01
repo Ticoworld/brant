@@ -15,3 +15,20 @@
 3. For each copy, verify the genesis, canonical block, exact bytes, live outpoint, same script identity and Receive 2 lock. Exercise ORCH and BPT reads, transaction construction, recovery with the app backend unavailable and fee claim paths on the new pins. Verify existing reviews continue resolving through their original outpoints. Keep a rollback manifest with the original pins. Retain the current JQT application and its independent recovery configuration until its dependencies and release are independently verified.
 4. Use an explicit outpoint exclusion list alongside the funding rule that ordinary CKB inputs must be untyped and carry empty data. Review every custody transaction by exact input, output and code hash. Receive 2 uses a standard single-signature lock. Its separation protects routine Brant funding but a deliberate signature from Receive 2 can still spend its code cells.
 5. Reclaim old code deposits only under a separate owner-approved transaction after consumer and pending-transaction checks. Keep an old output live indefinitely where an existing client, recovery artifact or dep group cannot migrate safely. QuotaCell inputs, market state cells, maker liquidity, collector balances and recovery journals are outside the migration.
+
+## Consolidated Contract Vault preflight
+
+The owner designated Receive 2 as **Contract Vault**. A read-only Pudge preflight checked all 21 remaining originals against their canonical publication bytes and data hashes. The existing RVK custody replacement remains live in Contract Vault and is already in custody.
+
+| Remaining copies | Code cells | Capacity |
+| --- | ---: | ---: |
+| Phase 2 | 12 | 231,596 CKB |
+| RVK | 4 | 61,540 CKB |
+| JQT | 5 | 160,305 CKB |
+| Total | 21 | 453,441 CKB |
+
+At 1,000 shannons per 1,000 bytes and with one additional Main funding input, the fee estimate is **0.00454908 CKB** for a **454,908-byte** fee-accounted transaction. The node reported a 512,000-byte transaction size limit. Minimum Main change is 61 CKB, bringing the estimated funding requirement to **453,502.00454908 CKB**. The two verified Brant-derived Main inputs total **167,857.99845302 CKB**. The shortfall is **285,644.00609606 CKB**. Both remaining live plain Main outputs from the funding audit are excluded, together with every existing Contract Vault cell and all contract, market and collector cells. New funds must be identified by their exact public outpoint.
+
+The [preflight script](../apps/trade-testnet/scripts/prepare-pudge-contract-vault.mjs) verifies the pinned Pudge network, source bytes and liveness, known-script dependencies, confirmed funding provenance, transaction bounds and pending spends. It emits an unsigned review only when eligible funding covers the copy. The [loopback signing server](../apps/trade-testnet/scripts/serve-pudge-contract-vault.mjs) requires the reviewed hash and the owner's signature, checks the same preserved inputs and outputs, and records the signed attempt before submission. It verifies each replacement under the Contract Vault lock after canonical confirmation and rechecks the originals.
+
+After confirmation, stage the Phase 2 manifest with only the 12 Brant outpoints replaced. Compare the genesis, script/data hashes, token and wallet pins and fee policy with the original manifest. Keep the old manifest available for open reviews. For RVK and JQT, retain their original publication and initialization references for canonical replay. Apply the replacement outpoints only to new transaction builders and independent recovery verification. JQT's hosted app continues to reference its existing live dependencies until a JQT cutover is separately verified. The copy step does not publish a runtime, change a market or reclaim an original cell.

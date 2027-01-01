@@ -5,17 +5,18 @@ const UNIT = 100_000_000n;
 export type DeploymentCode = {name:string;data:string;expectedDataHash:string};
 /** Construct an unsigned, reviewable code deployment. The caller must verify
  * network, code provenance and current input liveness before wallet signing. */
-export function prepareCodeDeployment(codes:DeploymentCode[], candidates:FundingCandidate[], owner:FundingCandidate['lock'], secpDep:ccc.CellDepLike, feeRate:bigint, protectedOutpoints:string[] = []) {
+export function prepareCodeDeployment(codes:DeploymentCode[], candidates:FundingCandidate[], owner:FundingCandidate['lock'], secpDep:ccc.CellDepLike, feeRate:bigint, protectedOutpoints:string[] = [],codeOwner:ccc.ScriptLike=owner) {
   if (!codes.length || feeRate <= 0n || feeRate > 1_000_000n) throw Error('Invalid code set or fee rate');
   const script=ccc.Script.from(owner), ownerHash=script.hash();
+  const custody=ccc.Script.from(codeOwner);
   const seen=new Set<string>();
   const outputs=codes.map(code=>{
     if(!/^0x(?:[0-9a-f]{2})+$/i.test(code.data) || !/^0x[0-9a-f]{64}$/i.test(code.expectedDataHash)) throw Error('Invalid binary');
     const actual=ccc.hashCkb(code.data);
     if(actual.toLowerCase()!==code.expectedDataHash.toLowerCase() || seen.has(actual.toLowerCase())) throw Error('Binary hash mismatch or duplicate');
     seen.add(actual.toLowerCase());
-    const capacity=BigInt((code.data.length-2)/2+61)*UNIT;
-    return {capacity,lock:script};
+    const capacity=BigInt((code.data.length-2)/2+8+custody.occupiedSize)*UNIT;
+    return {capacity,lock:custody};
   });
   const outputCapacity=outputs.reduce((sum,o)=>sum+o.capacity,0n);
   const placeholder=ccc.WitnessArgs.from({lock:'0x'+'00'.repeat(65)}).toHex();

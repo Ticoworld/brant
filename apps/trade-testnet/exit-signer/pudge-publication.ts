@@ -17,6 +17,7 @@ async function setup(){
   const review=await check();
   const initialization=review.operation==='initialization';
   const operation=initialization?'initialization':'publication';
+  const contractVault=Array.isArray(review.codeCells);
   if(initialization){
     document.title='JQT initialization signing';
     document.querySelector('h1')!.textContent='JQT initialization signing';
@@ -28,6 +29,7 @@ async function setup(){
   const details=document.querySelector('#review')!;
   for(const [label,value] of [
     ['Network','Pudge Testnet'],['Approved hash',review.hash],['Funding account',review.funder],
+    ...(contractVault ? [['Contract Vault',review.custodyAddress],['Contracts to copy',String(review.codeCells.length)]] : []),
     [initialization?'Market and custody capacity':'Code capacity',ccc.fixedPointToString(BigInt(review.codeCapacity))+' CKB'],
     ['Network fee',ccc.fixedPointToString(BigInt(review.fee))+' CKB'],
     ['Returned change',ccc.fixedPointToString(BigInt(review.change))+' CKB'],
@@ -35,7 +37,18 @@ async function setup(){
     const term=document.createElement('dt'),description=document.createElement('dd');
     term.textContent=label;description.textContent=value;details.append(term,description);
   }
-  if(review.attempted){status.textContent='Transaction attempt recorded. Check canonical settlement before any retry.';return;}
+  if(contractVault){
+    const list=document.querySelector('#code-cells');
+    for(const cell of review.codeCells){
+      const item=document.createElement('li');
+      item.textContent=cell.family+' · '+cell.name+' · '+cell.outPoint.txHash+':'+cell.outPoint.index+' · '+cell.dataHash;
+      list?.append(item);
+    }
+  }
+  if(review.attempted){
+    status.textContent=review.message ? review.message+' '+review.hash : 'Transaction attempt recorded. Check canonical settlement before any retry.';
+    return;
+  }
   status.textContent='Approved transaction verified. Connect the funding wallet.';
   connect.disabled=false;
   connect.onclick=async()=>{

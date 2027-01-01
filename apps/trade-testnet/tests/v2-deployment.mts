@@ -10,4 +10,12 @@ assert.equal(result.status,'review');
 if(result.status==='review'){assert.equal(result.selected.length,2);assert.equal(result.fee,result.transaction.estimateFee(1000n));assert.equal(result.fee,result.size+4n);assert.equal(result.transaction.outputs[0].capacity,12100000000n);assert.equal(result.transaction.outputs[1].capacity,result.change);}
 assert.equal(prepareCodeDeployment(codes,[cell(1)],lock,dep,1000n).status,'insufficient');
 assert.throws(()=>prepareCodeDeployment([{...codes[0],expectedDataHash:'0x'+'00'.repeat(32)}],[cell(1)],lock,dep,1000n),/mismatch/);
+const vault={...lock,args:'0x'+'22'.repeat(20)};
+const custodyReview=prepareCodeDeployment(codes,[cell(1),cell(2),cell(3)],lock,dep,1000n,[],vault);
+assert.equal(custodyReview.status,'review');
+assert(custodyReview.transaction.outputs[0].lock.eq(vault));
+assert(custodyReview.transaction.outputs[1].lock.eq(lock));
+assert.equal(custodyReview.transaction.outputsData[0],data);
+assert.equal(custodyReview.transaction.outputs[0].capacity,12100000000n);
+assert.equal(custodyReview.fee,custodyReview.size+4n);
 console.log('unsigned code deployment checks passed');
