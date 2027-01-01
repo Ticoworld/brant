@@ -27,3 +27,16 @@ Open the [Phase 2 preview](https://brant-phase2-web-production.up.railway.app/ex
 A verified Pudge receipt, successful reload and matched balance are required to mark a wallet journey accepted. Available curve value and volume come from canonical curve transitions. Maker liquidity comes from loaded executable depth. Secondary volume covers confirmed trades observed by this Brant service. External token supply and market cap require independently verified supply data.
 
 The Phase 2 service is separate from `brant-jqt-web` and mounts its own volume. Railway Free permits a single volume. Plan the eventual volume cutover only after a verified hosted JQT backup, or keep both on a plan that supports two volumes.
+
+## Confirmed Pudge setup and hosted browser evidence
+
+| Operation | Block | Transaction |
+| --- | ---: | --- |
+| Registration and two platform collectors | 23,575,911 | `0x82581bfb15d9655938021a8a019770c7fd548dfe636bd32289f00d0ad59c8296` |
+| Orchard launch | 23,575,946 | `0x26f2f0e14a6e81306c90e1e4eb0b5a037fff56abf2bed8ee112dad1c2009a430` |
+| BPT issuance | 23,576,016 | `0x694b5bc1db23ab199d7e5f95b91b78e042457e04edbc2070ca2c049f3c40a5ea` |
+| BPT Maker Vault | 23,576,055 | `0x63a3cde206346caf114fd9712942c9cd684247c6d46263d7c18a1a586bafa080` |
+
+Railway deployment `fca9e3e1-7a0f-4d3d-89cf-96503326a310` served both listed markets in a Chromium smoke test. The phase 2 health endpoint returned Pudge and an available journal. The browser confirmed the Pudge genesis and recorded zero API 4xx/5xx responses or page errors. Orchard recovered 1,000,000 ORCH of inventory and zero traded reserve. BPT returned asks of 250 for 2.5 CKB, 500 for 6 CKB, and 1,000 for 15 CKB, and a bid of 250 for 2 CKB. These totals are gross quotes. The smoke checked executable depth and did not use a taker wallet.
+
+The Phase 2 deployment reports serverless enabled and no GitHub repository source. The JQT deployment remained `fd13dc93-36b1-4ef1-a57d-121d8f771988`; both service volumes were retained. Hosted JQT backup verification and the real-wallet trading and recovery checklist remain open.
