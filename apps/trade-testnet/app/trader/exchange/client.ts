@@ -133,6 +133,6 @@ export function useMarketView(id:string,version:number){
   return usePolled(async(signal,first)=>reviveMarket(await api<Json<ExchangeMarketView>>({action:'market',id,fresh:first&&version>0||undefined},signal)),id+':'+version,6_000);
 }
 export function useHoldings(owner:ccc.Script|undefined,version:number){
-  return usePolled(owner&&(signal=>api<Holdings>({action:'holdings',owner},signal)),(owner?.hash()??'')+':'+version,15_000);
+  return usePolled(owner&&((signal,first)=>api<Holdings>({action:'holdings',owner,fresh:first&&version>0||undefined},signal)),(owner?.hash()??'')+':'+version,15_000);
 }
 export const isVault=(book:ExchangeBook)=>book==='vault'||book==='vaultFee';

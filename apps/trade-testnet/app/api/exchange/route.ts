@@ -74,7 +74,7 @@ export async function POST(request: Request) {
         const markets = await catalog.list();
         if (body.action === "holdings") {
           const owner = ccc.Script.from(body.owner);
-          return readHoldings(rpc, manifest, markets, owner, journal.submittedPoints(owner.hash()), market => view(market));
+          return readHoldings(rpc, manifest, markets, owner, journal.submittedPoints(owner.hash()), market => view(market, body.fresh === true));
         }
         return Promise.all(markets.map(market => view(market).then(({ asks, bids, executions, ...summary }) =>
           ({ ...summary, askLevels: asks.length, bidLevels: bids.length, lastTradeAt: executions.at(-1)?.timestampMs }),

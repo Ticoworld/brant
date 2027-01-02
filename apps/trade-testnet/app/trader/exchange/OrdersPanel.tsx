@@ -95,7 +95,7 @@ export default function OrdersPanel({exchange,holdings,error,retry,action,asset}
         <p className="xc-hint">{t('Holding','存有')} {amountText(position.tokens,entry.market.decimals,4)} {entry.market.symbol} · {ckbText(position.capacity,2)} CKB</p>
         <div className="xc-asset-actions">{isVault(position.book)&&<button type="button" className="b-btn b-btn--sm" disabled={exchange.pending} onClick={()=>edit(position,entry.market)}>{t('Edit','编辑')}</button>}
           <button type="button" className="b-btn b-btn--sm" disabled={!!action.busy||exchange.pending} onClick={()=>void close(position,entry.market)}>{action.busy===pointText(position.root)?t('Preparing…','正在准备…'):t('Close and withdraw','关闭并取回')}</button></div>
-      </li>)}</ul>:<p className="xc-hint">{t('You have no open orders.','你没有挂单。')}</p>}
+      </li>)}</ul>:<p className="xc-hint">{exchange.active?.state==='submitted'?t('This list updates when your transaction confirms.','交易确认后，此列表将更新。'):t('You have no open orders.','你没有挂单。')}</p>}
     </section>
   </div>;
 }
