@@ -8,7 +8,7 @@ import {api,brief,ckbText,parsePoint,pointText,usePolled,useText,type Point,type
 import {useExchange,type ExchangeConfig} from './use-exchange';
 import {ActionSheet,TransactionStatus,networkRow,useAction} from './Status';
 
-type Community={volume:string;activeTraders:number;claimableFees:string;refundableCapacity:string;shards:{outPoint:Point;fees:string}[];
+type Community={registered:boolean;volume:string;activeTraders:number;claimableFees:string;refundableCapacity:string;shards:{outPoint:Point;fees:string}[];
   markets:{id:string;gross:string;curated:boolean}[];leaderboard:{trader:string;gross:string}[]};
 const day=86_400_000;
 
@@ -25,7 +25,7 @@ export default function CommunityScreen({catalog,...config}:ExchangeConfig&{cata
     return {stats,registration};
   }:undefined,(owner??'')+days+pasted+exchange.version,30_000);
   const stats=community.data?.stats,registration=community.data?.registration,rewards=stats?BigInt(stats.claimableFees):0n;
-  const link=registration&&typeof window!=='undefined'?new URL('/?ref='+encodeURIComponent(pointText(registration)),window.location.origin).href:'';
+  const link=registration&&stats?.registered&&typeof window!=='undefined'?new URL('/?ref='+encodeURIComponent(pointText(registration)),window.location.origin).href:'';
   const register=()=>action.start('register',async()=>{
     const review=await exchange.prepare({action:'operation',operation:{action:'register',shards:collectors,curated:picked}});
     return {title:t('Create your community','创建社区'),review,confirm:t('Create community','创建社区'),rows:[
@@ -33,9 +33,10 @@ export default function CommunityScreen({catalog,...config}:ExchangeConfig&{cata
       note:t('Rewards are paid to this wallet. The deposit comes back when you collect and close.','奖励将支付到此钱包。领取并关闭时押金会一并退回。')};
   });
   const collect=()=>action.start('claim',async()=>{
-    const review=await exchange.prepare({action:'operation',operation:{action:'claim',shards:[]}});
+    const review=await exchange.prepare({action:'operation',operation:{action:'claim',shards:[]}}),fees=BigInt(review.collectorClaims??rewards);
     return {title:t('Collect rewards','领取奖励'),review,confirm:t('Collect','领取'),rows:[
-      [t('Rewards','奖励'),ckbText(review.collectorClaims??rewards)+' CKB',true],[t('Deposit returned','退回押金'),ckbText(stats?.refundableCapacity??'0')+' CKB'],networkRow(review,t)]};
+      [t('Rewards','奖励'),ckbText(fees)+' CKB',true],[t('Deposit returned','退回押金'),ckbText(BigInt(review.released??0)-fees)+' CKB'],networkRow(review,t)],
+      note:t('This closes your community. Its link stops earning rewards.','这会关闭你的社区，其链接将不再产生奖励。')};
   });
   return <div className="launch-page">
     <header className="launch-head"><h1>{t('Community','社区')}</h1>
@@ -66,7 +67,7 @@ export default function CommunityScreen({catalog,...config}:ExchangeConfig&{cata
               <button className="b-btn b-btn--brand" disabled={!!action.busy||exchange.pending}>{action.busy==='register'?t('Preparing…','正在准备…'):t('Continue','继续')}</button>
             </form>
             <details className="xc-more"><summary>{t('I already created one','我已创建过社区')}</summary><label>{t('Transaction that created it','创建社区的交易')}<input className="xc-input" value={pasted} placeholder="0x…" onChange={event=>setPasted(event.target.value.trim())}/></label></details></>}
-          {!house&&stats&&stats.shards.length>0&&(rewards>0n||registration)&&<div className="xc-collect"><p>{t('Collecting also closes your current reward collection and returns its deposit. Create it again to keep earning.','领取时会关闭当前的奖励收集并退回押金。如需继续获得奖励，请重新创建。')}</p>
+          {!house&&stats&&(stats.shards.length>0||stats.registered)&&<div className="xc-collect"><p>{t('Collecting also closes your community and returns its deposit. Its link stops earning. Create a new community to keep earning.','领取时会关闭你的社区并退回押金，其链接将不再产生奖励。如需继续获得奖励，请创建新社区。')}</p>
             <button type="button" className={'b-btn'+(rewards>0n?' b-btn--brand':'')} disabled={!!action.busy||exchange.pending} onClick={()=>void collect()}>{action.busy==='claim'?t('Preparing…','正在准备…'):rewards>0n?t('Collect rewards','领取奖励'):t('Close and return deposit','关闭并退回押金')}</button></div>}
         </section>
         <aside className="launch-aside"><h2 className="launch-token-name">{t('Top traders','交易排行')}</h2>

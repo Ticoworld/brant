@@ -54,6 +54,31 @@ async function registrationAt(rpc: FundedRpc, point: ExchangePoint, codeHash: st
   return { dep: { outPoint: point, depType: "code" as const }, type, beneficiary };
 }
 
+/** Community records an owner still holds. Each one keeps a deposit until the owner closes it. */
+export async function discoverCommunityRecords(rpc: FundedRpc, codeHash: string, owner: ccc.Script) {
+  const ownerHash = owner.hash(), cells: OrderCell[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await rpc("get_cells", [{ script: { code_hash: owner.codeHash, hash_type: owner.hashType, args: owner.args },
+      script_type: "lock", script_search_mode: "exact", with_data: true,
+      filter: { script: { code_hash: codeHash, hash_type: "data1", args: ownerHash } } }, "asc", "0x64", cursor ?? null]);
+    if (!Array.isArray(page?.objects)) throw Error("Community record index returned an invalid page");
+    for (const { out_point } of page.objects) {
+      const live = await rpc("get_live_cell", [out_point, true]);
+      const output = live?.cell?.output;
+      if (live?.status !== "live" || !output?.type) continue;
+      const lock = script(output.lock), type = script(output.type);
+      if (!owner.eq(lock) || type.codeHash !== codeHash || type.hashType !== "data1" ||
+          type.args.length !== 130 || !type.args.startsWith(ownerHash)) continue;
+      cells.push({ outPoint: { txHash: out_point.tx_hash, index: out_point.index }, capacity: BigInt(output.capacity),
+        lock, type, data: live.cell.data.content });
+    }
+    if (page.objects.length && page.last_cursor === cursor) throw Error("Community record cursor did not advance");
+    cursor = page.objects.length ? page.last_cursor : undefined;
+  } while (cursor);
+  return cells;
+}
+
 export async function selectExchangeCollectors(rpc: FundedRpc, manifest: ExchangeManifest, input: {
   referral?: ExchangePoint;
   blocked?: ReadonlySet<string>;

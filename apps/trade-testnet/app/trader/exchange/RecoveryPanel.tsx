@@ -5,7 +5,7 @@ import {copy} from '../copy';
 import {formatTokenAmount,parseTokenAmount} from '../../../lib/v2-engine/denomination';
 import {exchangeWithdrawalProofRequest,recoverExchangeLaunch} from '../../../lib/v2-engine/exchange-operations';
 import {verifyExchangeManifest,type ExchangeBook} from '../../../lib/v2-engine/exchange-manifest';
-import {amountText,friendly,isVault,nativeRpc,parsePoint,pointText,useText,type Holdings,type Review} from './client';
+import {amountText,ckbText,friendly,isVault,nativeRpc,parsePoint,pointText,useText,type Holdings,type Review} from './client';
 import type {Exchange} from './use-exchange';
 import {networkRow,type Action,type Pending,type SummaryRow} from './Status';
 
@@ -22,7 +22,8 @@ export default function RecoveryPanel({exchange,holdings,error,retry,action}:{ex
   const show=(title:string,review:Review,rows:SummaryRow[]):Pending=>({title,review,rows:[...rows,networkRow(review,t)],confirm:t('Approve recovery','批准恢复'),direct:true,
     note:t('This goes from your wallet straight to CKB. Brant’s server is not involved.','交易将从你的钱包直接发送到 CKB，不经过 Brant 服务器。')});
   const exit=(name:string,operation:{book:ExchangeBook;type:unknown;root:unknown})=>action.start(name,async()=>
-    show(t('Recover this order','恢复此订单'),await exchange.prepareDirect({action:'exit',...operation}),[[t('Returned to your wallet','退回钱包'),t('Everything left in the order','订单中的全部剩余资金'),true]]));
+{const review=await exchange.prepareDirect({action:'exit',...operation});
+    return show(t('Recover this order','恢复此订单'),review,[[t('CKB returned','退回 CKB'),ckbText(review.released??'0')+' CKB',true],[t('Tokens returned','退回代币'),t('All tokens left in the order','订单中剩余的全部代币')]]);});
   const withdrawal=()=>{
     if(!chosen)throw Error(t('You have no tokens held in Brant.','你没有存放在 Brant 内的代币。'));
     const amount=parseTokenAmount(quantity,chosen.market.decimals);
@@ -78,8 +79,8 @@ export default function RecoveryPanel({exchange,holdings,error,retry,action}:{ex
         <button className="b-btn b-btn--brand" disabled={!!action.busy||exchange.pending}>{t('3. Continue','3. 继续')}</button>
       </form>:holdings&&<p className="xc-hint">{t('This wallet has no tokens held in Brant.','此钱包没有存放在 Brant 内的代币。')}</p>}
       <h3>{t('Community rewards','社区奖励')}</h3>
-      <button type="button" className="b-btn" disabled={!!action.busy||exchange.pending} onClick={()=>void action.start('claim',async()=>show(t('Recover community rewards','恢复社区奖励'),
-        await exchange.prepareDirect({action:'claim',shards:[]}),[]))}>{t('Recover rewards directly through CKB','直接通过 CKB 恢复奖励')}</button>
+      <button type="button" className="b-btn" disabled={!!action.busy||exchange.pending} onClick={()=>void action.start('claim',async()=>{const review=await exchange.prepareDirect({action:'claim',shards:[]});
+        return show(t('Recover community rewards','恢复社区奖励'),review,[[t('Returned to your wallet','退回钱包'),ckbText(review.released??'0')+' CKB',true]]);})}>{t('Recover rewards directly through CKB','直接通过 CKB 恢复奖励')}</button>
       {message&&<p className="b-banner" data-tone="info" role="status">{message}</p>}
     </>}
   </section>;

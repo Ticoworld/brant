@@ -1,6 +1,6 @@
 import { ccc } from "@ckb-ccc/core";
 import { buildCollectorLaunchTrade, buildCollectorWithdrawal, collectorLock, discoverFeeCollectors } from "./fee-collector.ts";
-import { exchangePointKey, pendingExchangeSpends, selectExchangeCollectors, type ExchangePoint } from "./exchange-collectors.ts";
+import { discoverCommunityRecords, exchangePointKey, pendingExchangeSpends, selectExchangeCollectors, type ExchangePoint } from "./exchange-collectors.ts";
 import { discoverExchangeFunding, eagerFunding, exchangeWalletTerms, fundExchangeReview, walletCannotFund } from "./exchange-funding.ts";
 import { exchangeCodeDep, type ExchangeBook, type ExchangeManifest } from "./exchange-manifest.ts";
 import { exchangeToken } from "./exchange-sweep.ts";
@@ -202,9 +202,17 @@ export async function prepareExchangeOperation(rpc: FundedRpc, manifest: Exchang
         if (cursor && cursor === page.cursor) throw Error("Collector index cursor did not advance");
         cursor = page.cursor;
       } while (cursor && (!asked.size || cells.length < asked.size));
-      if (!cells.length || (asked.size && cells.length !== asked.size)) throw Error("A selected collector is no longer live");
-      released = cells.reduce((sum, cell) => sum + cell.capacity, 0n);
-      build = funding => buildCollectorWithdrawal({ ...funding, codeHash, collectors: cells });
+      // Collecting everything also closes the community record, so the whole deposit returns.
+      const records = asked.size ? [] : await discoverCommunityRecords(rpc, codes.community.codeHash, owner);
+      if ((!cells.length && !records.length) || (asked.size && cells.length !== asked.size)) throw Error("A selected collector is no longer live");
+      if (records.length) deps.push(exchangeCodeDep(codes.community));
+      released = [...cells, ...records].reduce((sum, cell) => sum + cell.capacity, 0n);
+      // Records use the wallet's own lock, so they join its inputs after the first plain cell, which carries the signature.
+      build = funding => {
+        const wallet = [...funding.wallet, ...records];
+        return cells.length ? buildCollectorWithdrawal({ ...funding, wallet, codeHash, collectors: cells }) :
+          assembleFundedTransaction({ ...funding, wallet }, [], [], []);
+      };
     }
   } else {
     const pins = launchPins(manifest, operation.collectorFees);

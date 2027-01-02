@@ -115,7 +115,7 @@ export function exchangeCatalog(db: DatabaseSync, rpc: FundedRpc, manifest: Exch
     },
     async community(beneficiary: string | undefined, from: number, to: number, registration?: ExchangePoint) {
       const traders = new Map<string, bigint>(), markets = new Map<string, bigint>();
-      let volume = 0n, claimableFees = 0n, refundableCapacity = 0n, cursor: string | undefined;
+      let volume = 0n, claimableFees = 0n, refundableCapacity = 0n, registered = false, cursor: string | undefined;
       const curated = new Set<string>();
       if (registration) {
         const publication = await canonicalFundedTransaction(rpc, registration.txHash);
@@ -126,6 +126,8 @@ export function exchangeCatalog(db: DatabaseSync, rpc: FundedRpc, manifest: Exch
           throw Error("The registration belongs to another payout wallet");
         }
         beneficiary = cell.data;
+        registered = (await rpc("get_live_cell", [{ tx_hash: registration.txHash, index: registration.index }, false]))?.status === "live";
+        if (registered) refundableCapacity += cell.capacity;
         for (const witness of publication.witnesses.slice(publication.inputs.length)) {
           const data = witness.slice(communityMarketsMagic.length);
           if (witness.startsWith(communityMarketsMagic) && /^(?:[0-9a-f]{64})+$/.test(data)) {
@@ -160,7 +162,7 @@ export function exchangeCatalog(db: DatabaseSync, rpc: FundedRpc, manifest: Exch
         if (cursor && cursor === page.cursor) throw Error("Collector cursor did not advance");
         cursor = page.cursor;
       } while (cursor);
-      return { beneficiary, from, to, claimableFees, refundableCapacity, volume, activeTraders: traders.size, shards,
+      return { beneficiary, from, to, registered, claimableFees, refundableCapacity, volume, activeTraders: traders.size, shards,
         markets: [...new Set([...curated, ...markets.keys()])].map(id => ({ id, gross: markets.get(id) ?? 0n, curated: curated.has(id) })),
         leaderboard: [...traders].sort((a, b) => a[1] === b[1] ? a[0].localeCompare(b[0]) : a[1] > b[1] ? -1 : 1)
           .map(([trader, gross]) => ({ trader, gross })) };
