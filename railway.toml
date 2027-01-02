@@ -1,3 +1,4 @@
+# Railway stopped reading this file on 2027-01-01. The live values are set on each service.
 [build]
 builder = "DOCKERFILE"
 

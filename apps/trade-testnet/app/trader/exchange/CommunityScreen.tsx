@@ -15,7 +15,7 @@ const day=86_400_000;
 export default function CommunityScreen({catalog,...config}:ExchangeConfig&{catalog:ExchangeMarket[]}){
   const exchange=useExchange(config),{wallet,account}=exchange,{t,locale}=useText(),action=useAction(exchange);
   const [days,setDays]=useState(30),[picked,setPicked]=useState<string[]>([]),[collectors,setCollectors]=useState(2),[pasted,setPasted]=useState(''),[copied,setCopied]=useState(false);
-  const owner=wallet?.owner.hash();
+  const owner=wallet?.owner.hash(),house=owner===config.manifest.feePolicy.platform;
   const community=usePolled(owner?async signal=>{
     const rows=await api<Status[]>({action:'activity',owner},signal);
     const created=rows.find(row=>row.state==='confirmed'&&row.detail?.action==='register');
@@ -53,7 +53,8 @@ export default function CommunityScreen({catalog,...config}:ExchangeConfig&{cata
       {community.error&&<p className="b-banner" data-tone="warn" role="alert">{t('Community data could not be refreshed.','无法刷新社区数据。')} <button type="button" className="b-btn b-btn--sm" onClick={community.refresh}>{copy(locale,'retry')}</button></p>}
       <div className="launch-grid">
         <section className="portfolio-surface">
-          {link?<><h2>{t('Your link','你的链接')}</h2><p className="xc-link"><code>{link}</code>
+          {house?<><h2>{t('Create your community','创建社区')}</h2><p className="xc-hint">{t('This wallet receives Brant’s own trade fees, so it cannot run a community too. Connect a different wallet.','此钱包用于收取 Brant 平台手续费，不能同时运营社区。请连接其他钱包。')}</p></>
+          :link?<><h2>{t('Your link','你的链接')}</h2><p className="xc-link"><code>{link}</code>
             <button type="button" className="b-btn" onClick={()=>void navigator.clipboard.writeText(link).then(()=>{setCopied(true);setTimeout(()=>setCopied(false),2000);})}><CopyIcon/>{copied?t('Copied','已复制'):t('Copy','复制')}</button></p></>
           :<><h2>{t('Create your community','创建社区')}</h2>
             <form className="xc-form" onSubmit={event=>{event.preventDefault();void register();}}>
@@ -65,7 +66,7 @@ export default function CommunityScreen({catalog,...config}:ExchangeConfig&{cata
               <button className="b-btn b-btn--brand" disabled={!!action.busy||exchange.pending}>{action.busy==='register'?t('Preparing…','正在准备…'):t('Continue','继续')}</button>
             </form>
             <details className="xc-more"><summary>{t('I already created one','我已创建过社区')}</summary><label>{t('Transaction that created it','创建社区的交易')}<input className="xc-input" value={pasted} placeholder="0x…" onChange={event=>setPasted(event.target.value.trim())}/></label></details></>}
-          {stats&&stats.shards.length>0&&(rewards>0n||registration)&&<div className="xc-collect"><p>{t('Collecting also closes your current reward collection and returns its deposit. Create it again to keep earning.','领取时会关闭当前的奖励收集并退回押金。如需继续获得奖励，请重新创建。')}</p>
+          {!house&&stats&&stats.shards.length>0&&(rewards>0n||registration)&&<div className="xc-collect"><p>{t('Collecting also closes your current reward collection and returns its deposit. Create it again to keep earning.','领取时会关闭当前的奖励收集并退回押金。如需继续获得奖励，请重新创建。')}</p>
             <button type="button" className={'b-btn'+(rewards>0n?' b-btn--brand':'')} disabled={!!action.busy||exchange.pending} onClick={()=>void collect()}>{action.busy==='claim'?t('Preparing…','正在准备…'):rewards>0n?t('Collect rewards','领取奖励'):t('Close and return deposit','关闭并退回押金')}</button></div>}
         </section>
         <aside className="launch-aside"><h2 className="launch-token-name">{t('Top traders','交易排行')}</h2>

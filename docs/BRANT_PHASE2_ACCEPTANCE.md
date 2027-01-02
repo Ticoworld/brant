@@ -10,13 +10,15 @@ Use only this site. Do not use `brant-jqt-web` during the session: it runs the e
 
 ## Before starting
 
-| | Wallet A, maker and creator | Wallet B, trader |
+| | Wallet A, trader, maker and creator | Wallet B, second trader and community host |
 | --- | --- | --- |
-| Who | The wallet that holds BPT and the open BPT vault | Any second supported wallet: another UTXO Global account, JoyID or MetaMask |
-| Needs | About 1,700 CKB free | About 700 CKB free |
+| Who | The wallet that holds BPT and the open BPT vault | Any other supported wallet: another UTXO Global account, JoyID or MetaMask |
+| Needs | About 1,500 CKB free | About 700 CKB free, needed only from step 9 |
 | Spends for good | About 1,055 CKB, the new market's on-chain deposit | Trade fees and price differences, under 10 CKB |
 
 Wallet A already holds enough. If wallet B is short, the public Pudge faucet covers it. No other funding, contract publication or setup page is needed.
+
+**Wallet A must not run the community.** It is also the wallet that receives Brant's own trade fees, and every trade with a fee uses one of its two collectors. Brant now refuses a claim that would close them all.
 
 Each row is one wallet approval unless it says otherwise. Check that the wallet shows the same CKB change as Brant's review before approving. Every approval is the owner's own decision. Stop at the first mismatch.
 
@@ -24,40 +26,43 @@ Each row is one wallet approval unless it says otherwise. Check that the wallet 
 
 Amounts in the "Expect" column were read from live reviews on 2027-01-02. "≈" values depend on the price at the time.
 
-### Wallet A: set up a market
+### Wallet A: trade, then create a market
 
 | # | Do this | Expect |
 | --- | --- | --- |
-| 1 | **Community** → Small group → Continue | 296 CKB refundable deposit. A link appears once confirmed. Copy it. |
-| 2 | **Launch** → name `Acceptance`, ticker `ACPT`, supply 1,000,000, price 0.01 | 1,054 CKB held by the market. It stays there permanently. ACPT appears in Markets. |
-| 3 | **Portfolio → Orders and vaults** → BPT: Buy 100 at 0.0085, add a price, Sell 100 at 0.009 | One vault with two prices, holding 100 BPT and ≈156 CKB |
+| 1 | ORCH → Buy with 20 CKB, then **decline** in the wallet | "You declined the request in your wallet. Nothing was sent." Balance unchanged. |
+| 2 | ORCH → Buy with 20 CKB, approve | ≈1,994 ORCH in Brant. 0.30% fee. |
+| 3 | ORCH → Sell half | ≈9.9 CKB back |
+| 4 | **Portfolio → Assets** → ORCH → Move to wallet → Max | ORCH moves from "In Brant" to "In wallet" with its CKB storage |
+| 5 | JQT → Buy 1 | ≈21 CKB |
+| 6 | JQT → Sell 1 | ≈19 CKB back |
+| 7 | **Launch** → name `Acceptance`, ticker `ACPT`, supply 1,000,000, price 0.01 | 1,054 CKB held by the market. It stays there permanently. ACPT appears in Markets. |
+| 8 | **Portfolio → Orders and vaults** → BPT: Buy 100 at 0.0085, add a price, Sell 100 at 0.009 | One vault with two prices, holding 100 BPT and ≈156 CKB |
 
-### Wallet B: trade through the link
-
-Open the link from step 1 in the browser profile that has wallet B.
-
-| # | Do this | Expect |
-| --- | --- | --- |
-| 4 | ORCH → Buy with 20 CKB, then **decline** in the wallet | "You declined the request in your wallet. Nothing was sent." Balance unchanged. |
-| 5 | ORCH → Buy with 20 CKB, approve | ≈1,990 ORCH in Brant. 0.30% fee. |
-| 6 | ORCH → Sell half | ≈9.9 CKB back |
-| 7 | **Portfolio → Assets** → ORCH → Move to wallet → Max | ORCH moves from "In Brant" to "In wallet" with its CKB storage |
-| 8 | BPT → Buy with 1 CKB | Fills step 3's vault at 0.009, then the next price. About 142 CKB is held with the tokens in the wallet and stays yours. |
-| 9 | BPT → Sell 50 | Fills step 3's buy price, ≈0.42 CKB |
-| 10 | ACPT → Buy with 10 CKB | ≈997 ACPT. First trade of the launched market. |
-| 11 | JQT → Buy 1 | ≈21 CKB |
-| 12 | JQT → Sell 1 | ≈19 CKB back |
-
-### Wallet A: collect and close
+### Wallet B: host a community and trade
 
 | # | Do this | Expect |
 | --- | --- | --- |
-| 13 | **Orders and vaults** → step 3's vault → Edit → change the sell price to 0.0095 | Fill percentages match steps 8 and 9 |
+| 9 | **Community** → Small group → Continue | 296 CKB refundable deposit. A link appears once confirmed. Copy it. |
+| 10 | BPT → Buy with 1 CKB | Fills step 8's vault at 0.009, then the next price. About 142 CKB is held with the tokens in the wallet and stays yours. |
+| 11 | BPT → Sell 50 | Fills step 8's buy price, ≈0.42 CKB |
+
+### Wallet A: trade through the link, then close
+
+| # | Do this | Expect |
+| --- | --- | --- |
+| 12 | Open wallet B's link, then ACPT → Buy with 10 CKB | ≈997 ACPT. First trade of the launched market. Part of the fee goes to B's community. |
+| 13 | **Orders and vaults** → step 8's vault → Edit → change the sell price to 0.0095 | Fill percentages match steps 10 and 11 |
 | 14 | Same vault → Close and withdraw | All remaining BPT and CKB return |
 | 15 | Place orders → Order options → single order → Buy 10 BPT at 0.008 | ≈156 CKB in the order |
 | 16 | **Portfolio → Recovery** → Recover directly through CKB, on step 15's order | The order closes without Brant's server and the CKB returns |
-| 17 | **Community** → Collect rewards and close | Rewards from B's trades plus the deposit. Rewards are small: a fifth of the 0.30% fee. |
-| 18 | **Launch → List existing token** → name `Roveko Genesis`, ticker `RVK`, **0 decimal places** | No approval. This lists an order-book market for wallet-held RVK, beside the existing RVK market. |
+| 17 | **Launch → List existing token** → name `Roveko Genesis`, ticker `RVK`, **0 decimal places** | No approval. This lists an order-book market for wallet-held RVK, beside the existing RVK market. |
+
+### Wallet B: collect
+
+| # | Do this | Expect |
+| --- | --- | --- |
+| 18 | **Community** → Collect rewards | The reward from step 12 plus the collector deposit. The reward is small: a fifth of the 0.30% fee. |
 
 ### Both wallets
 

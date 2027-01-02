@@ -183,6 +183,10 @@ export async function prepareExchangeOperation(rpc: FundedRpc, manifest: Exchang
         return assembleFundedTransaction(funding, [], outputs, [], metadata);
       };
     } else {
+      // Every trade with a fee needs a live platform collector. Closing all of them would stop trading.
+      if (!operation.shards.length && owner.hash() === feePolicy.platform) {
+        throw Error("This wallet receives the exchange's own trade fees. Closing its collectors would stop trading.");
+      }
       deps.push(exchangeCodeDep(codes.collector));
       const asked = new Set(operation.shards.map(exchangePointKey));
       const cells: OrderCell[] = [];
