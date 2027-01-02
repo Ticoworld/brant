@@ -15,6 +15,13 @@ import { chromium } from "playwright-core";
 const [owner, manifest, part] = process.argv.slice(2);
 if (!owner || !manifest) throw Error("Pass a public Pudge address and a manifest file");
 const port = part === "copy" ? 4188 : 4187, base = `http://127.0.0.1:${port}`, page1 = "/portfolio?manage=recovery";
+/** False when this wallet has nothing in Brant, so a withdrawal cannot be built. */
+const holdsTokens = async page => {
+  await page.getByText(/^Available |no tokens held in Brant/).first().waitFor();
+  if (await page.getByRole("button", { name: "Recover to wallet" }).count()) return true;
+  console.log("Withdrawal not checked: this wallet holds no tokens in Brant.");
+  return false;
+};
 const logoShown = () => [...document.querySelectorAll("header img")].some(image => image.naturalWidth);
 const folder = await mkdtemp(join(tmpdir(), "brant-offline-"));
 const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "-p", String(port)], {
@@ -42,11 +49,17 @@ async function recoverFromCopy(context) {
   await other.getByText("This is the independent copy.").waitFor();
   await other.waitForFunction(logoShown);
   await other.waitForFunction(() => /ckt1/.test(document.querySelector("header button")?.innerText ?? ""));
-  await other.getByRole("button", { name: "Max" }).click();
-  await other.getByRole("button", { name: "Recover to wallet" }).click();
-  await other.locator("dialog[open]").getByText("Network fee").waitFor();
+  if (await holdsTokens(other)) {
+    await other.getByRole("button", { name: "Max" }).click();
+    await other.getByRole("button", { name: "Recover to wallet" }).click();
+    await other.locator("dialog[open]").getByText("Network fee").waitFor();
+  }
+  for (const [width, name] of process.env.BRANT_UI_SHOTS ? [[1440, "desktop"], [390, "mobile"]] : []) {
+    await other.setViewportSize({ width, height: 900 });
+    await other.screenshot({ path: `${process.env.BRANT_UI_SHOTS}/copy-${name}.png`, fullPage: true });
+  }
   host.closeAllConnections(); host.close();
-  console.log("PASS a plain copy of the page recovers without Brant");
+  console.log("PASS a plain copy of the page reads CKB without Brant");
 }
 try {
   await new Promise((done, fail) => { server.stdout.on("data", data => /Ready/.test(data) && done()); server.once("exit", () => fail(Error("The server did not start"))); });
@@ -73,23 +86,25 @@ try {
   page.on("response", response => { if (!response.fromServiceWorker() && new URL(response.url()).origin === base) answered.push(response.url()); });
 
   await page.goto(base + "/market/anything");
-  await page.getByRole("heading", { name: "Recover without Brant" }).waitFor();
+  await page.getByRole("heading", { name: "How this works" }).waitFor();
   await page.waitForFunction(logoShown);
   console.log("PASS any Brant address opens Recovery while the server is down");
-  await page.getByRole("button", { name: "Recover to wallet" }).waitFor();
+  const holding = await holdsTokens(page);
   await page.getByText(/No open orders found|Holding/).first().waitFor();
   await page.getByText(/no community rewards|in rewards and/).first().waitFor();
   console.log("PASS orders, tokens and rewards come from CKB");
 
-  await page.getByRole("button", { name: "Max" }).click();
-  await page.getByRole("button", { name: "Recover to wallet" }).click();
-  const dialog = page.locator("dialog[open]");
-  await dialog.getByText("Network fee").waitFor();
-  assert.match(await dialog.innerText(), /You receive[\s\S]*Change in your spendable CKB/);
-  await dialog.getByRole("button", { name: "Approve recovery" }).click();
-  await page.getByText("You declined the request in your wallet. Nothing was sent.").first().waitFor();
-  assert.equal(await page.evaluate(() => window.signRequests), 1);
-  console.log("PASS the withdrawal is built and reaches the wallet");
+  if (holding) {
+    await page.getByRole("button", { name: "Max" }).click();
+    await page.getByRole("button", { name: "Recover to wallet" }).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.getByText("Network fee").waitFor();
+    assert.match(await dialog.innerText(), /You receive[\s\S]*Change in your spendable CKB/);
+    await dialog.getByRole("button", { name: "Approve recovery" }).click();
+    await page.getByText("You declined the request in your wallet. Nothing was sent.").first().waitFor();
+    assert.equal(await page.evaluate(() => window.signRequests), 1);
+    console.log("PASS the withdrawal is built and reaches the wallet");
+  }
 
   // A signed recovery that no node has yet is sent again, then followed to its confirmation without a press.
   const { script } = await ccc.Address.fromString(owner, new ccc.ClientPublicTestnet());

@@ -26,8 +26,8 @@ const files = JSON.parse(await read("/api/recovery-files"));
 // The menus lead to screens that need Brant's server, so the copy leaves them out.
 const head = `<meta name="brant-copy" content="${version}"/><style>.brant-nav,.brant-tabbar,.xc-tabs{display:none!important}.brant-header a{pointer-events:none}</style></head>`;
 const page = (await read("/portfolio?manage=recovery")).toString("utf8");
-if (page.split("</head>").length !== 2) throw Error("The page layout changed");
-await save("index.html", moved(page).replace("</head>", () => head));
+if (page.split("</head>").length !== 2 || !/<title>[^<]*<\/title>/.test(page)) throw Error("The page layout changed");
+await save("index.html", moved(page).replace(/<title>[^<]*<\/title>/, "<title>Brant Recovery · CKB Pudge Testnet</title>").replace("</head>", () => head));
 for (let from = 0; from < files.length; from += 8) await Promise.all(files.slice(from, from + 8).map(async path => {
   const name = decodeURIComponent(path).slice(1);
   if (!/^(?:_next\/static|brand|fonts)\/[\w./()[\]~@+-]+$/.test(name) || name.includes("..")) throw Error("Unexpected file " + path);

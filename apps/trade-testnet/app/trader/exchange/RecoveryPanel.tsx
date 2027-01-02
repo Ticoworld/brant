@@ -32,14 +32,9 @@ export default function RecoveryPanel({exchange,catalog,action}:{exchange:Exchan
   const waiting=(read:{data?:unknown;error:string;refresh:()=>void},reading:string)=>read.error?<p className="b-banner" data-tone="warn" role="alert">{t('CKB could not be read, so this list may be incomplete. Nothing has moved.','无法读取 CKB，此列表可能不完整。你的资产没有变动。')} <button type="button" className="b-btn b-btn--sm" onClick={read.refresh}>{copy(locale,'retry')}</button></p>
     :!read.data&&<p className="xc-hint" role="status">{reading}</p>;
   const reward=rewards.data&&rewards.data.fees+rewards.data.deposit>0n?rewards.data:undefined;
-  return <section className="portfolio-surface xc-recovery" aria-labelledby="xc-recovery-title">
-    <h2 id="xc-recovery-title">{t('Recover without Brant','不依赖 Brant 恢复资产')}</h2>
-    <p>{t('This page finds your assets on CKB and returns them to your wallet, even if Brant’s server is down. For everyday use, Assets and Orders are quicker.','本页面直接在 CKB 上查找你的资产并退回钱包，即使 Brant 服务器停止运行也可使用。日常操作请使用“资产”和“订单”。')}</p>
-    <p className="b-banner" data-tone={offline==='ready'||offline==='copy'?'ok':'info'}>{offline==='copy'?t('This is the independent copy. It does not use Brant’s site at all.','这是独立副本，完全不使用 Brant 网站。')
-      :offline==='ready'?t('This page is saved in this browser and opens even when Brant is offline.','本页面已保存在此浏览器中，Brant 离线时也能打开。')
-      :offline==='saving'?t('Saving this page in your browser, so it opens even when Brant is offline…','正在将本页面保存到浏览器，以便 Brant 离线时也能打开…')
-      :t('This browser cannot save the page for offline use. Recovery still works while the page is open.','此浏览器无法离线保存本页面。页面打开时仍可进行恢复。')}</p>
-    {offline!=='copy'&&<p>{t('On another device, or after clearing your browser, use the independent copy. Keep this address:','更换设备或清除浏览器数据后，请使用独立副本。请保存此地址：')} <a href={independentCopy} target="_blank" rel="noreferrer">{independentCopy.replace('https://','')}</a></p>}
+  const independent=offline==='copy';
+  return <div className="portfolio-layout xc-recovery"><section className="portfolio-surface" aria-labelledby="xc-recovery-title">
+    <h2 id="xc-recovery-title">{t('What you can recover','可恢复的资产')}</h2>
     {!wallet?<button type="button" className="portfolio-primary" onClick={account.connect}>{copy(locale,'connect')}</button>:<>
       <h3>{t('Your orders and vaults','你的订单与金库')}</h3>
       {waiting(orders,t('Looking for your orders on CKB…','正在 CKB 上查找你的订单…'))}
@@ -71,7 +66,17 @@ export default function RecoveryPanel({exchange,catalog,action}:{exchange:Exchan
         <button type="button" className="b-btn b-btn--sm" disabled={blocked} onClick={()=>void action.start('claim',async()=>{const review=await exchange.prepareDirect({action:'claim',shards:[]});
           return show(t('Recover community rewards','恢复社区奖励'),review,[[t('Returned to your wallet','退回钱包'),ckbText(review.released??'0',8)+' CKB',true]],t('Community rewards recovered.','社区奖励已恢复。'));})}>{action.busy==='claim'?t('Reading CKB…','正在读取 CKB…'):t('Recover','恢复')}</button></>
         :<p className="xc-hint">{t('This wallet has no community rewards or deposit.','此钱包没有社区奖励或押金。')}</p>)}
-      <details className="xc-more"><summary>{t('Recover an order that is not listed','恢复未列出的订单')}</summary>
+    </>}
+  </section>
+  <section className="portfolio-surface" aria-labelledby="xc-recovery-about">
+    <h2 id="xc-recovery-about">{t('How this works','工作方式')}</h2>
+    <p>{t('This page finds your assets on CKB and returns them to your wallet. You approve each one, and Brant’s server is never involved.','本页面直接在 CKB 上查找你的资产并退回钱包。每笔都由你批准，全程不经过 Brant 服务器。')}{!independent&&' '+t('For everyday use, Assets and Orders are quicker.','日常操作请使用“资产”和“订单”。')}</p>
+    <p className="b-banner" data-tone={offline==='ready'||independent?'ok':'info'}>{independent?t('This is the independent copy. It does not use Brant’s site at all.','这是独立副本，完全不使用 Brant 网站。')
+      :offline==='ready'?t('This page is saved in this browser and opens even when Brant is offline.','本页面已保存在此浏览器中，Brant 离线时也能打开。')
+      :offline==='saving'?t('Saving this page in your browser, so it opens even when Brant is offline…','正在将本页面保存到浏览器，以便 Brant 离线时也能打开…')
+      :t('This browser cannot save the page for offline use. Recovery still works while the page is open.','此浏览器无法离线保存本页面。页面打开时仍可进行恢复。')}</p>
+    {!independent&&<p className="xc-hint">{t('On another device, or after clearing your browser, use the independent copy. Keep this address:','更换设备或清除浏览器数据后，请使用独立副本。请保存此地址：')} <a href={independentCopy} target="_blank" rel="noreferrer">{independentCopy.replace('https://','')}</a></p>}
+    {wallet&&<details className="xc-more"><summary>{t('Recover an order that is not listed','恢复未列出的订单')}</summary>
         <form className="xc-form" onSubmit={event=>{event.preventDefault();let root;try{root=parsePoint(reference);}catch(error){action.setError(friendly(error,t));return;}
           const item=catalog.find(row=>row.id===asset)??catalog[0];if(item)void exit('manual',{book,type:item.type,root});}}>
           <label>{t('Transaction that created it','创建该订单的交易')}<input className="xc-input" required value={reference} onChange={event=>setReference(event.target.value)} placeholder="0x…"/></label>
@@ -80,8 +85,7 @@ export default function RecoveryPanel({exchange,catalog,action}:{exchange:Exchan
             <option value="vaultFee">{t('Vault','金库')}</option><option value="standaloneFee">{t('Single order','单个订单')}</option>
             <option value="vault">{t('Vault without trade fee','无手续费金库')}</option><option value="standalone">{t('Single order without trade fee','无手续费单个订单')}</option></select></label>
           <button className="b-btn b-btn--brand" disabled={blocked||!catalog.length}>{t('Continue','继续')}</button>
-        </form></details>
-    </>}
+        </form></details>}
     <p className="xc-hint">{t('CKB nodes used by this page','本页面使用的 CKB 节点')}: {nodes.map((url,index)=><span key={url}>{index>0&&', '}<code>{new URL(url).host}</code></span>)}</p>
-  </section>;
+  </section></div>;
 }

@@ -141,10 +141,9 @@ select:is(.xc-input,.launch-field,.activity-page *){padding-inline-end:36px!impo
 .xc-positions [data-side="bid"] span{color:var(--buy)}.xc-positions [data-side="ask"] span{color:var(--sell)}
 .xc-positions small{color:var(--muted);white-space:nowrap}
 .xc-loading{color:var(--muted)}
-.xc-recovery{max-width:860px}
 .xc-recovery h3{margin:var(--s5) 0 var(--s2);font-size:var(--fs-lg);font-weight:600}
-.xc-recovery>p:not(.b-banner){color:var(--ink-2);margin:var(--s2) 0}
-.xc-recovery>.b-banner{margin-block:var(--s3)}
+.xc-recovery p:not(.b-banner,.xc-hint){color:var(--ink-2);margin:var(--s2) 0}
+.xc-recovery .portfolio-surface>.b-banner{margin-block:var(--s3)}
 .xc-earlier{margin-top:var(--s6)}
 .xc-earlier>h2{font:600 var(--fs-lg)/1.4 var(--font-ui);padding-bottom:var(--s3)}
 .xc-earlier>summary{cursor:pointer;min-height:var(--hit);display:flex;align-items:center;color:var(--ink-2);text-decoration:underline;text-underline-offset:3px;margin-bottom:var(--s3)}

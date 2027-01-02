@@ -10,7 +10,7 @@ import {useExchange,type Exchange,type ExchangeConfig} from './use-exchange';
 import {ActionSheet,TransactionStatus,costRows,useAction,type Action} from './Status';
 import OrdersPanel from './OrdersPanel';
 import RecoveryPanel from './RecoveryPanel';
-import {useKeepOfflineCopy} from './offline';
+import {useIndependentCopy,useKeepOfflineCopy} from './offline';
 import {originalMarket} from './same-token';
 import type {ExchangeMarket} from '../../../lib/v2-engine/exchange-catalog';
 
@@ -20,13 +20,14 @@ export default function ExchangePortfolio({manage,asset,earlier,catalog,...confi
   const exchange=useExchange(config),{account,wallet}=exchange,{t,locale}=useText();
   const holdings=useHoldings(wallet?.owner,exchange.version),action=useAction(exchange);
   useKeepOfflineCopy();
+  const independent=useIndependentCopy();
   const tab=manage==='maker'||manage==='recovery'?manage:'assets';
   const opening=account.state==='checking'||account.state==='connecting'||account.state==='ready'&&!wallet&&!exchange.walletError;
   return <div className="portfolio-overview">
     <header className="portfolio-heading">
-      <h1>{copy(locale,'portfolio')}</h1>
+      <h1>{independent?t('Recover your Brant assets','恢复你的 Brant 资产'):copy(locale,'portfolio')}</h1>
       {wallet?<p title={account.address}>{t('Connected wallet','已连接钱包')} · <span>{account.address.slice(0,12)}…{account.address.slice(-8)}</span></p>
-        :<p className="portfolio-lede">{t('Your CKB, tokens and open orders in one place.','在一处查看你的 CKB、代币和挂单。')}</p>}
+        :<p className="portfolio-lede">{independent?t('Connect your wallet to find what it holds in Brant and bring it back.','连接钱包，查找并取回其存放在 Brant 中的资产。'):t('Your CKB, tokens and open orders in one place.','在一处查看你的 CKB、代币和挂单。')}</p>}
     </header>
     <nav className="b-tabs xc-tabs" aria-label={t('Portfolio sections','资产分区')}>
       <Link href="/portfolio" aria-current={tab==='assets'?'page':undefined}>{t('Assets','资产')}</Link>
