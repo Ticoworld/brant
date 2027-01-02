@@ -22,7 +22,7 @@ const AccountContext=createContext<AccountValue>({state:'disconnected',balanceSt
 const RESERVED_OUTPOINT=`${PUDGE_GATE2_ANCHOR.txHash.toLowerCase()}:${BigInt(PUDGE_GATE2_ANCHOR.index)}`;
 const REFRESH_MS=30_000;
 const MAX_INDEXER_LAG=6n;
-const RESTORE_MS=5_000;
+const RESTORE_MS=8_000;
 
 // When a wallet announces a change, CCC drops its React connection at once and rebuilds it a moment later.
 // The connector element keeps the old connection meanwhile, so the two can disagree.
@@ -156,8 +156,12 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
       const restoring=savedConnection();
       setIdentity({state:restoring?'checking':'disconnected',address:'',owner:'',error:''});
       if(!restoring)return;
+      // CCC looks for the saved wallet once per page. A wallet that was busy or locked then needs another look.
+      const again=()=>{if(!requested.current&&!document.hidden)void connector()?.signersControllerInner?.refresh().catch(()=>{});};
+      const retries=[2_500,5_500].map(delay=>setTimeout(again,delay));
       timer=setTimeout(()=>{if(!requested.current)setIdentity({state:'disconnected',address:'',owner:'',error:''});},RESTORE_MS);
-      return()=>clearTimeout(timer);
+      window.addEventListener('focus',again);
+      return()=>{retries.forEach(clearTimeout);clearTimeout(timer);window.removeEventListener('focus',again);};
     }
     finishConnection();
     setIdentity({state:'checking',address:'',owner:'',error:''});

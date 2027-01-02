@@ -62,6 +62,12 @@ export default function ExchangeTrade({market,...config}:ExchangeConfig&{market:
     },300);
     return()=>{current=false;clearTimeout(timer);controller.abort();};
   },[key,request,prepare,release,t]);
+  // Renew an idle quote before its 15 minute hold ends.
+  useEffect(()=>{
+    if(!quote?.review)return;
+    const timer=setTimeout(()=>{if(!working.current&&live.current===quote.review!.id)setAttempt(value=>value+1);},12*60_000);
+    return()=>clearTimeout(timer);
+  },[quote]);
   const review=quote?.key===key?quote.review:undefined,quoteError=quote?.key===key?quote.error:undefined;
   // Give reserved funds back as soon as the ticket is cleared or the trader leaves.
   useEffect(()=>{if(!key&&live.current&&!working.current&&!exchange.pending){release(live.current);live.current=undefined;}},[key,release,exchange.pending]);
@@ -88,10 +94,12 @@ export default function ExchangeTrade({market,...config}:ExchangeConfig&{market:
     }
   };
 
-  const gross=review?.gross?BigInt(review.gross):route?.gross,quantity=review?.quantity?BigInt(review.quantity):route?.quantity;
-  const tradeFee=review?BigInt(review.fees.total):route?.fee,networkFee=review?BigInt(review.fee):undefined;
+  // Keep showing the approved amounts until the trade settles.
+  const shown=review??(stage||submitted?quote?.review:undefined);
+  const gross=shown?.gross?BigInt(shown.gross):route?.gross,quantity=shown?.quantity?BigInt(shown.quantity):route?.quantity;
+  const tradeFee=shown?BigInt(shown.fees.total):route?.fee,networkFee=shown?BigInt(shown.fee):undefined;
   const total=gross!==undefined&&tradeFee!==undefined?(buying?gross+tradeFee+(networkFee??0n):gross-tradeFee-(networkFee??0n)):undefined;
-  const occupied=review?.accounting?BigInt(review.accounting.occupied)-BigInt(review.accounting.occupiedBefore):0n;
+  const occupied=shown?.accounting?BigInt(shown.accounting.occupied)-BigInt(shown.accounting.occupiedBefore):0n;
   const ask=data&&(data.curve&&data.curve.inventory>0n?data.price:data.ask),bid=data&&(data.curve&&data.curve.inventory<data.curve.terms.supply?data.price:data.bid);
   const sellable=held?(route&&!buying?(route.venue==='curve'?held.custody:held.wallet):held.custody>held.wallet?held.custody:held.wallet):0n;
   const owned=held?held.custody+held.wallet:0n;
@@ -147,7 +155,7 @@ export default function ExchangeTrade({market,...config}:ExchangeConfig&{market:
               {buying&&<button type="button" disabled={!!stage||maximum<=0n} onClick={()=>setInput(formatTokenAmount(maximum,8))}>{t('Max','最大')}</button>}
             </div>
             <div className="preview-well preview-estimate">
-              <span>{review?t('You receive','你将收到'):t('You receive (estimated)','预计收到')}</span>
+              <span>{shown?t('You receive','你将收到'):t('You receive (estimated)','预计收到')}</span>
               <div className="preview-well-row">
                 <output>{buying?(quantity===undefined?'—':amountText(quantity,decimals)):(total===undefined||total<=0n?'—':ckbText(total))}</output>
                 <span className="preview-token"><TokenMark symbol={buying?symbol:'CKB'}/>{buying?symbol:'CKB'}</span>

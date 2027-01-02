@@ -23,9 +23,9 @@ export default function ExchangeActivity({catalog,...config}:ExchangeConfig&{cat
       return views.flatMap(view=>view.executions.map((row,index):Row=>({key:view.market.id+index,hash:row.txHash,kind:row.side??'other',label:row.side?copy(locale,row.side):t('Trade','成交'),
         quantity:row.amount,gross:row.gross,market:view.market,at:Number(row.timestampMs),state:'confirmed'}))).sort((a,b)=>b.at!-a.at!);
     }
-    return (await api<Status[]>({action:'activity',owner},signal)).map(({id,txHash,state,createdAt,detail})=>{
+    return (await api<Status[]>({action:'activity',owner},signal)).map(({id,txHash,state,createdAt,settledAt,detail})=>{
       const market=catalog.find(item=>item.id===detail?.market),side=detail?.side;
-      return {key:id,hash:txHash,kind:side??'other',label:side?copy(locale,side):names[detail?.action??'']??t('Transaction','交易'),quantity:detail?.quantity,gross:detail?.gross,market,at:createdAt,state};
+      return {key:id,hash:txHash,kind:side??'other',label:side?copy(locale,side):names[detail?.action??'']??t('Transaction','交易'),quantity:detail?.quantity,gross:detail?.gross,market,at:settledAt??createdAt,state};
     });
   },[scope,owner,marketId,exchange.version,exchange.active?.state,locale].join(),scope==='market'?15_000:10_000);
   const rows=list.data?.filter(row=>(filter==='all'||row.kind===filter)&&(!marketId||row.market?.id===marketId));

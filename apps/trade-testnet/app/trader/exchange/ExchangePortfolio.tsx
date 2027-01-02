@@ -50,12 +50,13 @@ function Assets({holdings,error,retry,exchange,action}:{holdings?:Holdings;error
     :t('Reading your balances from CKB…','正在从 CKB 读取余额…')}</section>;
   const owned=holdings.assets.filter(row=>BigInt(row.tokens)+BigInt(row.custody)>0n);
   const inOrders=holdings.assets.flatMap(row=>row.positions).reduce((sum,row)=>sum+BigInt(row.capacity),0n);
+  const withTokens=holdings.assets.reduce((sum,row)=>sum+BigInt(row.tokenCapacity),0n);
   const value=(row:Asset)=>row.price===undefined?undefined:(BigInt(row.tokens)+BigInt(row.custody))*BigInt(row.price)/tokenScale(row.market.decimals);
-  const total=owned.reduce((sum,row)=>sum+(value(row)??0n),BigInt(holdings.capacity)+inOrders);
+  const total=owned.reduce((sum,row)=>sum+(value(row)??0n),BigInt(holdings.capacity)+inOrders+withTokens);
   return <>
     <dl className="xc-tiles">
       <div><dt>{t('Estimated total','预估总额')}</dt><dd>{ckbText(total,2)} <small>CKB</small><small className="xc-note">{t('Without RVK and JQT','不含 RVK 与 JQT')}</small></dd></div>
-      <div><dt>{t('Spendable CKB','可用 CKB')}</dt><dd>{ckbText(holdings.capacity,2)} <small>CKB</small></dd></div>
+      <div><dt>{t('Spendable CKB','可用 CKB')}</dt><dd>{ckbText(holdings.capacity,2)} <small>CKB</small>{withTokens>0n&&<small className="xc-note">{t(`${ckbText(withTokens,2)} CKB holds your tokens`,`${ckbText(withTokens,2)} CKB 用于存放代币`)}</small>}</dd></div>
       <div><dt>{t('CKB in your orders','订单中的 CKB')}</dt><dd>{ckbText(inOrders,2)} <small>CKB</small></dd></div>
     </dl>
     <section className="portfolio-surface" aria-labelledby="xc-assets">
@@ -78,7 +79,7 @@ function AssetRow({row,value,exchange,action}:{row:Asset;value?:bigint;exchange:
     return {title:t(`Move ${symbol} to your wallet`,`将 ${symbol} 转入钱包`),review,confirm:t('Move to wallet','转入钱包'),rows:[
       [t('You receive','你将收到'),amountText(quantity,decimals,8)+' '+symbol,true],
       ...(held>0n?[[t('CKB held with the tokens','随代币存放的 CKB'),ckbText(held,2)+' CKB'] as [string,string]]:[]),networkRow(review,t)],
-      note:held>0n?t('CKB stores tokens in your wallet alongside a small amount of CKB. It stays yours and is freed when the tokens leave.','CKB 会将代币与少量 CKB 一同存放在你的钱包中。这部分 CKB 仍归你所有，代币转出后即可使用。'):undefined};
+      note:held>0n?t('CKB stores tokens in your wallet alongside a small amount of CKB. It stays yours and is freed when the tokens leave. Some wallets do not list every CKB token, so check your balance here.','CKB 会将代币与少量 CKB 一同存放在你的钱包中。这部分 CKB 仍归你所有，代币转出后即可使用。部分钱包不会列出所有 CKB 代币，请在此查看余额。'):undefined};
   });
   return <li>
     <div className="xc-asset">

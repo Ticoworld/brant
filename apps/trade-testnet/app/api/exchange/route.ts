@@ -182,7 +182,16 @@ export async function POST(request: Request) {
       return json(await withExchangeJournal(exchange, journal => journal.recover(body.owner)));
     }
     if (body.action === "activity") {
-      return json(await withExchangeJournal(exchange, journal=>journal.activity(exchangeHash(body.owner))));
+      const entries = await withExchangeJournal(exchange, journal => journal.activity(exchangeHash(body.owner)));
+      // A review is created when its quote is. People look for the time it settled.
+      return json(await Promise.all(entries.map(async entry => {
+        if (entry.state !== "confirmed") return entry;
+        try {
+          const receipt = await exchange.rpc("get_transaction", [entry.txHash, "0x1"]);
+          const header = await exchange.rpc("get_header", [receipt.tx_status.block_hash]);
+          return { ...entry, settledAt: Number(BigInt(header.timestamp)) };
+        } catch { return entry; }
+      })));
     }
     if (typeof body.id !== "string" || !/^[0-9a-f-]{36}$/.test(body.id)) throw Error("Invalid exchange review");
     if (body.action === "status") return json(await withExchangeJournal(exchange, journal => journal.status(body.id)));

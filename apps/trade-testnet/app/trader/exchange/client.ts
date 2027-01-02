@@ -26,7 +26,7 @@ export type Review={
   accounting?:{walletInput:string;walletOutput:string;occupiedBefore:string;occupied:string;returned:string};
 };
 export type Detail={action?:string;side?:'buy'|'sell';market?:string;quantity?:string;gross?:string;released?:string;deposited?:string;symbol?:string;name?:string};
-export type Status={id:string;txHash:string;state:string;message:string;receipt?:string;createdAt?:number;detail?:Detail};
+export type Status={id:string;txHash:string;state:string;message:string;receipt?:string;createdAt?:number;settledAt?:number;detail?:Detail};
 
 export async function api<T>(input:Record<string,unknown>,signal?:AbortSignal):Promise<T>{
   const response=await fetch('/api/exchange',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),cache:'no-store',signal});

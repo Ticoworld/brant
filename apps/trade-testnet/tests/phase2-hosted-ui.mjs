@@ -18,7 +18,7 @@ async function open({ width = 1440, theme = "dark", wallet = false, as = owner }
     if (!wallet) return;
     const listeners = new Set(); let slow = false;
     const decline = async () => { window.signRequests = (window.signRequests ?? 0) + 1; throw window.refusal ?? Error("User rejected the request"); };
-    const signer = { connect: async () => {}, isConnected: async () => { if (slow) await new Promise(done => setTimeout(done, 2_000)); return true; }, getNetwork: async () => "nervos_testnet", switchNetwork: async () => {},
+    const signer = { connect: async () => {}, isConnected: async () => { if (sessionStorage.wakeAt && Date.now() < Number(sessionStorage.wakeAt)) return false; if (slow) await new Promise(done => setTimeout(done, 2_000)); return true; }, getNetwork: async () => "nervos_testnet", switchNetwork: async () => {},
       getAccount: async () => [owner], getPublicKey: async () => [{ address: owner, publicKey: "0x02" + "11".repeat(32) }],
       signMessage: decline, signTransaction: decline, on: (_, listener) => listeners.add(listener), removeListener: (_, listener) => listeners.delete(listener) };
     window.announceWalletChange = () => { slow = true; for (const listener of [...listeners]) listener(); };
@@ -138,6 +138,10 @@ const community = async () => {
 // Wallets announce changes that end in the same account. The connection must come back by itself.
 const reconnect = async () => {
   const page = await open({ wallet: true });
+  await go(page, "/");
+  await page.evaluate(() => { sessionStorage.wakeAt = String(Date.now() + 5_000); });
+  await go(page, "/market/" + ids.ORCH);
+  await page.waitForFunction(() => /ckt1/.test(document.querySelector("header button")?.innerText ?? ""));
   await ticket(page, "ORCH", "Buy", "20");
   const connected = page.locator("header button").first();
   await page.waitForFunction(() => /ckt1/.test(document.querySelector("header button")?.innerText ?? ""));

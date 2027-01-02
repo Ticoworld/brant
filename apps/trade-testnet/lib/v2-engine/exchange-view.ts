@@ -149,7 +149,7 @@ export async function readHoldings(rpc: FundedRpc, manifest: ExchangeManifest, m
       row.levels.push({ side: level.side, total: level.total, remaining: level.remaining, quote: level.quote });
       mine.set(key, row);
     }
-    return { market, price: current.price, tokens, custody, positions: [...mine.values()] };
+    return { market, price: current.price, tokens: tokens.amount, tokenCapacity: tokens.capacity, custody, positions: [...mine.values()] };
   }));
   const [rows] = await Promise.all([assets, capacityRead]);
   return { capacity, assets: rows };
@@ -180,9 +180,11 @@ export async function readWalletTokens(rpc: FundedRpc, manifest: ExchangeManifes
 }
 
 async function walletTokens(rpc: FundedRpc, manifest: ExchangeManifest, owner: ccc.Script, asset: ccc.Script, held: ReadonlySet<string>) {
-  let tokens = 0n;
+  let amount = 0n, capacity = 0n;
   for await (const cell of discoverExchangeFunding(rpc, { genesis: manifest.genesis, owner, asset, blocked: held, protectedCodes: manifest.codes })) {
-    if (cell.type) tokens += fundedTokenAmount(cell);
+    if (!cell.type) continue;
+    amount += fundedTokenAmount(cell);
+    capacity += cell.capacity;
   }
-  return tokens;
+  return { amount, capacity };
 }

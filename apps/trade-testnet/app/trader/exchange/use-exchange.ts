@@ -138,6 +138,7 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
     if(!wallet)throw Error(t('Connect your wallet first.','请先连接钱包。'));
     setStage('checking');
     const status=await api<Status&{ready:boolean}>({action:'ready',id:review.id});
+    if(status.state==='expired')throw new StaleReview(t('This quote expired. It has been refreshed, so check it and try again.','报价已过期并已刷新，请核对后再试。'));
     if(!status.ready)throw new StaleReview(t('The market just moved. Check the refreshed amounts and try again.','市场价格已变化，请核对更新后的金额再试。'));
     setStage('wallet');
     const checked=await signFundedOrderReview(wallet.signer,raw(review),{owner:wallet.owner,genesis,feeRate:BigInt(review.feeRate)}).catch(refused);

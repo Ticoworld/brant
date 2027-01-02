@@ -6,7 +6,7 @@ One session on the hosted site, used the way a customer uses it. Pudge Testnet o
 
 Use only this site. Do not use `brant-jqt-web` during the session: it runs the earlier release, which cannot see trades pending elsewhere.
 
-**Status: NOT STARTED.** Every row below is UNIMPLEMENTED as real-wallet evidence until a canonical transaction is recorded.
+**Status: steps 1 to 4 PASSED on 2027-01-02.** Transactions are in [current state](CURRENT_STATE.md). Every later row is UNIMPLEMENTED as real-wallet evidence until a canonical transaction is recorded.
 
 ## Before starting
 
@@ -20,7 +20,7 @@ Wallet A already holds enough. If wallet B is short, the public Pudge faucet cov
 
 **Wallet A must not run the community.** It is also the wallet that receives Brant's own trade fees, and every trade with a fee uses one of its two collectors. Brant now refuses a claim that would close them all.
 
-Each row is one wallet approval unless it says otherwise. Check that the wallet shows the same CKB change as Brant's review before approving. Every approval is the owner's own decision. Stop at the first mismatch.
+Each row is one wallet approval unless it says otherwise. UTXO Global shows raw transaction data, not amounts, so read the amounts in Brant's review. Check the site address and account in the wallet. Brant refuses a signature on anything other than the reviewed transaction. Every approval is the owner's own decision. Stop at the first mismatch.
 
 ## Session
 
