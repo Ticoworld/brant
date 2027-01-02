@@ -32,3 +32,15 @@ At 1,000 shannons per 1,000 bytes and with one additional Main funding input, th
 The [preflight script](../apps/trade-testnet/scripts/prepare-pudge-contract-vault.mjs) verifies the pinned Pudge network, source bytes and liveness, known-script dependencies, confirmed funding provenance, transaction bounds and pending spends. It emits an unsigned review only when eligible funding covers the copy. The [loopback signing server](../apps/trade-testnet/scripts/serve-pudge-contract-vault.mjs) requires the reviewed hash and the owner's signature, checks the same preserved inputs and outputs, and records the signed attempt before submission. It verifies each replacement under the Contract Vault lock after canonical confirmation and rechecks the originals.
 
 After confirmation, stage the Phase 2 manifest with only the 12 Brant outpoints replaced. Compare the genesis, script/data hashes, token and wallet pins and fee policy with the original manifest. Keep the old manifest available for open reviews. For RVK and JQT, retain their original publication and initialization references for canonical replay. Apply the replacement outpoints only to new transaction builders and independent recovery verification. JQT's hosted app continues to reference its existing live dependencies until a JQT cutover is separately verified. The copy step does not publish a runtime, change a market or reclaim an original cell.
+
+## Contract Vault manifest and recovery check, 2027-01-02
+
+- **VERIFIED (read-only Pudge):** Publication `0x44b14d5fa5befc27cbd31c771943f2150a5dabdd0bf5fba2571d8bda9c3f9030` is committed in block 23580837. All 21 copies and all 21 originals were live with identical bytes. Nothing was published again and no original was retired.
+- **VERIFIED:** The staged Phase 2 manifest differs from the original only in the 12 code outpoints. The original manifest is kept as `p24-pudge-runtime-manifest.json` for rollback.
+- **VERIFIED (read-only recovery):** RVK (15 trades, 255 CKB reserve) and JQT (13 trades, 99 CKB reserve) recovered to the same state from the originals and from the copies.
+- **VERIFIED (unsigned construction):** Curve buy, launch, maker close, maker replace, order, community registration, reward claim, book buy and book sell were built on both manifests.
+- **DERIVED:** The copies execute the same way because their bytes and data hashes are the same. No signed transaction has run against the Phase 2 copies yet.
+- **NOT EXERCISED:** ORCH custody withdrawal and ORCH sale on the copies. No wallet holds ORCH in custody.
+- **VERIFIED:** CKBT, launched against the earlier custody cell that has since been spent, recovers again (17 trades). Published markets now use the registered live copy, still checked by data hash.
+
+Live pins move with `BRANT_LEGACY_CONTRACT_VAULT=1` (RVK and JQT) and the vault manifest (Phase 2). Setting it to `0` and restoring the original manifest rolls back. Do not retire the originals: saved reviews and independent recovery files can still name them.

@@ -4,6 +4,19 @@
 
 P1.1 / WO2 and P1.2 / TP03 are closed. PM closed P1.3 from `e1b7a9f` within the scope of the [wallet evidence](BRANT_P1_3_C_ACCEPTANCE.md). Execution of the [P1.4 trial plan](BRANT_P1_4_TRIAL_CHECKLIST.md) is authorized and Phase 1 remains open.
 
+## Brant product integration, 2027-01-02
+
+Phase 2 trading, orders, Maker Vaults, launches, token listing, community rewards and recovery now live in the P1.4 screens. The engineering desk at `app/exchange/exchange-app.tsx` remains for the isolated runner.
+
+- **VERIFIED (browser, live Pudge, no signing):** `tests/phase2-hosted-ui.mjs` passed on the local production build for guest desktop, guest mobile, Chinese, wallet mobile and wallet flows. The wallet fixture shows a public address, holds no key and declines every request. Buy, sell, order, launch and community reviews were prepared. A declined approval was reported and nothing was sent.
+- **VERIFIED (hosted):** The same five browser runs passed on `brant-phase2-web`, deployment `746430ab-7f15-4c1b-b072-929fdd5a9788`, built from commit `34f4871`, with the vault manifest. The volume and journal were kept and `brant-jqt-web` was not changed. To roll back, restore the original manifest in `BRANT_P24_MANIFEST_JSON` and set `BRANT_LEGACY_CONTRACT_VAULT=0`.
+- **VERIFIED (measured against live Pudge, before and after):** curve buy preparation 8 to 8.7 s, now 0.7 to 3.1 s. Balance 2.5 s, now 0.8 to 0.9 s. Order depth 4.6 to 5.9 s, now 0.7 to 1.0 s, and milliseconds when warm. Market data is warmed when the server starts.
+- **UNIMPLEMENTED:** No Phase 2 trade, launch, order or claim from the new screens has been signed on Pudge. Each needs the owner's wallet approval. The [acceptance session](BRANT_PHASE2_ACCEPTANCE.md) covers them all.
+- **VERIFIED (native proof tests):** `tests/v2-pudge-init-proof.mts`, `tests/v2-pudge-history.mts` and `tests/v2-pudge-proof-route.mts` pass with tools built from `gate2/browser-proof` and `gate2/smt-tools`. The tests predated the configured launch-proof origin and the registered-market rule, so they now set that origin and assert that the unregistered rehearsal market is refused. `tests/v2-pudge-proof-live.mts` proves the registered RVK market against its live custody cell, read-only.
+- **VERIFIED (JQT on two services):** `brant-phase2-web` and `brant-jqt-web` keep separate databases. On 2027-01-02 both recovered the same JQT custody root, inventory and 13 trades from the chain. A contract cell can be spent once, so two trades on one state cannot both settle. Three defects in the product were fixed: JQT did not see Phase 2 submissions, did not see cells that pending transactions were spending, and left a trade that lost a race pending forever. `tests/jqt-cross-service.mts` covers them with a simulated node. `brant-jqt-web` still runs the earlier release without these fixes and can no longer load RVK, because its custody code moved.
+
+Build with `R7_NEXT_DIST_DIR=.next-product-audit` and `NEXT_PUBLIC_BRANT_JQT_TRADES=1`, then run `node scripts/serve-brant-preview.mjs`. Add `--submit` to allow wallet-approved sending and `--original-cells` to use the rollback manifest. Migration details are in the [custody record](BRANT_PUDGE_CUSTODY_RESTORE.md#contract-vault-manifest-and-recovery-check-2027-01-02).
+
 ## P1.3 execution checkpoint — 2026-12-20
 
 - **VERIFIED:** From checkpoint `01af767d3d7b9f607aec4480e468f9cbffb98871`, the Brant typecheck and production build passed. Accounting, curve, transaction-layout, lineage, production-gate, concurrent-buy replay and market-service cold/restart/successor/stale-anchor recovery regressions passed. The exact evidence boundary and commands are recorded in [BRANT_P1_3_EXECUTION_20261220.md](BRANT_P1_3_EXECUTION_20261220.md).
