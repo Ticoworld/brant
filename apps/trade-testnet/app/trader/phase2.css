@@ -97,7 +97,7 @@
 .xc-assets>li{border-top:1px solid var(--line);padding:var(--s4) 0}
 .xc-assets>li:first-child{margin-top:var(--s3)}
 .xc-assets>li:last-child{padding-bottom:0}
-.xc-asset{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2fr) auto;gap:var(--s4);align-items:center}
+.xc-asset{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2fr) 190px;gap:var(--s4);align-items:center}
 .xc-asset-name{display:flex;align-items:center;gap:var(--s3)}
 .xc-asset .preview-token-mark,.xc-check .preview-token-mark{display:inline-grid;flex:none;place-items:center;width:36px;height:36px;border-radius:var(--r-sm);background:var(--brand-soft);border:1px solid var(--brand-line);color:var(--brand-strong);font:600 16px var(--font-display)}
 .xc-check .preview-token-mark{width:24px;height:24px;font-size:12px}
@@ -107,7 +107,7 @@
 .xc-asset dt{color:var(--muted);font-size:var(--fs-xs)}
 .xc-asset dd{margin:0;font-weight:550;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .xc-asset-actions{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s2)}
-.xc-asset .xc-asset-actions{margin:0}
+.xc-asset .xc-asset-actions{margin:0;justify-content:flex-end}
 .xc-inline{display:flex;flex-wrap:wrap;align-items:end;gap:var(--s2);margin-top:var(--s3);padding:var(--s3);background:var(--raised);border-radius:var(--r-md)}
 .xc-inline label{display:grid;gap:var(--s1);flex:1;min-width:140px;color:var(--muted);font-size:var(--fs-sm)}
 .xc-input{width:100%;min-height:var(--hit);padding:0 var(--s3);border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--sunken);color:var(--ink);font:inherit;font-size:var(--fs-md)}
@@ -169,6 +169,7 @@ select:is(.xc-input,.launch-field,.activity-page *){padding-inline-end:36px!impo
 .xc-sheet .b-banner{margin-top:var(--s3)}
 .xc-sheet-actions{display:grid;grid-template-columns:auto 1fr;gap:var(--s2);margin-top:var(--s5)}
 @media(max-width:800px){
+  .xc-asset .xc-asset-actions{justify-content:flex-start}
   .xc-asset{grid-template-columns:minmax(0,1fr);gap:var(--s3)}
   .xc-level{grid-template-columns:1fr 1fr}
   .xc-level .xc-side{grid-column:1/-1}
