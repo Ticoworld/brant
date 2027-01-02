@@ -159,6 +159,8 @@ select:is(.xc-input,.launch-field,.activity-page *){padding-inline-end:36px!impo
 .launch-page .launch-upload+*{margin:0}
 .xc-sheet{width:min(460px,calc(100vw - 24px));margin:auto;padding:var(--s5);border:1px solid var(--line-strong);border-radius:var(--r-lg);background:var(--surface);color:var(--ink);box-shadow:var(--shadow-pop);font:var(--fs-md)/1.5 var(--font-ui)}
 .xc-sheet::backdrop{background:rgba(6,8,12,.6)}
+.xc-sheet:not(:modal){position:fixed;inset:0;height:fit-content;max-height:calc(100dvh - 24px);overflow:auto;z-index:1001}
+.xc-sheet-shade{position:fixed;inset:0;z-index:1000;background:rgba(6,8,12,.6)}
 .xc-sheet h2{margin:0 0 var(--s3);font-size:var(--fs-xl);font-weight:600}
 .xc-rows{margin:0}
 .xc-rows>div{display:flex;justify-content:space-between;gap:var(--s4);padding:var(--s2) 0;border-top:1px solid var(--line)}

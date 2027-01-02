@@ -18,7 +18,7 @@ async function open({ width = 1440, theme = "dark", wallet = false, as = owner }
     localStorage.setItem("brant-theme", theme);
     if (!wallet) return;
     const listeners = new Set(); let slow = false;
-    const decline = async () => { window.signRequests = (window.signRequests ?? 0) + 1; throw window.refusal ?? Error("User rejected the request"); };
+    const decline = async () => { window.signRequests = (window.signRequests ?? 0) + 1; await window.walletBox?.(); throw window.refusal ?? Error("User rejected the request"); };
     const signer = { connect: async () => {}, isConnected: async () => { if (sessionStorage.wakeAt && Date.now() < Number(sessionStorage.wakeAt)) return false; if (slow) await new Promise(done => setTimeout(done, 2_000)); return true; }, getNetwork: async () => "nervos_testnet", switchNetwork: async () => {},
       getAccount: async () => { if (window.walletDown) throw Error("Wallet is not answering"); return [owner]; }, getPublicKey: async () => [{ address: owner, publicKey: "0x02" + "11".repeat(32) }],
       signMessage: decline, signTransaction: decline, on: (_, listener) => listeners.add(listener), removeListener: (_, listener) => listeners.delete(listener) };
@@ -211,6 +211,37 @@ const silence = async () => {
   await header("ckt1");
   await page.close();
 };
+// When the browser blocks its window, JoyID adds its own approval box to the page. The review must not cover or lock it.
+const walletBox = async () => {
+  for (const width of [1440, 390]) {
+    const page = await open({ wallet: true, width });
+    await page.addInitScript(() => {
+      window.walletBox = () => new Promise(done => {
+        const shade = document.createElement("div"), box = document.createElement("button");
+        shade.style.cssText = "position:fixed;inset:0;z-index:100001;background:rgba(0,0,0,.5)";
+        box.style.cssText = "position:fixed;top:32px;left:50%;width:340px;height:110px;margin-left:-170px;z-index:100002";
+        box.textContent = "Wallet approval box";
+        box.onclick = () => { shade.remove(); box.remove(); done(); };
+        document.body.append(shade, box);
+      });
+    });
+    await go(page, "/market/" + ids.BPT);
+    await limit(page, "BPT", "Sell", "0.05", "100");
+    await page.getByRole("button", { name: "Review order" }).first().click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.getByRole("button", { name: "Place order" }).click();
+    const box = page.getByRole("button", { name: "Wallet approval box" });
+    await box.waitFor();
+    await shot(page, "wallet-box-" + width);
+    assert.match(await dialog.innerText(), /Approve in your wallet/);
+    await box.click();
+    await dialog.getByText("You declined the request").waitFor();
+    assert.ok(await dialog.evaluate(element => element.matches(":modal")), "the review locks the page again after the wallet answers");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.close();
+  }
+};
 // A trade the chain rejected was never sent, so it must not stay "Confirming". Any less certain failure must stay saved.
 const rejection = async () => {
   const page = await open({ wallet: true });
@@ -272,7 +303,7 @@ const chinese = async () => {
   await page.close();
 };
 const runs = { "guest desktop": tour({}), "guest mobile light": tour({ width: 390, theme: "light" }), chinese,
-  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows, "wallet balances": balances, reconnect, interruption, "silent wallet": silence, "chain rejection": rejection } : {}),
+  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows, "wallet balances": balances, reconnect, interruption, "wallet box": walletBox, "silent wallet": silence, "chain rejection": rejection } : {}),
   ...(process.env.BRANT_UI_NEW_BUYER ? { "first purchase": firstPurchase } : {}),
   ...(host ? { "community host": community } : {}) };
 // BRANT_UI_RUNS="reconnect,chinese" runs only those, for machines that cannot hold every browser at once.

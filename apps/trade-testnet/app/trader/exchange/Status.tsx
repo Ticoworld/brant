@@ -4,7 +4,7 @@ import {AlertIcon,CheckIcon,ClockIcon,ExternalIcon} from '../../design/icons';
 import {heldChange} from '../../../lib/v2-engine/exchange-held';
 import {ckbText,explorer,friendly,useText,type Review} from './client';
 import type {Exchange} from './use-exchange';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {StaleReview} from './use-exchange';
 
 /** What happened to the last approval, in one line, with the way forward. */
@@ -91,10 +91,17 @@ export function costRows(review:Review,exchange:Exchange,t:Say):SummaryRow[]{
 
 export function ActionSheet({action,exchange}:{action:Action;exchange:Exchange}){
   const {t}=useText(),{pending}=action,dialog=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{const element=dialog.current;if(pending&&element&&!element.open)element.showModal();},[pending]);
+  const asking=exchange.stage==='wallet';
+  // A modal blocks everything behind it, including the approval box JoyID adds to the page when its window is blocked.
+  useLayoutEffect(()=>{
+    const element=dialog.current;
+    if(!pending||!element)return;
+    if(element.open)element.close();
+    if(asking)element.show();else element.showModal();
+  },[pending,asking]);
   if(!pending)return action.error?<p className="b-banner" data-tone="error" role="alert"><AlertIcon/>{action.error}</p>:null;
   const waiting=exchange.stage;
-  return <dialog ref={dialog} className="xc-sheet" aria-labelledby="xc-sheet-title" onCancel={event=>{event.preventDefault();if(!waiting)action.cancel();}}>
+  return <>{asking&&<div className="xc-sheet-shade"/>}<dialog ref={dialog} className="xc-sheet" aria-labelledby="xc-sheet-title" onCancel={event=>{event.preventDefault();if(!waiting)action.cancel();}}>
     <h2 id="xc-sheet-title">{pending.title}</h2>
     <dl className="xc-rows">{pending.rows.map(([label,value,strong])=><div key={label} data-strong={strong}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     {pending.note&&<p className="xc-hint">{pending.note}</p>}
@@ -104,5 +111,5 @@ export function ActionSheet({action,exchange}:{action:Action;exchange:Exchange})
       <button type="button" className="b-btn b-btn--brand" aria-busy={!!waiting} disabled={!!waiting||exchange.preparationOnly} onClick={()=>void action.confirm()}>
         {waiting==='checking'?t('Checking…','正在检查…'):waiting==='wallet'?t('Approve in your wallet…','请在钱包中批准…'):waiting==='submitting'?t('Sending…','正在发送…'):pending.confirm}</button>
     </div>
-  </dialog>;
+  </dialog></>;
 }
