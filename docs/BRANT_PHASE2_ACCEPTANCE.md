@@ -6,7 +6,7 @@ One session on the hosted site, used the way a customer uses it. Pudge Testnet o
 
 Use only this site. Do not use `brant-jqt-web` during the session: it runs the earlier release, which cannot see trades pending elsewhere.
 
-**Status: steps 1 to 19 PASSED on 2027-01-02.** Transactions are in [current state](CURRENT_STATE.md). Step 10 first failed on the order contract defect recorded there, and passed once the corrected contracts were live. Step 16 ran while Brant's server was up. Step 19 repeated a recovery from the independent GitHub copy with the server stopped.
+**Status: steps 1 to 19 and 21 PASSED on 2027-01-02. Step 20 is open.** Transactions are in [current state](CURRENT_STATE.md). Step 10 first failed on the order contract defect recorded there, and passed once the corrected contracts were live. Step 16 ran while Brant's server was up. Step 19 repeated a recovery from the independent GitHub copy with the server stopped.
 
 ## Before starting
 
