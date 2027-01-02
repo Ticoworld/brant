@@ -3,6 +3,7 @@
  * With an address, the page sees a wallet for it that holds no key and declines every request. */
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
+import { ccc } from "@ckb-ccc/core";
 import { chromium } from "playwright-core";
 
 const [base, owner, host] = process.argv.slice(2);
@@ -189,6 +190,46 @@ const silence = async () => {
   await header("ckt1");
   await page.close();
 };
+// A trade the chain rejected was never sent, so it must not stay "Confirming". Any less certain failure must stay saved.
+const rejection = async () => {
+  const page = await open({ wallet: true });
+  const raw = "estimate_cycles: TransactionFailedToVerify: Script(TransactionScriptError { source: Inputs[0].Lock, cause: ValidationFailure: see error code 26 on page https://nervosnetwork.github.io/ckb-script-error-codes/by-data-hash/" + "52109dc9".repeat(8) + ".html#26 })";
+  let message = "unused";
+  await page.route("**/api/exchange", async route => {
+    const { action, id } = route.request().postDataJSON();
+    if (action === "submit") return route.fulfill({ status: 400, json: { error: message } });
+    if (id === "test-approval") return route.fulfill({ json: { id, txHash: "0x" + "ab".repeat(32), state: "reviewed", message: "" } });
+    if (action === "recover") return route.fulfill({ json: [] });
+    return route.continue();
+  });
+  await ticket(page, "ORCH", "Buy", "20");
+  const { script } = await ccc.Address.fromString(owner, new ccc.ClientPublicTestnet());
+  const name = `brant.exchange.0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606.${script.hash()}`;
+  const reload = async text => {
+    message = text;
+    await page.evaluate(([at, value]) => localStorage.setItem(at, value), [name, JSON.stringify({ id: "test-approval", txHash: "0x" + "ab".repeat(32), signed: {} })]);
+    await page.reload();
+    await page.getByText("Spendable CKB").waitFor();
+  };
+  await reload("A network path with no spaces " + "x".repeat(200));
+  await page.getByText("A network path with no spaces").waitFor();
+  await page.getByText("Confirming on CKB").waitFor();
+  assert(await page.evaluate(at => localStorage.getItem(at), name), "An uncertain approval was dropped");
+  const contained = () => page.evaluate(() => { const card = document.querySelector(".preview-ticket").getBoundingClientRect();
+    return document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll(".preview-ticket .b-banner")].every(row => row.getBoundingClientRect().right <= card.right); });
+  assert(await contained(), "A long message leaves its card");
+  await shot(page, "rejection-uncertain");
+  await reload(raw);
+  await page.getByText("CKB checked this transaction and rejected it").waitFor();
+  await page.waitForFunction(at => !localStorage.getItem(at), name);
+  assert.equal(await page.getByText("Confirming on CKB").count(), 0);
+  assert.equal(await page.getByText(/estimate_cycles/).count(), 0);
+  assert(await contained());
+  await page.locator(".preview-well input").fill("20");
+  await page.locator(".preview-action:enabled").waitFor();
+  await shot(page, "rejection-final");
+  await page.close();
+};
 // A first order-book purchase also stores CKB with the tokens. The form must say so before anyone signs.
 const firstPurchase = async () => {
   const page = await open({ wallet: true, as: process.env.BRANT_UI_NEW_BUYER });
@@ -207,7 +248,7 @@ const chinese = async () => {
   await page.close();
 };
 const runs = { "guest desktop": tour({}), "guest mobile light": tour({ width: 390, theme: "light" }), chinese,
-  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows, reconnect, interruption, "silent wallet": silence } : {}),
+  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows, reconnect, interruption, "silent wallet": silence, "chain rejection": rejection } : {}),
   ...(process.env.BRANT_UI_NEW_BUYER ? { "first purchase": firstPurchase } : {}),
   ...(host ? { "community host": community } : {}) };
 // BRANT_UI_RUNS="reconnect,chinese" runs only those, for machines that cannot hold every browser at once.

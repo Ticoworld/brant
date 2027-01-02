@@ -74,6 +74,7 @@ const messages:[RegExp,string,string][]=[
   [/token(s)? (balance|funding)|enough tokens/i,'This wallet does not hold enough of the token.','此钱包的代币余额不足。'],
   [/price (has )?changed|order (changed|moved)|no longer live|was spent|input changed|Refresh the (quote|review|book|depth)|Refresh and try|just reserved/i,'The market just moved. The quote has been refreshed.','市场价格已变化，报价已更新。'],
   [/reject|denied|declin|cancel/i,'You declined the request in your wallet. Nothing was sent.','你已在钱包中拒绝，未发送任何交易。'],
+  [/TransactionFailedToVerify|ValidationFailure|estimate_cycles/i,'CKB checked this transaction and rejected it, so it was not sent. Your funds were not used.','CKB 校验后拒绝了这笔交易，因此未发送，你的资金未被使用。'],
   [/No qualified CCC|account or CKB network changed/i,'This wallet or account is not supported. Use a Pudge testnet account.','不支持此钱包或账户，请使用 Pudge 测试网账户。'],
   [/Failed to fetch|NetworkError|timed out|did not respond in time/i,'Could not reach the network. Check your connection and try again.','无法连接网络，请检查后重试。'],
 ];

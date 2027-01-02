@@ -35,6 +35,14 @@ function session(){
 }
 
 /** One wallet, one review journal and one approval path for every exchange screen. */
+/** True only when the chain itself rejected the approval and the server confirms it never went out.
+ * Anything less certain keeps the approval saved, because it may still be on its way. */
+async function neverSent(error:unknown,id:string){
+  if(!/TransactionFailedToVerify/.test(String(error)))return false;
+  const status=await api<Status>({action:'status',id}).catch(()=>undefined);
+  return status?.state==='reviewed'||status?.state==='expired';
+}
+
 export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig){
   const connected=useSigner(),account=useAccount(),{t}=useText();
   const [wallet,setWallet]=useState<ExchangeWallet>();
@@ -62,6 +70,12 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
     return()=>{current=false;};
   },[connected,genesis,account.owner,t]);
 
+  /** Drop an approval that the chain rejected before it was sent, and free its funds. */
+  const forget=useCallback((id:string)=>{
+    localStorage.removeItem(key);setSaved(undefined);setActive(undefined);
+    void api({action:'release',id}).catch(()=>{});
+  },[key]);
+
   // A wallet approval survives reloads. Deliver it again, then ask the chain what happened.
   useEffect(()=>{
     if(!key)return;
@@ -75,7 +89,10 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
         if(!current)return;
         setSaved(approval);
         setActive({id:approval.id,txHash:approval.txHash,state:'submitted',message:''});
-        const status=await api<Status>({action:'submit',id:approval.id,signed:approval.signed});
+        const status=await api<Status>({action:'submit',id:approval.id,signed:approval.signed}).catch(async error=>{
+          if(current&&await neverSent(error,approval.id))forget(approval.id);
+          throw error;
+        });
         if(current)setActive(status);
       }else{
         const [attempt]=await api<Status[]>({action:'recover',owner:wallet!.owner.hash()});
@@ -148,18 +165,22 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
     setSaved(approval);
     setActive({id:review.id,txHash:review.txHash,state:'submitted',message:''});
     setStage('submitting');
-    const result=await api<Status>({action:'submit',id:review.id,signed}).catch(error=>{
+    const result=await api<Status>({action:'submit',id:review.id,signed}).catch(async error=>{
+      if(await neverSent(error,review.id)){forget(review.id);throw error;}
       setNotice(friendly(error,t));
       return undefined;
     });
     if(result)setActive(result);
-  }),[exclusive,wallet,key,genesis,preparationOnly,refused,t]);
+  }),[exclusive,wallet,key,genesis,preparationOnly,refused,forget,t]);
 
   const retry=useCallback(()=>exclusive(async()=>{
     if(!saved)return;
     setStage('submitting');
-    setActive(await api<Status>({action:'submit',id:saved.id,signed:saved.signed}));
-  }).catch(error=>setNotice(friendly(error,t))),[exclusive,saved,t]);
+    setActive(await api<Status>({action:'submit',id:saved.id,signed:saved.signed}).catch(async error=>{
+      if(await neverSent(error,saved.id))forget(saved.id);
+      throw error;
+    }));
+  }).catch(error=>setNotice(friendly(error,t))),[exclusive,saved,forget,t]);
 
   /** Build, sign and send through the trader's own node, without this server. */
   const prepareDirect=useCallback((operation:Record<string,unknown>,proof?:File)=>exclusive(async()=>{

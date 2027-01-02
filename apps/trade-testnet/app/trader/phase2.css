@@ -47,7 +47,8 @@
 
 /* Exchange screens. Same panels, hairlines and controls as the trade screen. */
 .trade-preview .xc-canvas{width:100%}
-.xc-stack{display:grid;gap:var(--s2)}
+.xc-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--s2)}
+.xc-stack .b-banner,.xc-sheet .b-banner,.preview-note{min-width:0;overflow-wrap:anywhere}
 .xc-stack:not(:empty){margin-block:var(--s3)}
 .b-tabs.xc-tabs{margin-bottom:var(--s5);overflow-x:auto;overflow-y:hidden}
 .xc-tabs a{text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center}

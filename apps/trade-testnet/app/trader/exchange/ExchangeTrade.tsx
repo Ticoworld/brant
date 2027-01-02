@@ -91,7 +91,7 @@ export default function ExchangeTrade({market,...config}:ExchangeConfig&{market:
     try{await exchange.approve(review);live.current=undefined;}
     catch(error){
       setProblem(friendly(error,t));
-      if(error instanceof StaleReview||/input changed|price changed/i.test(String(error))){view.refresh();setAttempt(value=>value+1);}
+      if(error instanceof StaleReview||/input changed|price changed|TransactionFailedToVerify/i.test(String(error))){view.refresh();setAttempt(value=>value+1);}
     }
   };
 
