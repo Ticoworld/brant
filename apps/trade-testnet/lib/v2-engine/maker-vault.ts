@@ -240,7 +240,7 @@ export async function recoverMakerVault(rpc: FundedRpc, input: { genesis: string
 
 /** Locate a vault publication by following canonical inputs at each successor.
  * The complete opening and each fill are checked again by forward recovery. */
-async function findVaultPublication(rpc: FundedRpc, point: OrderCell["outPoint"], codeHash: string) {
+export async function findVaultPublication(rpc: FundedRpc, point: OrderCell["outPoint"], codeHash: string) {
   let current = point;
   for (;;) {
     const tx = await canonicalFundedTransaction(rpc, current.txHash);
@@ -252,7 +252,7 @@ async function findVaultPublication(rpc: FundedRpc, point: OrderCell["outPoint"]
     const publications = tx.witnesses.slice(tx.inputs.length).filter(witness => witness.startsWith(PUBLICATION_MAGIC));
     if (publications.length) {
       const book = readBook(publications.map(witness => witness.slice(PUBLICATION_MAGIC.length)).join(""));
-      if (book.slot === BigInt(current.index) && !book.parent && vaultLock(codeHash, book).eq(lock)) return current;
+      if (book.slot === BigInt(current.index) && !book.parent && vaultLock(codeHash, book).eq(lock)) return { root: current, maker: book.maker };
     }
     let parent: OrderCell["outPoint"] | undefined;
     for (const [slot, { previous_output }] of tx.inputs.entries()) {
@@ -301,7 +301,7 @@ export async function discoverMakerVaultDepth(rpc: FundedRpc, input: { genesis: 
   const entries = (await Promise.all(page.objects.map(async ({ out_point }: any) => {
     const point = { txHash: out_point.tx_hash as string, index: out_point.index as string };
     try {
-      const root = await findVaultPublication(replay, point, input.codeHash);
+      const { root } = await findVaultPublication(replay, point, input.codeHash);
       const recovered = await recoverMakerVault(replay, { ...input, root });
       if (recovered.state !== "live" || !ccc.OutPoint.from(point).eq(recovered.cell.outPoint)) return;
       const levels = recovered.book.levels.flatMap((level, position) => {

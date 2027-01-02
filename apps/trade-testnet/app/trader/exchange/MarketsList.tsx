@@ -12,14 +12,17 @@ import type {ExchangeMarket} from '../../../lib/v2-engine/exchange-catalog';
 import type {MarketData} from '../types';
 import {api,ckbText,parsePoint,usePolled,useText,type MarketSummary} from './client';
 import {changeText} from './ExchangeTrade';
+import {originalMarket} from './same-token';
+import {useKeepOfflineCopy} from './offline';
 
-type Earlier={market:string;metadata:{name:string;ticker:string};logo:string|null};
+type Earlier={market:string;token?:string;metadata:{name:string;ticker:string};logo:string|null};
 type Stats={price?:bigint;changeBps?:number;volume24h?:bigint;liquidity?:bigint};
 const day=86_400_000;
 
 /** One list for every market. Each row reads its own live figures. */
 export default function MarketsList({initialMarkets,fontClass}:{initialMarkets:ExchangeMarket[];fontClass:string}){
   const {t,locale}=useText(),[search,setSearch]=useState('');
+  useKeepOfflineCopy();
   const live=usePolled(signal=>api<MarketSummary[]>({action:'markets'},signal),'markets',10_000);
   const earlier=usePolled(async signal=>{
     const rows:Earlier[]=[];
@@ -37,8 +40,11 @@ export default function MarketsList({initialMarkets,fontClass}:{initialMarkets:E
     const link=new URLSearchParams(window.location.search).get('ref');
     if(link)try{parsePoint(link);sessionStorage.setItem('brant.exchange.referral',link);}catch{}
   },[]);
-  const listed=live.data??initialMarkets.map(market=>({market} as MarketSummary)),ids=new Set(listed.map(row=>row.market.id));
+  const everything=live.data??initialMarkets.map(market=>({market} as MarketSummary)),ids=new Set(everything.map(row=>row.market.id));
   const older=(earlier.data??[]).filter(row=>!ids.has(row.market));
+  // A token with its own launch market and an order book is one market here, with both figures together.
+  const launchOf=(id:string)=>originalMarket(id)??older.find(row=>row.token===id)?.market;
+  const books=new Map(everything.flatMap(row=>{const id=launchOf(row.market.id);return id?[[id,row] as const]:[];})),listed=everything.filter(row=>!launchOf(row.market.id));
   const term=search.trim().toLowerCase(),match=(...values:string[])=>values.some(value=>value.toLowerCase().includes(term));
   const rows=listed.filter(({market})=>match(market.name,market.symbol,market.id)),olderRows=older.filter(row=>match(row.market,row.metadata.name,row.metadata.ticker));
   const rvk=match('RVK','Roveko','pudge-xudt'),total=listed.length+older.length+1;
@@ -58,8 +64,8 @@ export default function MarketsList({initialMarkets,fontClass}:{initialMarkets:E
       <div className="discovery-columns" aria-hidden="true"><span>{t('Market','市场')}</span>{labels.map(label=><span key={label}>{label}</span>)}<span/></div>
       {rows.map(({market,error,...row})=><Row key={market.id} href={'/market/'+market.id} symbol={market.symbol} name={market.name} labels={labels} loading={!live.data&&!live.error}
         stats={{price:row.price===undefined?undefined:BigInt(row.price),changeBps:row.changeBps,volume24h:row.volume24h===undefined?undefined:BigInt(row.volume24h),liquidity:row.liquidity===undefined?undefined:BigInt(row.liquidity)}}/>)}
-      {rvk&&<EarlierRow id="pudge-xudt" symbol="RVK" name="Roveko" labels={labels}/>}
-      {olderRows.map(row=><EarlierRow key={row.market} id={row.market} symbol={row.metadata.ticker} name={row.metadata.name} logo={row.logo} labels={labels}/>)}
+      {rvk&&<EarlierRow id="pudge-xudt" symbol="RVK" name="Roveko" labels={labels} book={books.get('pudge-xudt')}/>}
+      {olderRows.map(row=><EarlierRow key={row.market} id={row.market} symbol={row.metadata.ticker} name={row.metadata.name} logo={row.logo} labels={labels} book={books.get(row.market)}/>)}
       {!rows.length&&!olderRows.length&&!rvk&&<p className="discovery-empty" role="status">{t('No markets match your search','没有匹配的市场')}</p>}
     </section>
     {(live.error||earlier.error)&&<p className="b-banner discovery-error" data-tone="warn" role="status">{t('Some market figures are not refreshing right now.','部分市场数据暂时无法刷新。')}
@@ -67,9 +73,10 @@ export default function MarketsList({initialMarkets,fontClass}:{initialMarkets:E
   </div></TraderShell>;
 }
 
-function EarlierRow({id,...row}:{id:string;symbol:string;name:string;logo?:string|null;labels:string[]}){
-  const query=useMarketData(id);
-  return <Row {...row} href={'/market/'+id} name={query.data?.token.name??row.name} symbol={query.data?.token.symbol??row.symbol} loading={query.loading} stats={query.data?earlierStats(query.data):{}}/>;
+function EarlierRow({id,book,...row}:{id:string;symbol:string;name:string;logo?:string|null;labels:string[];book?:MarketSummary}){
+  const query=useMarketData(id),stats:Stats=query.data?earlierStats(query.data):{};
+  const add=(own?:bigint,extra?:string)=>own===undefined?undefined:own+BigInt(extra??0);
+  return <Row {...row} href={'/market/'+id} name={query.data?.token.name??row.name} symbol={query.data?.token.symbol??row.symbol} loading={query.loading} stats={{...stats,volume24h:add(stats.volume24h,book?.volume24h),liquidity:add(stats.liquidity,book?.liquidity)}}/>;
 }
 function earlierStats(market:MarketData):Stats{
   const scale=tokenScale(market.token.decimals??0),since=Date.now()-day;

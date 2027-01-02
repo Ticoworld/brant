@@ -103,7 +103,7 @@
 .xc-check .preview-token-mark{width:24px;height:24px;font-size:12px}
 .xc-asset h3,.xc-positions h3{margin:0;font-size:var(--fs-lg);font-weight:600}
 .xc-asset p{margin:0;color:var(--muted);font-size:var(--fs-sm)}
-.xc-asset dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s4);margin:0}
+.xc-asset dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:var(--s4);margin:0}
 .xc-asset dt{color:var(--muted);font-size:var(--fs-xs)}
 .xc-asset dd{margin:0;font-weight:550;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .xc-asset-actions{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s2)}
@@ -179,3 +179,16 @@ select:is(.xc-input,.launch-field,.activity-page *){padding-inline-end:36px!impo
   .xc-book-sides{grid-template-columns:1fr}
   .xc-tiles>div{padding:var(--s3) var(--s4)}
 }
+.xc-modes{display:flex;gap:var(--s1)}
+.xc-modes button{min-height:36px;padding:0 var(--s3);border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font:600 var(--fs-sm) var(--font-ui);cursor:pointer}
+.xc-modes button[aria-pressed="true"]{color:var(--ink);border-color:var(--brand)}
+.xc-modes button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.preview-state .xc-links{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s4)}
+.preview-card-heading>a{color:var(--muted);font-size:var(--fs-sm);text-decoration:underline;text-underline-offset:3px}
+.xc-level-total{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4);margin:0;color:var(--muted);font-size:var(--fs-sm)}
+.xc-level-total strong{color:var(--ink);font-variant-numeric:tabular-nums}
+.xc-level-total button{min-height:32px;padding:0;border:0;background:none;color:var(--brand-strong);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.trade-preview .xc-limit[data-side] .preview-segment button[aria-pressed="true"]{background:var(--buy);color:var(--on-buy)}
+.trade-preview .xc-limit[data-side="sell"] .preview-segment button[aria-pressed="true"]{background:var(--sell);color:var(--on-sell)}
+.trade-preview .xc-sheet :is(dt,dd){font-size:var(--fs-md);letter-spacing:0}
+.trade-preview .xc-sheet [data-strong="true"] dd{font-size:var(--fs-lg)}

@@ -1,18 +1,20 @@
 "use client";
 
 import {AlertIcon,CheckIcon,ClockIcon,ExternalIcon} from '../../design/icons';
-import {brief,ckbText,explorer,friendly,useText,type Review} from './client';
+import {heldChange} from '../../../lib/v2-engine/exchange-held';
+import {ckbText,explorer,friendly,useText,type Review} from './client';
 import type {Exchange} from './use-exchange';
 import {useEffect,useRef,useState} from 'react';
 import {StaleReview} from './use-exchange';
 
 /** What happened to the last approval, in one line, with the way forward. */
 export function TransactionStatus({exchange}:{exchange:Exchange}){
-  const {t}=useText(),{active,saved,direct,stage,notice,walletError}=exchange;
+  const {t}=useText(),{active,saved,direct,directPhase,stage,notice,walletError,outcome}=exchange;
+  const trade=!active?.detail?.action||active.detail.action==='curveTrade'||active.detail.action==='sweep',recovered=!!active?.detail?.direct;
   const label=!active?undefined:({
     submitted:[t('Confirming on CKB. This usually takes under a minute.','正在 CKB 上确认，通常不到一分钟。'),'info'],
-    confirmed:[t('Confirmed on CKB.','已在 CKB 确认。'),'ok'],
-    'competing-spend':[t('Another trade used that price first. Your funds were not spent. Try again at the new price.','该价格已被其他交易抢先使用，你的资金未被使用。请按新价格重试。'),'warn'],
+    confirmed:[(outcome?outcome+' ':'')+t('Confirmed on CKB.','已在 CKB 确认。'),'ok'],
+    'competing-spend':[recovered||!trade?t('Another transaction used these funds first, so this one did not go through. Check your balances before trying again.','这些资金已先被另一笔交易使用，因此本次未成功。请先核对余额再重试。'):t('Another trade used that price first. Your funds were not spent. Try again at the new price.','该价格已被其他交易抢先使用，你的资金未被使用。请按新价格重试。'),'warn'],
   } as Record<string,[string,string]>)[active.state];
   return <>
     {walletError&&<p className="b-banner" data-tone="warn" role="alert"><AlertIcon/>{walletError}</p>}
@@ -25,16 +27,19 @@ export function TransactionStatus({exchange}:{exchange:Exchange}){
       </p></div>
     </div>}
     {direct&&<div className="b-banner xc-status" data-tone="info" role="status"><ClockIcon/><div>
-      <p>{t('A recovery you signed is waiting for confirmation.','你签名的恢复交易正在等待确认。')} <code>{brief(direct.txHash)}</code></p>
-      <p className="xc-status-actions"><button type="button" disabled={!!stage} onClick={()=>void exchange.checkDirect(false)}>{t('Check again','再次检查')}</button>
-        <button type="button" disabled={!!stage} onClick={()=>void exchange.checkDirect(true)}>{t('Send again','重新发送')}</button></p></div></div>}
+      <p>{directPhase==='missing'?t('CKB has not received your recovery yet. It is saved here and is being sent again.','CKB 尚未收到你的恢复交易。交易已保存在此，正在重新发送。')
+        :directPhase==='offline'?t('No CKB node is answering. Your signed recovery is saved here, and this page keeps trying.','没有 CKB 节点响应。已签名的恢复交易保存在此，页面会继续重试。')
+        :t('Your recovery is confirming on CKB. This usually takes under a minute, and this page updates by itself.','恢复交易正在 CKB 上确认，通常不到一分钟，页面会自动更新。')}</p>
+      <p className="xc-status-actions"><a href={explorer(direct.txHash)} target="_blank" rel="noreferrer">{t('View transaction','查看交易')}<ExternalIcon/></a>
+        {directPhase!=='confirming'&&<button type="button" disabled={!!stage} onClick={()=>void exchange.resendDirect()}>{t('Send again','重新发送')}</button>}
+        {directPhase==='missing'&&<button type="button" disabled={!!stage} onClick={exchange.discardDirect}>{t('Start over','重新开始')}</button>}</p></div></div>}
     {notice&&<p className="b-banner" data-tone="info" role="status">{notice}</p>}
     {exchange.preparationOnly&&<p className="b-banner" data-tone="warn" role="status">{t('This preview shows live prices and quotes. Sending transactions is turned off here.','此预览显示实时价格和报价，但已关闭交易发送。')}</p>}
   </>;
 }
 
 export type SummaryRow=[label:string,value:string,strong?:boolean];
-export type Pending={title:string;review:Review;rows:SummaryRow[];confirm:string;direct?:boolean;note?:string};
+export type Pending={title:string;review:Review;rows:SummaryRow[];confirm:string;done:string;direct?:boolean;note?:string};
 
 /** Prepare, show and approve one non-trading action such as a withdrawal or a new vault. */
 export function useAction(exchange:Exchange){
@@ -56,7 +61,7 @@ export function useAction(exchange:Exchange){
     if(!pending)return;
     setError('');
     try{
-      await(pending.direct?exchange.approveDirect(pending.review):exchange.approve(pending.review));
+      await(pending.direct?exchange.approveDirect(pending.review,pending.done):exchange.approve(pending.review,pending.done));
       setPending(undefined);return true;
     }catch(cause){
       if(cause instanceof StaleReview&&source.current){
@@ -69,7 +74,20 @@ export function useAction(exchange:Exchange){
 }
 export type Action=ReturnType<typeof useAction>;
 
-export const networkRow=(review:Review,t:(en:string,cn:string)=>string):SummaryRow=>[t('Network fee','网络费用'),ckbText(review.fee,8)+' CKB'];
+type Say=(en:string,cn:string)=>string;
+/** Every CKB effect of a review, taken from the exact transaction that gets signed. */
+export function costRows(review:Review,exchange:Exchange,t:Say):SummaryRow[]{
+  const rows:SummaryRow[]=[],owner=exchange.wallet?.owner;
+  const held=owner?heldChange(review,owner):0n;
+  if(held>0n)rows.push([t('CKB kept with your tokens (yours, freed when they leave)','随代币存放的 CKB（仍归你所有，代币转出后释放）'),ckbText(held,8)+' CKB']);
+  if(held<0n)rows.push([t('CKB freed from your token balance','从代币余额中释放的 CKB'),'+'+ckbText(-held,8)+' CKB']);
+  rows.push([t('Network fee','网络费用'),ckbText(review.fee,8)+' CKB']);
+  if(review.accounting){
+    const change=BigInt(review.accounting.walletOutput)-BigInt(review.accounting.walletInput)-held;
+    rows.push([t('Change in your spendable CKB','可用 CKB 变化'),(change<0n?'−':'+')+ckbText(change<0n?-change:change,8)+' CKB',true]);
+  }
+  return rows;
+}
 
 export function ActionSheet({action,exchange}:{action:Action;exchange:Exchange}){
   const {t}=useText(),{pending}=action,dialog=useRef<HTMLDialogElement>(null);

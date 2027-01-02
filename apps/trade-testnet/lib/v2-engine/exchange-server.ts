@@ -78,7 +78,7 @@ export async function pudgeExchangeUiConfig(){
   const path=process.env.BRANT_P24_MANIFEST;
   const config=process.env.BRANT_P24_MANIFEST_JSON??(path?await readFile(path,"utf8"):undefined);
   if(!config)throw Error("Pudge manifest is missing");
-  return {manifest:parseExchangeManifest(JSON.parse(config),"pudge"),directRpc:pudgeRpc,
+  return {manifest:parseExchangeManifest(JSON.parse(config),"pudge"),directRpc:pudgeRpc,fallbackRpc:pudgeReadFallback,
     preparationOnly:process.env.BRANT_P24_ENABLE_SUBMISSION!=="1"};
 }
 

@@ -10,6 +10,7 @@ import { exchangeCatalog, exchangeMarketIdentity, type ExchangeMarket } from "..
 import { prepareExchangeOperation, recoverExchangeLaunch } from "../../../lib/v2-engine/exchange-operations";
 import { exchangeBook as book, exchangeHash, exchangeQuantity as quantity, exchangeSide as side, parseExchangeOperation } from "../../../lib/v2-engine/exchange-request";
 import { localExchangeProof } from "../../../lib/v2-engine/exchange-prover";
+import { chainActivity } from "../../../lib/v2-engine/exchange-activity";
 import { discoverExchangeFunding } from "../../../lib/v2-engine/exchange-funding";
 import { fundedTokenAmount } from "../../../lib/v2-engine/funded-orders";
 
@@ -182,16 +183,29 @@ export async function POST(request: Request) {
       return json(await withExchangeJournal(exchange, journal => journal.recover(body.owner)));
     }
     if (body.action === "activity") {
-      const entries = await withExchangeJournal(exchange, journal => journal.activity(exchangeHash(body.owner)));
+      const hash = exchangeHash(body.owner), script = body.script === undefined ? undefined : ccc.Script.from(body.script);
+      if (script && script.hash() !== hash) throw Error("Invalid wallet identity");
+      // The chain is the record. Brant's own journal adds the amounts it quoted.
+      const chain = script ? await chainActivity(rpc, manifest, script).catch(() => []) : [];
+      const entries = await withExchangeJournal(exchange, journal => {
+        const listed = journal.activity(hash), seen = new Set(listed.map(entry => entry.txHash));
+        const settled = chain.filter(row => !seen.has(row.txHash)).map(row => journal.settle(hash, row.txHash)).some(Boolean);
+        return settled ? journal.activity(hash) : listed;
+      });
+      const recorded = new Set(entries.map(entry => entry.txHash));
+      const direct = chain.filter(row => !recorded.has(row.txHash) && row.detail).map(row => ({ id: row.txHash, txHash: row.txHash,
+        state: "confirmed", message: "", settledAt: row.settledAt, detail: { ...row.detail, direct: true } }));
       // A review is created when its quote is. People look for the time it settled.
-      return json(await Promise.all(entries.map(async entry => {
+      const listed = await Promise.all(entries.map(async entry => {
         if (entry.state !== "confirmed") return entry;
         try {
           const receipt = await exchange.rpc("get_transaction", [entry.txHash, "0x1"]);
           const header = await exchange.rpc("get_header", [receipt.tx_status.block_hash]);
           return { ...entry, settledAt: Number(BigInt(header.timestamp)) };
         } catch { return entry; }
-      })));
+      }));
+      const time = (entry: { settledAt?: number; createdAt?: number }) => entry.settledAt ?? entry.createdAt ?? 0;
+      return json([...listed, ...direct].sort((a, b) => time(b) - time(a)));
     }
     if (typeof body.id !== "string" || !/^[0-9a-f-]{36}$/.test(body.id)) throw Error("Invalid exchange review");
     if (body.action === "status") return json(await withExchangeJournal(exchange, journal => journal.status(body.id)));

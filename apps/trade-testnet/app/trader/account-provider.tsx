@@ -41,10 +41,16 @@ async function checkWallet<T>(operation:Promise<T>,description:string):Promise<T
   }finally{clearTimeout(timer);}
 }
 
+/** With Brant's server down there is nothing to reserve against, and the balance still shows. */
+const reserved=(genesis:string,owner:string)=>fundingReservations(genesis,owner).catch(error=>{
+  if(error instanceof TypeError||/HTTP 50[234]/.test(String(error)))return new Set<string>();
+  throw error;
+});
+
 async function readBalance(script:{codeHash:string;hashType:string;args:string},minimumHeight:bigint){
   const owner=ccc.Script.from(script as ccc.ScriptLike).hash();
   assertWalletFundingAvailable(localStorage,PUDGE_GENESIS,owner);
-  const [reservations,nodeTip,indexerTip]=await Promise.all([fundingReservations(PUDGE_GENESIS,owner),pudgeRpc<{number:string;hash:string}>('get_tip_header'),pudgeRpc<{block_number:string;block_hash:string}>('get_indexer_tip')]);
+  const [reservations,nodeTip,indexerTip]=await Promise.all([reserved(PUDGE_GENESIS,owner),pudgeRpc<{number:string;hash:string}>('get_tip_header'),pudgeRpc<{block_number:string;block_hash:string}>('get_indexer_tip')]);
   const indexedHeight=BigInt(indexerTip.block_number),nodeHeight=BigInt(nodeTip.number);
   if(indexedHeight<minimumHeight||indexedHeight>nodeHeight||nodeHeight-indexedHeight>MAX_INDEXER_LAG)throw Error('Wallet balance index is catching up');
   const indexedHash=indexerTip.block_hash.toLowerCase();
@@ -86,7 +92,7 @@ async function readBalance(script:{codeHash:string;hashType:string;args:string},
   if(indexedHeightAfter<indexedHeight||indexedHeightAfter>nodeHeightAfter||(pages>1&&indexedHeightAfter!==indexedHeight)||
     (indexedHeightAfter===indexedHeight&&indexerAfter.block_hash.toLowerCase()!==indexedHash))throw Error('Wallet balance index changed during refresh');
   assertWalletFundingAvailable(localStorage,PUDGE_GENESIS,owner);
-  const afterReservations=await fundingReservations(PUDGE_GENESIS,owner);
+  const afterReservations=await reserved(PUDGE_GENESIS,owner);
   if(eligible.some(cell=>afterReservations.has(`${cell.out_point.tx_hash.toLowerCase()}:${BigInt(cell.out_point.index)}`)))throw Error('Funding reservations changed during balance refresh');
   const funding=deriveTradeFunding(proposal?BigInt(proposal.output.capacity):0n,changeCapacity(script as ccc.ScriptLike),PUDGE_TRADE_FEE);
   return {totalCapacity:total.toString(),eligibleCapacity:eligibleCapacity.toString(),availableToTrade:funding.availableToTrade.toString(),hasFundingCell:funding.hasFundingCell,fundingHint:proposal?{txHash:proposal.out_point.tx_hash,index:proposal.out_point.index,owner:ccc.Script.from(script as ccc.ScriptLike).hash(),genesis:PUDGE_GENESIS}:undefined};

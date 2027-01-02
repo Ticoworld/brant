@@ -9,7 +9,7 @@ import {parseTokenAmount,tokenScale} from '../../../lib/v2-engine/denomination';
 import {amountText,api,brief,ckbText,friendly,parsePoint,usePolled,useText,type Point} from './client';
 import type {ExchangeMarket} from '../../../lib/v2-engine/exchange-catalog';
 import {useExchange,type ExchangeConfig} from './use-exchange';
-import {ActionSheet,TransactionStatus,networkRow,useAction} from './Status';
+import {ActionSheet,TransactionStatus,costRows,useAction} from './Status';
 
 const field='launch-field mt-2 w-full min-h-11 px-3';
 const ticker=(value:string)=>value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,10);
@@ -33,9 +33,9 @@ export function CreateToken(config:ExchangeConfig){
     const {ccc}=await import('@ckb-ccc/core'),{cccA}=await import('@ckb-ccc/core/advanced');
     const type=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(result.transaction)).outputs[0].type;
     if(type)setLaunched({id:result.id,market:type.hash(),symbol:form.symbol});
-    return {title:t(`Launch ${form.symbol}`,`发行 ${form.symbol}`),review:result,confirm:t('Launch token','发行代币'),rows:[
+    return {title:t(`Launch ${form.symbol}`,`发行 ${form.symbol}`),review:result,confirm:t('Launch token','发行代币'),done:t(`${form.symbol} launched.`,`${form.symbol} 已发行。`),rows:[
       [t('Fixed supply','固定供应量'),amountText(supply,decimals,8)+' '+form.symbol],[t('Price per token','单价'),form.price+' CKB'],
-      [t('CKB held by the market','市场占用的 CKB'),ckbText(result.deposited??'0')+' CKB',true],networkRow(result,t)],
+      [t('CKB held by the market','市场占用的 CKB'),ckbText(result.deposited??'0')+' CKB',true],...costRows(result,exchange,t)],
       note:t('This CKB keeps the market on chain and stays there permanently. You cannot withdraw it. The supply is fixed: nobody can create more tokens later.','这笔 CKB 用于在链上存放市场，将永久锁定且无法取回。供应量固定，之后无人可以增发。')};
   });
   return <>

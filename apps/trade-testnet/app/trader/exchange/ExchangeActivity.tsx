@@ -9,7 +9,7 @@ import {amountText,api,ckbText,explorer,reviveMarket,usePolled,useText,type Stat
 import {useExchange,type ExchangeConfig} from './use-exchange';
 import {TransactionStatus} from './Status';
 
-type Row={key:string;hash:string;kind:'buy'|'sell'|'other';label:string;quantity?:string;gross?:string;market?:ExchangeMarket;at?:number;state:string};
+type Row={key:string;hash:string;kind:'buy'|'sell'|'other';label:string;quantity?:string;gross?:string;released?:string;market?:ExchangeMarket;at?:number;state:string};
 
 export default function ExchangeActivity({catalog,...config}:ExchangeConfig&{catalog:ExchangeMarket[]}){
   const exchange=useExchange(config),{wallet,account}=exchange,{t,locale}=useText();
@@ -23,11 +23,11 @@ export default function ExchangeActivity({catalog,...config}:ExchangeConfig&{cat
       return views.flatMap(view=>view.executions.map((row,index):Row=>({key:view.market.id+index,hash:row.txHash,kind:row.side??'other',label:row.side?copy(locale,row.side):t('Trade','成交'),
         quantity:row.amount,gross:row.gross,market:view.market,at:Number(row.timestampMs),state:'confirmed'}))).sort((a,b)=>b.at!-a.at!);
     }
-    return (await api<Status[]>({action:'activity',owner},signal)).map(({id,txHash,state,createdAt,settledAt,detail})=>{
+    return (await api<Status[]>({action:'activity',owner,script:wallet!.owner},signal)).map(({id,txHash,state,createdAt,settledAt,detail})=>{
       const market=catalog.find(item=>item.id===detail?.market),side=detail?.side;
-      return {key:id,hash:txHash,kind:side??'other',label:side?copy(locale,side):names[detail?.action??'']??t('Transaction','交易'),quantity:detail?.quantity,gross:detail?.gross,market,at:settledAt??createdAt,state};
+      return {key:id,hash:txHash,kind:side??'other',label:(side?copy(locale,side):names[detail?.action??'']??t('Transaction','交易'))+(detail?.direct&&detail.action!=='post'?t(' (recovery)','（恢复）'):''),released:detail?.released,quantity:detail?.quantity,gross:detail?.gross,market,at:settledAt??createdAt,state};
     });
-  },[scope,owner,marketId,exchange.version,exchange.active?.state,locale].join(),scope==='market'?15_000:10_000);
+  },[scope,owner,marketId,locale].join(),scope==='market'?15_000:10_000,exchange.version+(exchange.active?.state??''));
   const rows=list.data?.filter(row=>(filter==='all'||row.kind===filter)&&(!marketId||row.market?.id===marketId));
   const state=(value:string)=>({confirmed:copy(locale,'confirmed'),submitted:t('Confirming','确认中'),'competing-spend':t('Not filled','未成交')} as Record<string,string>)[value]??value;
   const columns=[t('Type','类型'),t('Quantity','数量'),t('CKB traded','成交金额'),t('Average price','成交均价'),t('Time','时间'),t('Status','状态')];
@@ -50,7 +50,7 @@ export default function ExchangeActivity({catalog,...config}:ExchangeConfig&{cat
             <strong>{gross?ckbText(gross,4)+' CKB':'—'}</strong><span>{gross&&quantity?ckbText(gross*tokenScale(decimals)/quantity,8)+' CKB':'—'}</span>
             {date?<time dateTime={date.toISOString()}>{date.toLocaleString(locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time>:<span>—</span>}
             <span className={row.state==='confirmed'?'activity-confirmed':undefined}>{state(row.state)}</span><span className="activity-toggle" aria-hidden="true"/></summary>
-            <dl className="activity-details"><div><dt>{t('Transaction','交易')}</dt><dd>{row.hash}</dd></div>{row.market&&<div><dt>{t('Market','市场')}</dt><dd>{row.market.name}</dd></div>}</dl>
+            <dl className="activity-details"><div><dt>{t('Transaction','交易')}</dt><dd>{row.hash}</dd></div>{row.market&&<div><dt>{t('Market','市场')}</dt><dd>{row.market.name}</dd></div>}{row.released&&BigInt(row.released)>0n&&<div><dt>{t('CKB returned','退回 CKB')}</dt><dd>{ckbText(row.released,8)} CKB</dd></div>}</dl>
             <a className="activity-explorer" href={explorer(row.hash)} target="_blank" rel="noreferrer">{t('View on explorer','在浏览器中查看')}<ExternalIcon/></a></details>;
         })}</>}
     </section>

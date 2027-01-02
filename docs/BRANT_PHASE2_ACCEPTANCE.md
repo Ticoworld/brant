@@ -6,7 +6,7 @@ One session on the hosted site, used the way a customer uses it. Pudge Testnet o
 
 Use only this site. Do not use `brant-jqt-web` during the session: it runs the earlier release, which cannot see trades pending elsewhere.
 
-**Status: steps 1 to 18 PASSED on 2027-01-02.** Transactions are in [current state](CURRENT_STATE.md). Step 10 first failed on the order contract defect recorded there, and passed once the corrected contracts were live. Two limits remain. Step 16 sent its transaction straight to CKB, but Brant's server was running and supplied the order list, so recovery with that server down is UNIMPLEMENTED. That recovery also does not appear in the wallet's Activity.
+**Status: steps 1 to 18 PASSED on 2027-01-02.** Transactions are in [current state](CURRENT_STATE.md). Step 10 first failed on the order contract defect recorded there, and passed once the corrected contracts were live. Step 16 ran while Brant's server was up. Recovery has since been rebuilt to work without that server and is checked in a browser, but no wallet has signed one with the server stopped. That is step 19.
 
 ## Before starting
 
@@ -64,6 +64,14 @@ Amounts in the "Expect" column were read from live reviews on 2027-01-02. "≈" 
 | --- | --- | --- |
 | 18 | **Community** → Collect rewards | The reward from step 12 plus the collector deposit. The reward is small: a fifth of the 0.30% fee. |
 
+### Final session
+
+| # | Do this | Expect |
+| --- | --- | --- |
+| 19 | With the Brant server stopped, **Portfolio → Recovery** → Max → Recover to wallet | The page opens from the browser's own copy. The ACPT held in Brant returns to the wallet, and the page reports the confirmation by itself. |
+| 20 | With a JoyID account, then an EVM wallet: buy ORCH for 100 CKB, then move it to the wallet | Both wallets sign, and each trade appears once in Activity. |
+| 21 | **Trade → BPT → Limit**: place one sell order, then close it under the chart | The order appears under the chart, and closing returns the tokens and the whole deposit. |
+
 ### Both wallets
 
 Reload the page, then open **Activity** and **Portfolio**. Every row above appears once with the right amount, and nothing is left pending.
@@ -79,5 +87,5 @@ For each row record the transaction hash, the wallet used, the time from click t
 
 ## Not covered
 
-- Recovering tokens held in Brant with the separate proof tool. JoyID already completed a withdrawal with the Brant server offline on JQT. [Evidence](BRANT_P1_3_C_ACCEPTANCE.md)
+- Other wallets. Steps 1 to 18 used UTXO Global. JoyID and Omnilock accounts are step 20.
 - Independent testers, liquidity and a security audit. Passing this session shows that Brant works with these wallets. It shows nothing about profitability or production readiness.

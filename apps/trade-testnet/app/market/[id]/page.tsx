@@ -6,6 +6,7 @@ import {MarketScreen} from '../../trader/screens';
 import '../../trade-preview/preview.css';
 import {Phase2Surface,phase2Market} from '../../trader/phase2-server';
 import TraderShell from '../../trader/shell';
+import {launchedTokens} from '../../../lib/pudge-market-metadata';
 
 const geist = localFont({
   src: '../../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2',
@@ -25,5 +26,6 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
     return <div className={geist.variable}><TradePreview key={id} marketId={id}/></div>;
   }
   if(id!=='pudge-xudt'||process.env.BRANT_CLASSIC_TRADE==='1')return <MarketScreen id={id}/>;
-  return <div className={geist.variable}><TradePreview /></div>;
+  const listing=launchedTokens.map(token=>phase2Market(token)).find(Boolean);
+  return <div className={geist.variable}><TradePreview orderBook={listing&&'/market/'+listing.id}/></div>;
 }

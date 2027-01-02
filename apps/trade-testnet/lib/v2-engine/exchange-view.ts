@@ -4,9 +4,11 @@ import { exchangeCatalog, type ExchangeMarket } from "./exchange-catalog.ts";
 import { discoverExchangeFunding } from "./exchange-funding.ts";
 import type { ExchangeBook, ExchangeManifest } from "./exchange-manifest.ts";
 import { recoverExchangeLaunch } from "./exchange-operations.ts";
+import { discoverPositions } from "./exchange-positions.ts";
 import { discoverFundedDepth, type FundedRpc } from "./funded-order-recovery.ts";
 import { fundedTokenAmount } from "./funded-orders.ts";
 import { discoverMakerVaultDepth } from "./maker-vault.ts";
+import { orderPrice } from "./denomination.ts";
 import { exchangeToken } from "./exchange-sweep.ts";
 import { curveSpot, type BookLevel } from "./exchange-route.ts";
 
@@ -87,7 +89,7 @@ export async function readMarket(rpc: FundedRpc, manifest: ExchangeManifest, db:
   const priced = (row: { gross: bigint; amount: bigint }) => row.gross * scale / row.amount;
   const since = Date.now() - day;
   const recent = executions.filter(row => Number(row.timestampMs) >= since);
-  const best = (levels: readonly Level[]) => levels[0] ? levels[0].quote * scale / levels[0].total : undefined;
+  const best = (levels: readonly Level[]) => levels[0] ? orderPrice(levels[0].quote, levels[0].total, market.decimals) : undefined;
   const ask = best(book.asks), bid = best(book.bids), last = executions.at(-1);
   const spot = curve ? curveSpot(curve.terms, curve.inventory, scale) : undefined;
   const middle = ask !== undefined && bid !== undefined ? (ask + bid) / 2n : undefined;
@@ -135,21 +137,14 @@ export async function readHoldings(rpc: FundedRpc, manifest: ExchangeManifest, m
       capacity += cell.capacity;
     }
   })();
+  const positions = discoverPositions(rpc, manifest, hash, markets.map(market => market.type));
+  positions.catch(() => {});
   const assets = Promise.all(markets.map(async market => {
-    const [current, tokens, custody] = await Promise.all([view(market),
+    const [current, tokens, custody, owned] = await Promise.all([view(market),
       walletTokens(rpc, manifest, owner, ccc.Script.from(market.type), held),
       market.kind === "launch" ? recoverExchangeLaunch(rpc, manifest, { initialization: market.source.txHash, collectorFees: market.collectorFees })
-        .then(state => BigInt(state.positions.find(row => row.owner_lock_hash === hash)?.balance ?? 0)) : 0n]);
-    const mine = new Map<string, { book: ExchangeBook; root: Point; outPoint: Point; capacity: bigint; tokens: bigint;
-      levels: { side: "ask" | "bid"; total: bigint; remaining: bigint; quote: bigint }[] }>();
-    for (const level of [...current.asks, ...current.bids]) {
-      if (level.maker !== hash) continue;
-      const key = `${level.outPoint.txHash}:${level.outPoint.index}`;
-      const row = mine.get(key) ?? { book: level.book, root: level.root, outPoint: level.outPoint, capacity: level.capacity, tokens: level.tokens, levels: [] };
-      row.levels.push({ side: level.side, total: level.total, remaining: level.remaining, quote: level.quote });
-      mine.set(key, row);
-    }
-    return { market, price: current.price, tokens: tokens.amount, tokenCapacity: tokens.capacity, custody, positions: [...mine.values()] };
+        .then(state => BigInt(state.positions.find(row => row.owner_lock_hash === hash)?.balance ?? 0)) : 0n, positions]);
+    return { market, price: current.price, tokens: tokens.amount, tokenCapacity: tokens.capacity, custody, positions: owned.filter(row => row.asset === market.id) };
   }));
   const [rows] = await Promise.all([assets, capacityRead]);
   return { capacity, assets: rows };

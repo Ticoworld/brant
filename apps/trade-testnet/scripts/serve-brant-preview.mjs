@@ -14,7 +14,7 @@ const dist = process.env.R7_NEXT_DIST_DIR ?? ".next-product-audit";
 const port = Number(process.env.BRANT_PREVIEW_PORT ?? 32202), inner = port - 1;
 const host = `127.0.0.1:${port}`, origin = `http://${host}`;
 const internalHost = "phase2.local", internalOrigin = `https://${internalHost}`;
-const manifest = join(data, original ? "p24-pudge-runtime-manifest.json" : "p24-contract-vault-runtime-manifest.json");
+const manifest = join(data, original ? "p24-pudge-runtime-manifest.json" : "corrected-books-20270102/runtime-manifest.json");
 if (!existsSync(join(dist, "BUILD_ID"))) throw Error("Build the app first with npm run build");
 if (!process.env.BRANT_P23_SMT_TOOL) throw Error("Set BRANT_P23_SMT_TOOL to the trade-v2-smt-tools binary");
 if (!existsSync(manifest)) throw Error("The verified Pudge manifest is missing");

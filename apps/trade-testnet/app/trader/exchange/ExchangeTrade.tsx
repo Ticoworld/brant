@@ -6,13 +6,16 @@ import {Metric,TokenMark,TradeProgress} from '../TradePreview';
 import PreviewChart,{RecentTrades} from '../PreviewChart';
 import {copy} from '../copy';
 import {RefreshIcon} from '../../design/icons';
-import {formatTokenAmount,parseTokenAmount,tokenScale} from '../../../lib/v2-engine/denomination';
+import {formatTokenAmount,orderPrice,parseTokenAmount,tokenScale} from '../../../lib/v2-engine/denomination';
 import {bestRoute,routeImpactBps,type TradeRoute} from '../../../lib/v2-engine/exchange-route';
 import {heldWithTokens} from '../../../lib/v2-engine/exchange-held';
 import type {ExchangeMarket} from '../../../lib/v2-engine/exchange-catalog';
-import {amountText,api,ckbText,explorer,friendly,parsePoint,useMarketView,usePolled,useText,type MarketView,type Review} from './client';
+import {amountText,api,ckbText,explorer,friendly,parsePoint,useHoldings,useMarketView,usePolled,useText,type MarketView,type Review} from './client';
 import {StaleReview,useExchange,type ExchangeConfig} from './use-exchange';
-import {TransactionStatus} from './Status';
+import {ActionSheet,TransactionStatus,useAction} from './Status';
+import {LimitTicket,openOrders,OrderList} from './orders';
+import {useKeepOfflineCopy} from './offline';
+import {originalMarket} from './same-token';
 
 /** Network fees on Pudge are far below this. The review shows the exact amount. */
 const feeAllowance=1_000_000n;
@@ -23,7 +26,9 @@ const changeFloor=65n*unit,tokenFloor=215n*unit;
 export default function ExchangeTrade({market,...config}:ExchangeConfig&{market:ExchangeMarket}){
   const exchange=useExchange(config),{account,wallet,stage,version}=exchange,{t,zh,locale}=useText();
   const view=useMarketView(market.id,version),data=view.data;
-  const [side,setSide]=useState<'buy'|'sell'>('buy');
+  const [side,setSide]=useState<'buy'|'sell'>('buy'),[mode,setMode]=useState<'market'|'limit'>('market');
+  const action=useAction(exchange),holdings=useHoldings(wallet?.owner,version),orders=openOrders(holdings.data,market.id);
+  useKeepOfflineCopy();
   const [budget,setBudget]=useState(''),[selling,setSelling]=useState('');
   const owner=wallet?.owner.hash();
   const balances=usePolled(wallet&&(async signal=>{
@@ -32,7 +37,7 @@ export default function ExchangeTrade({market,...config}:ExchangeConfig&{market:
       market.kind==='launch'?api<{position?:{balance:string}}>({action:'launchState',initialization:market.source.txHash,collectorFees:market.collectorFees,owner},signal):undefined,
     ]);
     return {capacity:BigInt(held.capacity),wallet:BigInt(held.tokens),custody:BigInt(launch?.position?.balance??0)};
-  }),(owner??'')+market.id+version,20_000);
+  }),(owner??'')+market.id,20_000,version);
   const held=balances.data;
 
   const buying=side==='buy',{symbol,decimals}=market,scale=tokenScale(decimals);
@@ -88,7 +93,8 @@ export default function ExchangeTrade({market,...config}:ExchangeConfig&{market:
     if(quoteError){setAttempt(value=>value+1);return;}
     if(!review)return;
     setProblem('');
-    try{await exchange.approve(review);live.current=undefined;}
+    const text=amountText(review.quantity??route?.quantity??0n,decimals)+' '+symbol;
+    try{await exchange.approve(review,buying?t(`Bought ${text}.`,`已买入 ${text}。`):t(`Sold ${text}.`,`已卖出 ${text}。`));live.current=undefined;}
     catch(error){
       setProblem(friendly(error,t));
       if(error instanceof StaleReview||/input changed|price changed|TransactionFailedToVerify/i.test(String(error))){view.refresh();setAttempt(value=>value+1);}
@@ -135,11 +141,16 @@ export default function ExchangeTrade({market,...config}:ExchangeConfig&{market:
       <div className="preview-market-column preview-chart-column">
         <PreviewChart market={null} zh={zh} loading={view.loading} stale={!data} observed={data&&{symbol,decimals,executions:data.executions}}/>
         {data&&(data.asks.length>0||data.bids.length>0)&&<OrderBook view={data} symbol={symbol} decimals={decimals}/>}
+        {orders.length>0&&<section className="preview-card" aria-labelledby="xc-open-orders"><div className="preview-card-heading"><h2 id="xc-open-orders">{t('Your open orders','你的挂单')}</h2><Link href="/portfolio?manage=maker">{t('All orders','全部订单')}</Link></div>
+          <OrderList rows={orders} exchange={exchange} action={action}/></section>}
         <RecentTrades market={null} zh={zh} loading={view.loading} observed={{symbol,decimals,executions:data?.executions??[]}}/>
       </div>
       <div className="preview-market-column preview-ticket-column">
         <section className="preview-card preview-ticket" data-side={side} aria-labelledby="preview-ticket-title">
-          <div className="preview-card-heading"><h2 id="preview-ticket-title">{t('Trade','交易')}</h2></div>
+          <div className="preview-card-heading"><h2 id="preview-ticket-title">{t('Trade','交易')}</h2>
+            <div className="xc-modes" role="group" aria-label={t('Order type','订单类型')}>{(['market','limit'] as const).map(option=><button type="button" key={option} disabled={!!stage} aria-pressed={mode===option}
+              onClick={()=>{setMode(option);setBudget('');setSelling('');}}>{option==='market'?t('Market','市价'):t('Limit','限价')}</button>)}</div></div>
+          {mode==='limit'?<LimitTicket exchange={exchange} market={market} marketPrice={data?.price===undefined?undefined:BigInt(data.price)} held={held} action={action}/>:<>
           <div className="preview-segment" role="group" aria-label={t('Trade side','交易方向')}>
             {(['buy','sell'] as const).map(option=><button type="button" key={option} disabled={!!stage} aria-pressed={side===option} onClick={()=>setSide(option)}>{option==='buy'?t('Buy','买入'):t('Sell','卖出')}</button>)}
           </div>
@@ -187,6 +198,7 @@ export default function ExchangeTrade({market,...config}:ExchangeConfig&{market:
             {wallet&&progress&&<span className="preview-action-spinner" aria-hidden="true"/>}{label}</button>
           {(stage||submitted)&&<TradeProgress zh={zh} uncertain={false} status={stage==='checking'?'preparing':stage==='wallet'?'awaiting-wallet':stage==='submitting'?'broadcasting':'submitted'}/>}
           {(problem||quoteError)&&<p className="preview-note" role="alert">{problem||quoteError}</p>}
+          </>}
           {wallet&&balances.error&&!held&&<p className="preview-note" role="alert">{t('Your balance could not be checked.','无法检查你的余额。')} <button type="button" onClick={balances.refresh}>{copy(locale,'retry')}</button></p>}
           {view.error&&<p className="preview-note" role="alert">{data?t('Prices are not refreshing right now.','价格暂时无法刷新。'):t('This market could not be loaded.','无法加载此市场。')} <button type="button" onClick={view.refresh}>{copy(locale,'retry')}</button></p>}
           <div className="xc-stack"><TransactionStatus exchange={exchange}/></div>
@@ -194,6 +206,7 @@ export default function ExchangeTrade({market,...config}:ExchangeConfig&{market:
         <MarketDetails view={data} market={market} refresh={view.refresh}/>
       </div>
     </div>
+    <ActionSheet action={action} exchange={exchange}/>
   </>;
 }
 
@@ -229,10 +242,10 @@ function noRoute(view:MarketView,buying:boolean,t:(en:string,cn:string)=>string)
 }
 
 function OrderBook({view,symbol,decimals}:{view:MarketView;symbol:string;decimals:number}){
-  const {t}=useText(),scale=tokenScale(decimals);
+  const {t}=useText();
   const rows=(levels:MarketView['asks'])=>{
     const merged=new Map<bigint,bigint>();
-    for(const level of levels){const at=level.quote*scale/level.total;merged.set(at,(merged.get(at)??0n)+level.remaining);}
+    for(const level of levels){const at=orderPrice(level.quote,level.total,decimals);merged.set(at,(merged.get(at)??0n)+level.remaining);}
     return [...merged].slice(0,8);
   };
   const asks=rows(view.asks),bids=rows(view.bids);
@@ -271,7 +284,8 @@ function MarketDetails({view,market,refresh}:{view?:MarketView;market:ExchangeMa
       <Metric label={t('Total volume','累计成交额')} value={view?ckbText(view.volume,2):'—'} unit="CKB" detail={view&&t(`${view.trades} trades`,`${view.trades} 笔成交`)}/>
       <Metric label={t('Last checked','最近核对')} value={view?new Date(view.refreshedAt).toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—'} detail={t('Read from CKB','读取自 CKB')}/>
     </dl>
-    <p className="xc-links"><Link href={`/portfolio?manage=maker&asset=${market.id}`}>{t('Place your own order','挂单或提供流动性')}</Link></p>
+    <p className="xc-links"><Link href={`/portfolio?manage=maker&asset=${market.id}`}>{t('Provide liquidity with a vault','使用金库提供流动性')}</Link>
+      {originalMarket(market.id)&&<Link href={'/market/'+originalMarket(market.id)}>{t(`Trade ${symbol} in its original market`,`在原市场交易 ${symbol}`)}</Link>}</p>
     <details className="preview-funding"><summary>{t('Token identity','代币信息')}</summary>
       <p>{t('Token ID','代币 ID')} <code>{market.id}</code></p>
       <p><a href={explorer(market.source.txHash)} target="_blank" rel="noreferrer">{market.kind==='launch'?t('Launch transaction','发行交易'):t('Verified source transaction','已验证的来源交易')}</a></p>

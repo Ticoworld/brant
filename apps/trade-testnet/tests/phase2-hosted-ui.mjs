@@ -43,6 +43,8 @@ const probe = await open();
 await go(probe, "/");
 const ids = Object.fromEntries((await probe.evaluate(async () => (await fetch("/api/exchange", { method: "POST",
   headers: { "content-type": "application/json" }, body: '{"action":"catalog"}' })).json())).map(row => [row.symbol, row.id]));
+const depth = (await probe.evaluate(async () => (await fetch("/api/exchange", { method: "POST",
+  headers: { "content-type": "application/json" }, body: '{"action":"markets"}' })).json())).find(row => row.market.symbol === "BPT");
 await probe.close();
 
 const screens = [["markets", "/"], ["book", "/market/" + ids.BPT], ["curve", "/market/" + ids.ORCH], ["rvk", "/market/pudge-xudt"], ["portfolio", "/portfolio"],
@@ -72,20 +74,34 @@ const sheet = async (page, path, action, fill) => {
   await fill?.(page);
   await page.getByRole("button", { name: action }).first().click();
   const dialog = page.locator("dialog[open]");
-  await dialog.waitFor();
-  assert.match(await dialog.innerText(), /Network fee/);
+  await dialog.waitFor().catch(async error => {
+    await shot(page, "sheet-missing");
+    throw Error(`${path} ${action}: ${(await page.locator('[role="alert"]').allInnerTexts()).join(" ") || error.message}`);
+  });
+  assert.match(await dialog.innerText(), /Network fee[\s\S]*Change in your spendable CKB/);
+  await shot(page, "sheet-" + action.toLowerCase().replaceAll(" ", "-"));
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await dialog.waitFor({ state: "hidden" });
+};
+const limit = async (page, symbol, side, price, amount) => {
+  const ticket = page.locator(".preview-ticket");
+  await ticket.getByRole("button", { name: "Limit" }).click();
+  if (side === "Sell") await ticket.getByRole("button", { name: "Sell", exact: true }).click();
+  await ticket.locator("input").nth(0).fill(price);
+  await ticket.locator("input").nth(1).fill(amount);
+  await page.locator(".preview-action:enabled").waitFor();
+  assert.match(await ticket.innerText(), /Refundable deposit/);
 };
 // These share one wallet, so they run in order: a newer review takes over funds held by an older unsigned one.
 const flows = async () => {
   const page = await open({ wallet: true });
-  await ticket(page, "BPT", "Buy", "5");
-  await ticket(page, "BPT", "Sell", "100");
+  if (depth.askLevels) await ticket(page, "BPT", "Buy", "5"); else console.log("Order book buy not checked: BPT has no sell orders.");
+  if (depth.bidLevels) await ticket(page, "BPT", "Sell", "100"); else console.log("Order book sell not checked: BPT has no buy orders.");
   await sheet(page, "/portfolio?manage=maker&asset=" + ids.BPT, "Continue", async at => {
     await at.locator(".xc-level input").nth(0).fill("0.02");
     await at.locator(".xc-level input").nth(1).fill("100");
   });
+  for (const side of ["Buy", "Sell"]) await sheet(page, "/market/" + ids.BPT, "Review order", at => limit(at, "BPT", side, side === "Buy" ? "0.005" : "0.05", "100"));
   await sheet(page, "/launch", "Check and approve", async at => {
     await at.locator("form input").nth(0).fill("Test Coin");
     await at.locator("form input").nth(1).fill("TCOIN");
@@ -94,14 +110,6 @@ const flows = async () => {
   await go(page, "/community");
   await page.getByText("it cannot run a community too").waitFor();
   assert.equal(await page.getByRole("button", { name: "Continue" }).count(), 0);
-  // The RVK wallet balance must survive new blocks, so watch it past several refreshes.
-  await go(page, "/portfolio");
-  const rvk = page.locator(".xc-earlier");
-  await page.waitForFunction(() => /Total RVK\s+Verified/.test(document.querySelector(".xc-earlier")?.innerText ?? ""));
-  for (let second = 0; second < 25; second++) {
-    assert.doesNotMatch(await rvk.innerText(), /refresh failed/);
-    await page.waitForTimeout(1_000);
-  }
   await ticket(page, "ORCH", "Buy", "50");
   const action = page.locator(".preview-action");
   if (await action.isEnabled()) {
@@ -118,6 +126,19 @@ const flows = async () => {
       await page.locator(".preview-action:enabled").waitFor();
     }
   } else console.log("Wallet refusal not checked: sending is off on this server.");
+  assert.deepEqual(page.errors, []);
+  await page.close();
+};
+const balances = async () => {
+  const page = await open({ wallet: true });
+  // The RVK wallet balance must survive new blocks, so watch it past several refreshes.
+  await go(page, "/portfolio");
+  const rvk = page.locator(".xc-earlier");
+  await page.waitForFunction(() => /Total RVK\s+Verified/.test(document.querySelector(".xc-earlier")?.innerText ?? ""));
+  for (let second = 0; second < 25; second++) {
+    assert.doesNotMatch(await rvk.innerText(), /refresh failed/);
+    await page.waitForTimeout(1_000);
+  }
   assert.deepEqual(page.errors, []);
   await page.close();
 };
@@ -171,7 +192,7 @@ const interruption = async () => {
   const { page, header } = await jqtWallet();
   const missed = page.getByText("Your balance could not be refreshed"), input = page.locator(".preview-well input");
   await input.fill("22");
-  const reads = url => url.pathname === "/api/v2/pudge-rpc" || url.hostname === "testnet.ckb.dev";
+  const reads = url => url.pathname === "/api/v2/pudge-rpc" || ["testnet.ckb.dev", "testnet.ckbapp.dev"].includes(url.hostname);
   await page.route(reads, route => route.abort());
   await missed.waitFor({ timeout: 50_000 });
   await page.waitForTimeout(5_000);
@@ -232,6 +253,7 @@ const rejection = async () => {
 };
 // A first order-book purchase also stores CKB with the tokens. The form must say so before anyone signs.
 const firstPurchase = async () => {
+  if (!depth.askLevels) return console.log("First order book purchase not checked: BPT has no sell orders.");
   const page = await open({ wallet: true, as: process.env.BRANT_UI_NEW_BUYER });
   await ticket(page, "BPT", "Buy", "1");
   assert.match(await page.locator(".preview-ticket-details").innerText(), /Also held with your tokens[^\d]*142 CKB/);
@@ -241,6 +263,8 @@ const firstPurchase = async () => {
 const chinese = async () => {
   const page = await open();
   await go(page, "/");
+  await page.getByText("RVK / CKB", { exact: true }).first().waitFor();
+  assert.equal(await page.getByText("RVK / CKB", { exact: true }).count(), 1, "RVK is listed more than once");
   await page.locator(".brant-locale").click();
   await go(page, "/market/" + ids.BPT);
   await page.getByText("支付预算").waitFor();
@@ -248,7 +272,7 @@ const chinese = async () => {
   await page.close();
 };
 const runs = { "guest desktop": tour({}), "guest mobile light": tour({ width: 390, theme: "light" }), chinese,
-  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows, reconnect, interruption, "silent wallet": silence, "chain rejection": rejection } : {}),
+  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows, "wallet balances": balances, reconnect, interruption, "silent wallet": silence, "chain rejection": rejection } : {}),
   ...(process.env.BRANT_UI_NEW_BUYER ? { "first purchase": firstPurchase } : {}),
   ...(host ? { "community host": community } : {}) };
 // BRANT_UI_RUNS="reconnect,chinese" runs only those, for machines that cannot hold every browser at once.

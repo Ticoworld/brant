@@ -158,6 +158,15 @@ export function exchangeReviewJournal(db: DatabaseSync, rpc: FundedRpc, genesis:
         .all(genesis,owner) as Row[];
       return entries.map(status);
     },
+    /** A review can settle without this server, when its approval reached CKB another way. Record what the chain shows. */
+    settle(owner: string, txHash: string) {
+      const value = db.prepare("SELECT * FROM phase23_review WHERE genesis=? AND owner=? AND tx_hash=? AND state IN ('reviewed','expired','released') ORDER BY rowid DESC LIMIT 1")
+        .get(genesis, owner, txHash) as Row | undefined;
+      if (!value) return false;
+      if (value.state === "reviewed") reservations.releaseUnsigned(handle(value));
+      db.prepare("UPDATE phase23_review SET state='confirmed',receipt=?,signed=NULL WHERE id=?").run(txHash, value.id);
+      return true;
+    },
     async recover(owner: string) {
       const entries = db.prepare(`SELECT * FROM phase23_review WHERE genesis=? AND owner=? AND state='submitted'`)
         .all(genesis, owner) as Row[];

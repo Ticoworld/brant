@@ -1,5 +1,6 @@
 "use client";
 
+import Link from 'next/link';
 import {parseTradeAttempt} from '../../lib/v2-engine/pudge-trade-journal';
 import {NavigationHeader} from './navigation';
 import {useEffect, useRef, useState} from 'react';
@@ -20,18 +21,19 @@ import {RefreshIcon} from '../design/icons';
 import {jqtMarket} from '../../lib/v2-engine/pudge-joyid-candidate-codes.ts';
 import {jqtWritesEnabled} from '../../lib/v2-engine/jqt-wallet.ts';
 
-export default function TradePreview({marketId='pudge-xudt'}:{marketId?:string}) {
+export default function TradePreview({marketId='pudge-xudt',orderBook}:{marketId?:string;orderBook?:string}) {
   const account=useAccount();
-  return <MarketTradePreview key={marketId+':'+account.owner} marketId={marketId}/>;
+  return <MarketTradePreview key={marketId+':'+account.owner} marketId={marketId} orderBook={orderBook}/>;
 }
 
-function MarketTradePreview({marketId}:{marketId:string}) {
+function MarketTradePreview({marketId,orderBook}:{marketId:string;orderBook?:string}) {
   const [side, setSide] = useState<Side>('buy');
   const session = useMarketSession(marketId, side, true);
-  return <TradeV2 session={session} side={side} setSide={setSide} />;
+  return <TradeV2 session={session} side={side} setSide={setSide} orderBook={orderBook} />;
 }
 
-export function TradeV2({session, side, setSide}: {
+export function TradeV2({session, side, setSide, orderBook}: {
+  orderBook?: string;
   session: ReturnType<typeof useMarketSession>;
   side: Side;
   setSide: (side: Side) => void;
@@ -233,6 +235,7 @@ export function TradeV2({session, side, setSide}: {
                 <Metric label={zh ? '共享默克尔托管' : 'Held by Brant'} detail={zh ? '不含外部 L1 持有量' : 'Not counting tokens in your wallet'} value={market ? formatTokenAmount(BigInt(market.custody),market.token.decimals??0) : '—'} unit={symbol} />
                 <Metric label={zh ? '链上验证' : 'Chain check'} detail={market && <><span title={market.tip.hash}>{zh ? '区块' : 'Block'} {BigInt(market.tip.number).toLocaleString(locale)}</span><br/><time dateTime={new Date(market.refreshedAt).toISOString()}>{new Date(market.refreshedAt).toLocaleString(locale)}</time></>} value={market ? (blocked ? (zh ? '上次验证' : 'Last verified') : (zh ? '已验证' : 'Verified')) : '—'} tone={market && !blocked ? 'mint' : undefined} />
               </dl>
+              {orderBook && <p className="xc-links"><Link href={orderBook}>{zh ? `${symbol} 订单簿` : `${symbol} order book`}</Link></p>}
               <p role="status">
                 {error && <span>{market ? ' · ' : ''}{zh ? '市场刷新失败' : 'Market refresh failed'}</span>}
               </p>

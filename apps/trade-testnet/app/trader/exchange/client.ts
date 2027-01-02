@@ -25,27 +25,22 @@ export type Review={
   fees:{total:string;platform:string;community:string};point?:Point;
   accounting?:{walletInput:string;walletOutput:string;occupiedBefore:string;occupied:string;returned:string};
 };
-export type Detail={action?:string;side?:'buy'|'sell';market?:string;quantity?:string;gross?:string;released?:string;deposited?:string;symbol?:string;name?:string};
+export type Detail={action?:string;direct?:boolean;side?:'buy'|'sell';market?:string;quantity?:string;gross?:string;released?:string;deposited?:string;symbol?:string;name?:string};
 export type Status={id:string;txHash:string;state:string;message:string;receipt?:string;createdAt?:number;settledAt?:number;detail?:Detail};
 
+/** Brant itself did not answer. The wallet and CKB can still be reached without it. */
+export class BrantOffline extends Error{}
+
 export async function api<T>(input:Record<string,unknown>,signal?:AbortSignal):Promise<T>{
-  const response=await fetch('/api/exchange',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),cache:'no-store',signal});
+  const response=await fetch('/api/exchange',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),cache:'no-store',signal}).catch(error=>{
+    if(signal?.aborted)throw error;
+    throw new BrantOffline('Brant is temporarily unavailable. Try again shortly.');
+  });
   const result=await response.json().catch(()=>null);
-  if(!response.ok||!result)throw Error(result?.error||'Brant is temporarily unavailable. Try again shortly.');
+  if(!result||!response.ok&&typeof result.error!=='string')throw new BrantOffline('Brant is temporarily unavailable. Try again shortly.');
+  if(!response.ok)throw Error(result.error||'Brant is temporarily unavailable. Try again shortly.');
   return result;
 }
-/** A direct connection to a node the trader runs, used only for independent recovery. */
-export function nativeRpc(url:string){
-  return async(method:string,params:unknown[]=[])=>{
-    const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),cache:'no-store',redirect:'error'}).catch(()=>{throw Error('The local CKB node did not respond');});
-    if(!response.ok)throw Error('The local CKB node did not respond');
-    const result=await response.json();
-    if(result.error)throw Error(result.error.message);
-    return result.result;
-  };
-}
-
 export const explorer=(hash:string)=>'https://pudge.explorer.nervos.org/transaction/'+hash;
 export const brief=(hash:string)=>hash.length>24?`${hash.slice(0,10)}…${hash.slice(-8)}`:hash;
 export const pointText=(point:Point)=>`${point.txHash}:${BigInt(point.index)}`;
@@ -94,14 +89,15 @@ export function reviveMarket(raw:Json<ExchangeMarketView>){
 }
 export type MarketView=ReturnType<typeof reviveMarket>;
 
-/** Read on mount, whenever the key changes, and on an interval while the page is visible. */
-export function usePolled<T>(read:((signal:AbortSignal,first:boolean)=>Promise<T>)|undefined,key:string,interval:number){
+/** Read on mount, whenever the key or version changes, and on an interval while the page is visible.
+ * A new version reads the same thing again, so what is on screen stays until the new answer arrives. */
+export function usePolled<T>(read:((signal:AbortSignal,first:boolean)=>Promise<T>)|undefined,key:string,interval:number,version:string|number=0){
   const [state,setState]=useState<{key:string;data?:T;error:string;loading:boolean}>({key,error:'',loading:true});
   const reader=useRef(read);reader.current=read;
   const again=useRef<()=>void>(()=>{});
   const active=!!read;
   useEffect(()=>{
-    setState(value=>value.key===key?value:{key,error:'',loading:true});
+    setState(value=>value.key===key?{...value,loading:true}:{key,error:'',loading:true});
     if(!active)return;
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>|undefined,running=false,first=true;
@@ -124,15 +120,15 @@ export function usePolled<T>(read:((signal:AbortSignal,first:boolean)=>Promise<T
     void run();
     document.addEventListener('visibilitychange',visible);
     return()=>{controller.abort();clearTimeout(timer);document.removeEventListener('visibilitychange',visible);};
-  },[key,active,interval]);
+  },[key,active,interval,version]);
   const current=state.key===key;
   return {data:current?state.data:undefined,error:current?state.error:'',loading:active&&(!current||state.loading),refresh:useCallback(()=>again.current(),[])};
 }
 
 export function useMarketView(id:string,version:number){
-  return usePolled(async(signal,first)=>reviveMarket(await api<Json<ExchangeMarketView>>({action:'market',id,fresh:first&&version>0||undefined},signal)),id+':'+version,6_000);
+  return usePolled(async(signal,first)=>reviveMarket(await api<Json<ExchangeMarketView>>({action:'market',id,fresh:first&&version>0||undefined},signal)),id,6_000,version);
 }
 export function useHoldings(owner:ccc.Script|undefined,version:number){
-  return usePolled(owner&&((signal,first)=>api<Holdings>({action:'holdings',owner,fresh:first&&version>0||undefined},signal)),(owner?.hash()??'')+':'+version,15_000);
+  return usePolled(owner&&((signal,first)=>api<Holdings>({action:'holdings',owner,fresh:first&&version>0||undefined},signal)),owner?.hash()??'',15_000,version);
 }
 export const isVault=(book:ExchangeBook)=>book==='vault'||book==='vaultFee';

@@ -1,4 +1,5 @@
 import {isPinnedOmniLock} from '../../lib/v2-engine/isolated-omnilock';
+import {directNode} from '../../lib/v2-engine/direct-node.ts';
 
 const isolatedGenesis=process.env.NEXT_PUBLIC_BRANT_ISOLATED_GENESIS;
 if(isolatedGenesis&&(process.env.NODE_ENV==='production'||process.env.NEXT_PUBLIC_BRANT_ISOLATED_TEST!=='1'||!/^0x[0-9a-f]{64}$/.test(isolatedGenesis)))throw Error('Isolated client configuration is disabled');
@@ -10,16 +11,25 @@ export type RpcScript={code_hash:string;hash_type:string;args:string};
 export type RpcCell={out_point:{tx_hash:string;index:string};output:{capacity:string;lock:RpcScript;type?:RpcScript|null};output_data?:string};
 export type PudgeRead={method:string;params:unknown[]};
 
+// Wallet reads continue from public Pudge nodes while Brant's own server is down.
+const publicNode=PUDGE_GENESIS===publicGenesis?directNode(['https://testnet.ckb.dev/','https://testnet.ckbapp.dev/']).node:undefined;
+async function ask(body:PudgeRead|PudgeRead[],direct:()=>Promise<unknown>){
+  const readable=publicNode&&[body].flat().every(call=>call.method.startsWith('get_'));
+  const response=await fetch('/api/v2/pudge-rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(17000)})
+    .catch(error=>{if(!readable)throw error;return undefined;});
+  if(readable&&(!response||response.status>=500))return {ok:true,body:{result:await direct(),error:''}};
+  return {ok:response!.ok,body:await response!.json()};
+}
+
 export async function pudgeReadBatch(calls:PudgeRead[]){
-  const response=await fetch('/api/v2/pudge-rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(calls),cache:'no-store',signal:AbortSignal.timeout(17000)});
-  const body=await response.json();
-  if(!response.ok||!Array.isArray(body.result)||body.result.length!==calls.length)throw Error(body.error||'Pudge RPC batch unavailable');
+  const {ok,body}=await ask(calls,()=>Promise.all(calls.map(({method,params})=>publicNode!(method,params))));
+  if(!ok||!Array.isArray(body.result)||body.result.length!==calls.length)throw Error(body.error||'Pudge RPC batch unavailable');
   return body.result as unknown[];
 }
 
 export async function pudgeRpc<T=any>(method:string,params:unknown[]=[]):Promise<T>{
-  const response=await fetch('/api/v2/pudge-rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({method,params}),cache:'no-store',signal:AbortSignal.timeout(17000)});
-  const body=await response.json();if(!response.ok)throw Error(body.error||'Pudge RPC unavailable');return body.result as T;
+  const {ok,body}=await ask({method,params},()=>publicNode!(method,params));
+  if(!ok)throw Error(body.error||'Pudge RPC unavailable');return body.result as T;
 }
 
 export function supportedLock(script:{codeHash:string;hashType:string;args:string}){

@@ -6,7 +6,7 @@ import {CopyIcon} from '../../design/icons';
 import type {ExchangeMarket} from '../../../lib/v2-engine/exchange-catalog';
 import {api,brief,ckbText,parsePoint,pointText,usePolled,useText,type Point,type Status} from './client';
 import {useExchange,type ExchangeConfig} from './use-exchange';
-import {ActionSheet,TransactionStatus,networkRow,useAction} from './Status';
+import {ActionSheet,TransactionStatus,costRows,useAction} from './Status';
 
 type Community={registered:boolean;volume:string;activeTraders:number;claimableFees:string;refundableCapacity:string;shards:{outPoint:Point;fees:string}[];
   markets:{id:string;gross:string;curated:boolean}[];leaderboard:{trader:string;gross:string}[]};
@@ -23,19 +23,19 @@ export default function CommunityScreen({catalog,...config}:ExchangeConfig&{cata
     if(!registration&&pasted)registration=parsePoint(pasted);
     const stats=await api<Community>({action:'community',beneficiary:owner,registration,from:Date.now()-days*day,to:Date.now()+day},signal);
     return {stats,registration};
-  }:undefined,(owner??'')+days+pasted+exchange.version,30_000);
+  }:undefined,(owner??'')+days+pasted,30_000,exchange.version);
   const stats=community.data?.stats,registration=community.data?.registration,rewards=stats?BigInt(stats.claimableFees):0n;
   const link=registration&&stats?.registered&&typeof window!=='undefined'?new URL('/?ref='+encodeURIComponent(pointText(registration)),window.location.origin).href:'';
   const register=()=>action.start('register',async()=>{
     const review=await exchange.prepare({action:'operation',operation:{action:'register',shards:collectors,curated:picked}});
-    return {title:t('Create your community','创建社区'),review,confirm:t('Create community','创建社区'),rows:[
-      [t('Refundable deposit','可退还押金'),ckbText(review.deposited??review.accounting?.occupied??'0')+' CKB',true],networkRow(review,t)],
+    return {title:t('Create your community','创建社区'),review,confirm:t('Create community','创建社区'),done:t('Community created.','社区已创建。'),rows:[
+      [t('Refundable deposit','可退还押金'),ckbText(review.deposited??review.accounting?.occupied??'0')+' CKB',true],...costRows(review,exchange,t)],
       note:t('Rewards are paid to this wallet. The deposit comes back when you collect and close.','奖励将支付到此钱包。领取并关闭时押金会一并退回。')};
   });
   const collect=()=>action.start('claim',async()=>{
     const review=await exchange.prepare({action:'operation',operation:{action:'claim',shards:[]}}),fees=BigInt(review.collectorClaims??rewards);
-    return {title:t('Collect rewards','领取奖励'),review,confirm:t('Collect','领取'),rows:[
-      [t('Rewards','奖励'),ckbText(fees)+' CKB',true],[t('Deposit returned','退回押金'),ckbText(BigInt(review.released??0)-fees)+' CKB'],networkRow(review,t)],
+    return {title:t('Collect rewards','领取奖励'),review,confirm:t('Collect','领取'),done:t('Rewards collected.','奖励已领取。'),rows:[
+      [t('Rewards','奖励'),ckbText(fees)+' CKB',true],[t('Deposit returned','退回押金'),ckbText(BigInt(review.released??0)-fees)+' CKB'],...costRows(review,exchange,t)],
       note:t('This closes your community. Its link stops earning rewards.','这会关闭你的社区，其链接将不再产生奖励。')};
   });
   return <div className="launch-page">

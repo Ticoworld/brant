@@ -1,6 +1,6 @@
 "use client";
 
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {useSigner} from '@ckb-ccc/connector-react';
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
@@ -13,13 +13,17 @@ import {safeSigningError,walletDeclined} from '../../../lib/v2-engine/wallet-sig
 import {qualifyExchangeWallet} from '../../../lib/v2-engine/exchange-wallet';
 import {prepareExchangeOperation} from '../../../lib/v2-engine/exchange-operations';
 import {parseExchangeOperation} from '../../../lib/v2-engine/exchange-request';
-import {api,friendly,nativeRpc,useText,type RawTx,type Review,type Status} from './client';
+import {custodyProof} from '../../../lib/v2-engine/custody-proof';
+import {directNode,reachableNode,sendSigned} from '../../../lib/v2-engine/direct-node';
+import {api,BrantOffline,friendly,useText,type RawTx,type Review,type Status} from './client';
 
-export type ExchangeConfig={manifest:ExchangeManifest;directRpc:string;preparationOnly?:boolean};
+export type ExchangeConfig={manifest:ExchangeManifest;directRpc:string;fallbackRpc?:string;preparationOnly?:boolean};
 export type ExchangeWallet={signer:ccc.Signer;owner:ccc.Script;joyWitnessBytes?:number};
 export type Stage=''|'checking'|'wallet'|'submitting';
-type Direct={txHash:string;signed:RawTx};
-type Saved={id:string;txHash:string;signed:RawTx};
+type Direct={txHash:string;signed:RawTx;done?:string};
+type Saved={id:string;txHash:string;signed:RawTx;done?:string};
+/** A recovery is normally confirming. `missing` means no node has it, and `offline` that no node answered. */
+export type DirectPhase='confirming'|'missing'|'offline';
 /** The saved review can no longer settle. Callers prepare a new one and ask again. */
 export class StaleReview extends Error{}
 
@@ -43,13 +47,17 @@ async function neverSent(error:unknown,id:string){
   return status?.state==='reviewed'||status?.state==='expired';
 }
 
-export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig){
+export function useExchange({manifest,directRpc,fallbackRpc,preparationOnly}:ExchangeConfig){
   const connected=useSigner(),account=useAccount(),{t}=useText();
   const [wallet,setWallet]=useState<ExchangeWallet>();
   const [walletError,setWalletError]=useState('');
   const [active,setActive]=useState<Status>();
   const [saved,setSaved]=useState<Saved>();
   const [direct,setDirect]=useState<Direct>();
+  const [directPhase,setDirectPhase]=useState<DirectPhase>('confirming');
+  const nodes=useMemo(()=>fallbackRpc?[directRpc,fallbackRpc]:[directRpc],[directRpc,fallbackRpc]);
+  const chain=useMemo(()=>directNode(nodes),[nodes]);
+  const outcomes=useRef(new Map<string,string>());
   const [stage,setStage]=useState<Stage>('');
   const [version,setVersion]=useState(0);
   const [notice,setNotice]=useState('');
@@ -76,20 +84,42 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
     void api({action:'release',id}).catch(()=>{});
   },[key]);
 
+  /** What CKB shows for a signed transaction when Brant cannot say. */
+  const observe=useCallback(async(status:Status,signed?:RawTx):Promise<Status>=>{
+    const receipt=await directExchangeReceipt(chain.node,genesis,status.txHash,signed?.inputs??[]);
+    return receipt.state==='confirmed'||receipt.state==='competing-spend'?{...status,state:receipt.state,receipt:receipt.receipt}:status;
+  },[chain,genesis]);
+  /** Brant normally delivers an approval. If it is down, the same signed transaction goes straight to CKB. */
+  const deliver=useCallback(async(approval:Saved):Promise<Status>=>{
+    try{return await api<Status>({action:'submit',id:approval.id,signed:approval.signed});}
+    catch(error){
+      if(!(error instanceof BrantOffline))throw error;
+      const waiting={id:approval.id,txHash:approval.txHash,state:'submitted',message:''};
+      const seen=await observe(waiting,approval.signed);
+      if(seen.state==='submitted')await sendSigned(chain.node,approval.txHash,approval.signed);
+      return seen;
+    }
+  },[chain,observe]);
+
   // A wallet approval survives reloads. Deliver it again, then ask the chain what happened.
   useEffect(()=>{
     if(!key)return;
     let current=true;
     void(async()=>{
       const local=localStorage.getItem(directKey);
-      if(local&&current)setDirect(JSON.parse(local));
+      if(local&&current){
+        const attempt=JSON.parse(local) as Direct;
+        if(attempt.done)outcomes.current.set(attempt.txHash,attempt.done);
+        setDirect(attempt);
+      }
       const stored=localStorage.getItem(key);
       if(stored){
         const approval=JSON.parse(stored) as Saved;
         if(!current)return;
+        if(approval.done)outcomes.current.set(approval.id,approval.done);
         setSaved(approval);
         setActive({id:approval.id,txHash:approval.txHash,state:'submitted',message:''});
-        const status=await api<Status>({action:'submit',id:approval.id,signed:approval.signed}).catch(async error=>{
+        const status=await deliver(approval).catch(async error=>{
           if(current&&await neverSent(error,approval.id))forget(approval.id);
           throw error;
         });
@@ -98,7 +128,7 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
         const [attempt]=await api<Status[]>({action:'recover',owner:wallet!.owner.hash()});
         if(current&&attempt)setActive(attempt);
       }
-    })().catch(error=>{if(current)setNotice(friendly(error,t));});
+    })().catch(error=>{if(current&&!(error instanceof BrantOffline))setNotice(friendly(error,t));});
     return()=>{current=false;};
   },[key]);
 
@@ -108,12 +138,42 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
     const timer=setInterval(()=>{
       if(document.hidden||polling)return;
       polling=true;
-      void api<Status>({action:'status',id:active.id}).then(status=>{
+      void api<Status>({action:'status',id:active.id}).catch(error=>{
+        if(!(error instanceof BrantOffline))throw error;
+        return observe(active,saved?.signed);
+      }).then(status=>{
         if(current&&status.state!=='submitted'&&status.state!=='reviewed')setActive(status);
       }).catch(()=>{}).finally(()=>{polling=false;});
     },4_000);
     return()=>{current=false;clearInterval(timer);};
-  },[active]);
+  },[active,observe,saved]);
+
+  // Follow a recovery until CKB settles it. Nobody should have to press a button to learn that it worked.
+  useEffect(()=>{
+    if(!direct)return;
+    let current=true,sent=Date.now(),timer:ReturnType<typeof setTimeout>|undefined;
+    setDirectPhase('confirming');
+    const watch=async()=>{
+      try{
+        const receipt=await directExchangeReceipt(chain.node,genesis,direct.txHash,direct.signed.inputs);
+        if(!current)return;
+        if(receipt.state==='confirmed'||receipt.state==='competing-spend'){
+          localStorage.removeItem(directKey);setDirect(undefined);setNotice('');
+          setActive({id:direct.txHash,txHash:direct.txHash,state:receipt.state,receipt:receipt.receipt,message:'',detail:{direct:true}});
+          return;
+        }
+        if(receipt.state==='pending')setDirectPhase('confirming');
+        else if(Date.now()-sent>20_000){
+          // A node can drop a waiting transaction. Sending it again is free and can never spend twice.
+          setDirectPhase('missing');sent=Date.now();
+          await sendSigned(chain.node,direct.txHash,direct.signed).then(()=>{if(current)setDirectPhase('confirming');},()=>{});
+        }
+      }catch{if(current)setDirectPhase('offline');}
+      if(current)timer=setTimeout(watch,5_000);
+    };
+    timer=setTimeout(watch,1_500);
+    return()=>{current=false;clearTimeout(timer);};
+  },[direct,directKey,chain,genesis]);
 
   useEffect(()=>{
     if(!active||!key||!settled.includes(active.state))return;
@@ -150,7 +210,7 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
     throw Error(message==='Unknown signing error'?t('The wallet closed the request without approving it. Nothing was sent.','钱包未批准即关闭了请求，未发送任何交易。'):message);
   },[t]);
 
-  const approve=useCallback((review:Review)=>exclusive(async()=>{
+  const approve=useCallback((review:Review,done?:string)=>exclusive(async()=>{
     if(preparationOnly)throw Error(t('Trading is paused on this preview.','此预览站点暂停交易。'));
     if(!wallet)throw Error(t('Connect your wallet first.','请先连接钱包。'));
     setStage('checking');
@@ -160,78 +220,73 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
     setStage('wallet');
     const checked=await signFundedOrderReview(wallet.signer,raw(review),{owner:wallet.owner,genesis,feeRate:BigInt(review.feeRate)}).catch(refused);
     const signed=methods.transactionFrom(checked);
-    const approval={id:review.id,txHash:review.txHash,signed};
+    const approval:Saved={id:review.id,txHash:review.txHash,signed,done};
+    if(done)outcomes.current.set(review.id,done);
     localStorage.setItem(key,JSON.stringify(approval));
     setSaved(approval);
     setActive({id:review.id,txHash:review.txHash,state:'submitted',message:''});
     setStage('submitting');
-    const result=await api<Status>({action:'submit',id:review.id,signed}).catch(async error=>{
+    const result=await deliver(approval).catch(async error=>{
       if(await neverSent(error,review.id)){forget(review.id);throw error;}
       setNotice(friendly(error,t));
       return undefined;
     });
     if(result)setActive(result);
-  }),[exclusive,wallet,key,genesis,preparationOnly,refused,forget,t]);
+  }),[exclusive,wallet,key,genesis,preparationOnly,refused,forget,deliver,t]);
 
   const retry=useCallback(()=>exclusive(async()=>{
     if(!saved)return;
     setStage('submitting');
-    setActive(await api<Status>({action:'submit',id:saved.id,signed:saved.signed}).catch(async error=>{
+    setActive(await deliver(saved).catch(async error=>{
       if(await neverSent(error,saved.id))forget(saved.id);
       throw error;
     }));
-  }).catch(error=>setNotice(friendly(error,t))),[exclusive,saved,forget,t]);
+  }).catch(error=>setNotice(friendly(error,t))),[exclusive,saved,forget,deliver,t]);
 
-  /** Build, sign and send through the trader's own node, without this server. */
-  const prepareDirect=useCallback((operation:Record<string,unknown>,proof?:File)=>exclusive(async()=>{
+  /** Build, sign and send through a CKB node, without this server. */
+  const prepareDirect=useCallback((operation:Record<string,unknown>)=>exclusive(async()=>{
     if(!wallet)throw Error(t('Connect your wallet first.','请先连接钱包。'));
     if(pending)throw Error(t('Your last transaction is still confirming.','上一笔交易仍在确认中。'));
     setStage('checking');
-    const rpc=nativeRpc(directRpc);
-    await verifyExchangeManifest(rpc,manifest);
+    const rpc=chain.reader;
+    await verifyExchangeManifest(chain.node,manifest);
     const {review:draft,feeRate,...details}=await prepareExchangeOperation(rpc,manifest,parseExchangeOperation(operation),
-      {...wallet,walletBlocked:new Set(),collectorBlocked:new Set(),prove:proof?async()=>JSON.parse(await proof.text()):undefined});
+      {...wallet,walletBlocked:new Set(),collectorBlocked:new Set(),prove:custodyProof});
     return JSON.parse(JSON.stringify({...details,id:draft.tx.hash(),txHash:draft.tx.hash(),transaction:methods.transactionFrom(draft.tx),
       inputs:draft.inputs,walletIndex:draft.walletIndex,fee:draft.fee,feeRate},(_,value)=>typeof value==='bigint'?value.toString():value)) as Review;
-  }),[exclusive,wallet,pending,directRpc,manifest,t]);
+  }),[exclusive,wallet,pending,chain,manifest,t]);
 
-  const approveDirect=useCallback((review:Review)=>exclusive(async()=>{
+  const approveDirect=useCallback((review:Review,done?:string)=>exclusive(async()=>{
+    if(preparationOnly)throw Error(t('Trading is paused on this preview.','此预览站点暂停交易。'));
     if(!wallet)throw Error(t('Connect your wallet first.','请先连接钱包。'));
     setStage('wallet');
-    const original=wallet.signer,client=new ExchangeCkbClient(directRpc,manifest);
+    const original=wallet.signer,client=new ExchangeCkbClient(await reachableNode(nodes),manifest);
     const signer={client,type:original.type,signType:original.signType,
       getIdentity:()=>original.getIdentity(),isConnected:()=>original.isConnected(),getRecommendedAddressObj:()=>original.getRecommendedAddressObj(),
       prepareTransaction:(tx:ccc.Transaction)=>Promise.resolve(tx),signOnlyTransaction:(tx:ccc.Transaction)=>original.signOnlyTransaction(tx),
     } as unknown as ccc.Signer;
     const signed=methods.transactionFrom(await signFundedOrderReview(signer,raw(review),{owner:wallet.owner,genesis,feeRate:BigInt(review.feeRate)}).catch(refused));
     setStage('submitting');
-    const rpc=nativeRpc(directRpc);
-    await verifyExchangeManifest(rpc,manifest);
-    await rpc('estimate_cycles',[signed]);
-    const attempt={txHash:review.txHash,signed};
+    await verifyExchangeManifest(chain.node,manifest);
+    await chain.node('estimate_cycles',[signed]);
+    const attempt:Direct={txHash:review.txHash,signed,done};
+    if(done)outcomes.current.set(review.txHash,done);
     localStorage.setItem(directKey,JSON.stringify(attempt));
     setDirect(attempt);
-    if(await rpc('send_transaction',[signed,'passthrough'])!==attempt.txHash)throw Error('Unexpected recovery transaction');
-  }),[exclusive,wallet,directRpc,manifest,genesis,directKey,refused,t]);
+    // The approval is saved, so a lost connection here is retried by the watcher above.
+    await sendSigned(chain.node,attempt.txHash,signed).catch(error=>setNotice(friendly(error,t)));
+  }),[exclusive,wallet,nodes,chain,manifest,genesis,directKey,refused,preparationOnly,t]);
 
-  const checkDirect=useCallback((send:boolean)=>exclusive(async()=>{
+  const resendDirect=useCallback(()=>exclusive(async()=>{
     if(!direct)return;
-    const rpc=nativeRpc(directRpc);
-    const receipt=await directExchangeReceipt(rpc,genesis,direct.txHash,direct.signed.inputs);
-    if(receipt.state==='confirmed'||receipt.state==='competing-spend'){
-      localStorage.removeItem(directKey);setDirect(undefined);setVersion(value=>value+1);
-      setNotice(receipt.state==='confirmed'?t('Recovery confirmed on CKB.','恢复交易已在 CKB 确认。'):t('Another transaction used these funds first.','资金已被另一笔交易使用。'));
-      return;
-    }
-    if(receipt.state==='unknown'&&send){
-      await verifyExchangeManifest(rpc,manifest);
-      await rpc('estimate_cycles',[direct.signed]);
-      if(await rpc('send_transaction',[direct.signed,'passthrough'])!==direct.txHash)throw Error('Unexpected recovery transaction');
-    }
-    setNotice(t('Recovery is waiting for confirmation. Your signed transaction is saved here.','恢复交易正在等待确认，已签名的交易保存在此。'));
-  }).catch(error=>setNotice(friendly(error,t))),[exclusive,direct,directRpc,genesis,directKey,manifest,t]);
+    setStage('submitting');
+    await sendSigned(chain.node,direct.txHash,direct.signed);
+    setDirectPhase('confirming');
+  }).catch(error=>setNotice(friendly(error,t))),[exclusive,direct,chain,t]);
+  /** Offered only while no node has the transaction. The funds are still in place, so a new one can replace it. */
+  const discardDirect=useCallback(()=>{localStorage.removeItem(directKey);setDirect(undefined);setNotice('');},[directKey]);
 
   return {account,wallet,walletError,active,saved,direct,pending,stage,version,notice,setNotice,preparationOnly:!!preparationOnly,directRpc,
-    prepare,release,approve,retry,prepareDirect,approveDirect,checkDirect,dismiss:useCallback(()=>setActive(undefined),[]),manifest};
+    prepare,release,approve,retry,prepareDirect,approveDirect,resendDirect,discardDirect,directPhase,chain,nodes,outcome:active?outcomes.current.get(active.id):undefined,dismiss:useCallback(()=>setActive(undefined),[]),manifest};
 }
 export type Exchange=ReturnType<typeof useExchange>;

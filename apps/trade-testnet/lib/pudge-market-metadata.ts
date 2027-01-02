@@ -19,6 +19,9 @@ const records = [
   },
 ] as const;
 
+/** Tokens whose own launch market came before the order book. */
+export const launchedTokens: readonly string[] = records.map(record => record.identity.tokenTypeHash);
+
 export function resolvePudgeTokenMetadata(identity: MarketMetadataIdentity) {
   const normalized = {
     genesis: identity.genesis.toLowerCase(),
