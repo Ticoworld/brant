@@ -13,7 +13,7 @@ const read = async path => {
   if (!response.ok) throw Error(`${path} returned ${response.status}`);
   return Buffer.from(await response.arrayBuffer());
 };
-const moved = text => at === "/" ? text : text.replaceAll("/_next/", at + "_next/");
+const moved = text => at === "/" ? text : text.replace(/\/(_next|brand|fonts)\//g, (_, name) => `${at}${name}/`);
 const hashes = {};
 const save = async (name, body) => {
   const target = join(folder, ...name.split("/"));
@@ -30,7 +30,7 @@ if (page.split("</head>").length !== 2) throw Error("The page layout changed");
 await save("index.html", moved(page).replace("</head>", () => head));
 for (let from = 0; from < files.length; from += 8) await Promise.all(files.slice(from, from + 8).map(async path => {
   const name = decodeURIComponent(path).slice(1);
-  if (!/^_next\/static\/[\w./()[\]~@+-]+$/.test(name) || name.includes("..")) throw Error("Unexpected file " + path);
+  if (!/^(?:_next\/static|brand|fonts)\/[\w./()[\]~@+-]+$/.test(name) || name.includes("..")) throw Error("Unexpected file " + path);
   const body = await read(path);
   await save(name, /\.(?:js|css)$/.test(name) ? moved(body.toString("utf8")) : body);
 }));

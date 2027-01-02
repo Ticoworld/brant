@@ -1,6 +1,6 @@
 // Keeps the Recovery page in this browser, so it opens when Brant's server does not.
 // It answers only when the server cannot. Every other request goes to the network untouched.
-const page='/portfolio?manage=recovery',cacheName='brant-recovery-v1',files='/_next/static/';
+const page='/portfolio?manage=recovery',cacheName='brant-recovery-v1',files=['/_next/static/','/brand/','/fonts/'];
 
 async function save(){
   const fresh={cache:'no-store',credentials:'omit'};
@@ -45,5 +45,5 @@ self.addEventListener('fetch',event=>{
   const {request}=event,url=new URL(request.url);
   if(request.method!=='GET'||url.origin!==self.location.origin)return;
   if(request.mode==='navigate')event.respondWith(open(request));
-  else if(url.pathname.startsWith(files))event.respondWith(caches.match(url.pathname,{cacheName}).then(saved=>saved??fetch(request)));
+  else if(files.some(folder=>url.pathname.startsWith(folder)))event.respondWith(caches.match(url.pathname,{cacheName}).then(saved=>saved??fetch(request)));
 });

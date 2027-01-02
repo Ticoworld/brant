@@ -15,6 +15,7 @@ import { chromium } from "playwright-core";
 const [owner, manifest, part] = process.argv.slice(2);
 if (!owner || !manifest) throw Error("Pass a public Pudge address and a manifest file");
 const port = part === "copy" ? 4188 : 4187, base = `http://127.0.0.1:${port}`, page1 = "/portfolio?manage=recovery";
+const logoShown = () => [...document.querySelectorAll("header img")].some(image => image.naturalWidth);
 const folder = await mkdtemp(join(tmpdir(), "brant-offline-"));
 const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "-p", String(port)], {
   stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, BRANT_P24_PUDGE: "1", BRANT_P24_MANIFEST: manifest, BRANT_P24_JOURNAL: join(folder, "journal.sqlite"),
@@ -27,7 +28,7 @@ async function recoverFromCopy(context) {
   assert.equal((await once(saving, "exit"))[0], 0);
   server.kill();
   await once(server, "exit");
-  const types = { js: "text/javascript", css: "text/css", html: "text/html" };
+  const types = { js: "text/javascript", css: "text/css", svg: "image/svg+xml", html: "text/html" };
   const host = createServer(async (request, response) => {
     const name = decodeURIComponent(new URL(request.url, "http://copy").pathname), file = name === "/brant/v1/" ? "/index.html" : name.replace(/^\/brant\/v1/, "");
     const body = request.method === "GET" && name.startsWith("/brant/v1/") && await readFile(join(copy, ...file.split("/").filter(part => part && part !== ".."))).catch(() => undefined);
@@ -39,6 +40,7 @@ async function recoverFromCopy(context) {
   await other.goto(`http://127.0.0.1:${host.address().port}/brant/v1/`);
   await other.reload();
   await other.getByText("This is the independent copy.").waitFor();
+  await other.waitForFunction(logoShown);
   await other.waitForFunction(() => /ckt1/.test(document.querySelector("header button")?.innerText ?? ""));
   await other.getByRole("button", { name: "Max" }).click();
   await other.getByRole("button", { name: "Recover to wallet" }).click();
@@ -72,6 +74,7 @@ try {
 
   await page.goto(base + "/market/anything");
   await page.getByRole("heading", { name: "Recover without Brant" }).waitFor();
+  await page.waitForFunction(logoShown);
   console.log("PASS any Brant address opens Recovery while the server is down");
   await page.getByRole("button", { name: "Recover to wallet" }).waitFor();
   await page.getByText(/No open orders found|Holding/).first().waitFor();
