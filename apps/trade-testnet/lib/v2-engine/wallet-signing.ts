@@ -42,9 +42,26 @@ export async function waitForSubmission(send: () => Promise<string>, timeoutMs =
   }
 }
 
+/** Wallets reject with errors, strings, or plain objects that may nest the reason. Empty when nothing is readable. */
+function walletErrorText(error: unknown, depth = 0): string {
+  if (typeof error === 'string') return /^\[object \w+\]$/.test(error.trim()) ? '' : error.trim();
+  if (!error || typeof error !== 'object' || depth > 3) return '';
+  const value = error as Record<string, unknown>;
+  for (const key of ['message', 'error', 'reason', 'data', 'details', 'cause']) {
+    const text = walletErrorText(value[key], depth + 1);
+    if (text) return text;
+  }
+  return /^(4001|USER_REJECTED|ACTION_REJECTED)$/.test(String(value.code)) ? 'User rejected the request' : '';
+}
+
+export function walletDeclined(error: unknown) {
+  const value = error && typeof error === 'object' ? error as {code?: unknown} : {};
+  return String(value.code) === '4001' || /reject|denied|declined|cancel/i.test(walletErrorText(error));
+}
+
 export function safeSigningError(error: unknown) {
   const value = error && typeof error === 'object' ? error as {message?: unknown; code?: unknown} : {};
-  const rawMessage = error instanceof Error ? error.message : typeof value.message === 'string' ? value.message : typeof error === 'string' ? error : 'Unknown signing error';
+  const rawMessage = walletErrorText(error) || 'Unknown signing error';
   const containsSecretContext = /private\s*key|seed\s*phrase|mnemonic|secret\s*phrase/i.test(rawMessage);
   const message = (containsSecretContext ? '[sensitive wallet error details redacted]' : rawMessage)
     .replace(/0x[0-9a-f]{32,}/gi, '[redacted hex data]')

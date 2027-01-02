@@ -9,6 +9,7 @@ import {ExchangeCkbClient} from '../../../lib/v2-engine/exchange-client';
 import {verifyExchangeManifest,type ExchangeManifest} from '../../../lib/v2-engine/exchange-manifest';
 import {directExchangeReceipt} from '../../../lib/v2-engine/exchange-direct-receipt';
 import {signFundedOrderReview} from '../../../lib/v2-engine/funded-order-review';
+import {safeSigningError,walletDeclined} from '../../../lib/v2-engine/wallet-signing';
 import {qualifyExchangeWallet} from '../../../lib/v2-engine/exchange-wallet';
 import {prepareExchangeOperation} from '../../../lib/v2-engine/exchange-operations';
 import {parseExchangeOperation} from '../../../lib/v2-engine/exchange-request';
@@ -124,6 +125,14 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
     try{return await work();}finally{lock.current=false;setStage('');}
   },[t]);
 
+  // Nothing has been saved or sent at this point, whatever the wallet says.
+  const refused=useCallback((error:unknown):never=>{
+    if(walletDeclined(error))throw Error('User rejected the request');
+    if(error instanceof Error)throw error;
+    const {message}=safeSigningError(error);
+    throw Error(message==='Unknown signing error'?t('The wallet closed the request without approving it. Nothing was sent.','钱包未批准即关闭了请求，未发送任何交易。'):message);
+  },[t]);
+
   const approve=useCallback((review:Review)=>exclusive(async()=>{
     if(preparationOnly)throw Error(t('Trading is paused on this preview.','此预览站点暂停交易。'));
     if(!wallet)throw Error(t('Connect your wallet first.','请先连接钱包。'));
@@ -131,7 +140,7 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
     const status=await api<Status&{ready:boolean}>({action:'ready',id:review.id});
     if(!status.ready)throw new StaleReview(t('The market just moved. Check the refreshed amounts and try again.','市场价格已变化，请核对更新后的金额再试。'));
     setStage('wallet');
-    const checked=await signFundedOrderReview(wallet.signer,raw(review),{owner:wallet.owner,genesis,feeRate:BigInt(review.feeRate)});
+    const checked=await signFundedOrderReview(wallet.signer,raw(review),{owner:wallet.owner,genesis,feeRate:BigInt(review.feeRate)}).catch(refused);
     const signed=methods.transactionFrom(checked);
     const approval={id:review.id,txHash:review.txHash,signed};
     localStorage.setItem(key,JSON.stringify(approval));
@@ -143,7 +152,7 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
       return undefined;
     });
     if(result)setActive(result);
-  }),[exclusive,wallet,key,genesis,preparationOnly,t]);
+  }),[exclusive,wallet,key,genesis,preparationOnly,refused,t]);
 
   const retry=useCallback(()=>exclusive(async()=>{
     if(!saved)return;
@@ -172,7 +181,7 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
       getIdentity:()=>original.getIdentity(),isConnected:()=>original.isConnected(),getRecommendedAddressObj:()=>original.getRecommendedAddressObj(),
       prepareTransaction:(tx:ccc.Transaction)=>Promise.resolve(tx),signOnlyTransaction:(tx:ccc.Transaction)=>original.signOnlyTransaction(tx),
     } as unknown as ccc.Signer;
-    const signed=methods.transactionFrom(await signFundedOrderReview(signer,raw(review),{owner:wallet.owner,genesis,feeRate:BigInt(review.feeRate)}));
+    const signed=methods.transactionFrom(await signFundedOrderReview(signer,raw(review),{owner:wallet.owner,genesis,feeRate:BigInt(review.feeRate)}).catch(refused));
     setStage('submitting');
     const rpc=nativeRpc(directRpc);
     await verifyExchangeManifest(rpc,manifest);
@@ -181,7 +190,7 @@ export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig)
     localStorage.setItem(directKey,JSON.stringify(attempt));
     setDirect(attempt);
     if(await rpc('send_transaction',[signed,'passthrough'])!==attempt.txHash)throw Error('Unexpected recovery transaction');
-  }),[exclusive,wallet,directRpc,manifest,genesis,directKey,t]);
+  }),[exclusive,wallet,directRpc,manifest,genesis,directKey,refused,t]);
 
   const checkDirect=useCallback((send:boolean)=>exclusive(async()=>{
     if(!direct)return;

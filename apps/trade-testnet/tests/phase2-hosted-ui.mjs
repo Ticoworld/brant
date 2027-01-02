@@ -16,7 +16,7 @@ async function open({ width = 1440, theme = "dark", wallet = false, as = owner }
   await context.addInitScript(({ owner, theme, wallet }) => {
     localStorage.setItem("brant-theme", theme);
     if (!wallet) return;
-    const none = () => {}, decline = async () => { window.signRequests = (window.signRequests ?? 0) + 1; throw Error("User rejected the request"); };
+    const none = () => {}, decline = async () => { window.signRequests = (window.signRequests ?? 0) + 1; throw window.refusal ?? Error("User rejected the request"); };
     const signer = { connect: async () => {}, isConnected: async () => true, getNetwork: async () => "nervos_testnet", switchNetwork: async () => {},
       getAccount: async () => [owner], getPublicKey: async () => [{ address: owner, publicKey: "0x02" + "11".repeat(32) }],
       signMessage: decline, signTransaction: decline, on: none, removeListener: none };
@@ -101,9 +101,18 @@ const flows = async () => {
   await ticket(page, "ORCH", "Buy", "50");
   const action = page.locator(".preview-action");
   if (await action.isEnabled()) {
-    await action.click();
-    await page.getByText("You declined the request in your wallet. Nothing was sent.").waitFor();
-    assert.equal(await page.evaluate(() => window.signRequests), 1);
+    // Wallets refuse with errors or with plain objects, and some objects say nothing readable.
+    const declined = "You declined the request in your wallet. Nothing was sent.";
+    const refusals = [[undefined, declined], [{ error: { message: "User rejected" } }, declined], [{ code: 4001 }, declined],
+      [{ type: "closed" }, "The wallet closed the request without approving it. Nothing was sent."]];
+    for (const [index, [refusal, message]] of refusals.entries()) {
+      await page.evaluate(value => { window.refusal = value; }, refusal);
+      await action.click();
+      await page.waitForFunction(count => window.signRequests === count, index + 1);
+      await page.getByText(message).waitFor();
+      assert.equal(await page.getByText("[object Object]").count(), 0);
+      await page.locator(".preview-action:enabled").waitFor();
+    }
   } else console.log("Wallet refusal not checked: sending is off on this server.");
   assert.deepEqual(page.errors, []);
   await page.close();

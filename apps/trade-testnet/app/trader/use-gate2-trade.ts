@@ -5,7 +5,7 @@ import {useSigner} from '@ckb-ccc/connector-react';
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
 import {toast} from 'sonner';
-import {safeSigningError,waitForSubmission} from '../../lib/v2-engine/wallet-signing.ts';
+import {safeSigningError,waitForSubmission,walletDeclined} from '../../lib/v2-engine/wallet-signing.ts';
 import {TradeProofError,prepareLocalReview} from '../../lib/v2-engine/local-review.ts';
 import {validateLiveSingletons} from '../../lib/v2-engine/live.ts';
 import {quote} from '../../lib/v2-engine/curve.ts';
@@ -304,12 +304,11 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
           ?await signJqtReview(current,review.transaction,review.inputs,address.script,4,()=>validateReviewedInputs(review,side,quantity,quotedAmount))
           :await current.signTransaction(clone(review.transaction));}
         catch(error){
-          const walletError=error as {code?:unknown;message?:unknown}|null;
-          const message=typeof error==='string'?error:typeof walletError?.message==='string'?walletError.message:'';
-          if(String(walletError?.code)==='4001'||/reject|denied|declined|cancel/i.test(message)){
+          const {message}=safeSigningError(error);
+          if(walletDeclined(error)){
             setStatus('wallet-rejected');return;
           }
-          throw Error(message||'Wallet approval failed. Open UTXO Global and try again.');
+          throw Error(message==='Unknown signing error'?'Wallet approval failed. Open your wallet and try again.':message);
         }
         prepared.current=null;
         setStatus('verifying');

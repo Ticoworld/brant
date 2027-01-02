@@ -5,7 +5,7 @@ import {cccA} from '@ckb-ccc/core/advanced';
 import {UtxoGlobal} from '@ckb-ccc/utxo-global';
 import {prepareCodeDeployment} from '../lib/v2-engine/deployment.ts';
 import {verifyInitializationSignature} from '../lib/v2-engine/initialization-signature.ts';
-import {requestWalletTransactionSignature,safeSigningError} from '../lib/v2-engine/wallet-signing.ts';
+import {requestWalletTransactionSignature,safeSigningError,walletDeclined} from '../lib/v2-engine/wallet-signing.ts';
 const key='0x'+'00'.repeat(31)+'01',pub='0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
 const owner=ccc.Script.from({codeHash:'0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8',hashType:'type',args:ccc.hashCkbShort(pub)}),contract=ccc.Script.from({codeHash:'0x'+'ab'.repeat(32),hashType:'data1',args:'0x'});
 const secp={outPoint:{txHash:'0xf8de3bb47d055cdf460d93a2a6e1b05f7432f9777c8c474abf4eec1d4aee5d37',index:'0x0'},depType:'depGroup' as const},client=ccc.ClientPublicTestnet.open({urls:['http://127.0.0.1:1']}).value;
@@ -36,4 +36,12 @@ assert.deepEqual(safeSigningError({code:-32603,message:'Input cell unavailable'}
   code:'-32603',
   message:'Input cell unavailable',
 });
+// UTXO Global rejects with a plain object, which once reached the screen as "[object Object]".
+for(const refusal of [Error('User rejected'),'User denied',{code:4001},{error:{message:'User rejected the request'}},{data:{reason:'Request cancelled'}},{message:{message:'Rejected'}}]){
+  assert(walletDeclined(refusal),JSON.stringify(refusal));assert.doesNotMatch(safeSigningError(refusal).message,/object/i);
+}
+for(const other of [{},null,undefined,{type:'closed'},String({}),{message:'Input cell unavailable'}]){
+  assert(!walletDeclined(other));assert.doesNotMatch(safeSigningError(other).message,/\[object/);
+}
+assert.equal(safeSigningError({type:'closed'}).message,'Unknown signing error');
 console.log('CCC UTXO Global adapter checks passed with disposable provider');

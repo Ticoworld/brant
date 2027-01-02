@@ -4,7 +4,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {useSigner} from '@ckb-ccc/connector-react';
 import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
-import {safeSigningError,waitForSubmission} from '../../lib/v2-engine/wallet-signing';
+import {safeSigningError,waitForSubmission,walletDeclined} from '../../lib/v2-engine/wallet-signing';
 import {toast} from 'sonner';
 import {prepareWithdrawal} from '../../lib/v2-engine/withdrawal-review.ts';
 import {verifyInitializationSignature} from '../../lib/v2-engine/initialization-signature.ts';
@@ -130,8 +130,7 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
         try{signed=jqt?await signJqtReview(current,prepared.transaction,prepared.inputs,ccc.Script.from(prepared.inputs[2].lock),2,()=>validateFresh(prepared,current))
           :await current.signTransaction(clone(prepared.transaction));}
         catch(error){
-          const walletError=error as {code?:unknown;message?:unknown}|null;
-          if(String(walletError?.code)==='4001'||/reject|denied|declined|cancel/i.test(String(walletError?.message??error))){
+          if(walletDeclined(error)){
             const declined=label('Wallet signing was declined. Brant did not submit the withdrawal.','已拒绝签名。Brant 未提交提取交易。');
             setMessage(declined);toast.info(declined,{id:toastId});return;
           }

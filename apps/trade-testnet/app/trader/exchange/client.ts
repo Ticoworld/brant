@@ -5,6 +5,7 @@ import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
 import {useLocale} from '../../i18n-provider';
 import {formatTokenAmount} from '../../../lib/v2-engine/denomination';
+import {safeSigningError} from '../../../lib/v2-engine/wallet-signing';
 import type {ExchangeBook} from '../../../lib/v2-engine/exchange-manifest';
 import type {ExchangeMarketView,readHoldings} from '../../../lib/v2-engine/exchange-view';
 import type {BookLevel} from '../../../lib/v2-engine/exchange-route';
@@ -77,7 +78,7 @@ const messages:[RegExp,string,string][]=[
   [/Failed to fetch|NetworkError|timed out|did not respond in time/i,'Could not reach the network. Check your connection and try again.','无法连接网络，请检查后重试。'],
 ];
 export function friendly(error:unknown,t:(en:string,cn:string)=>string){
-  const text=error instanceof Error?error.message:String(error);
+  const text=error instanceof Error&&error.message?error.message:safeSigningError(error).message;
   const match=messages.find(([pattern])=>pattern.test(text));
   return match?t(match[1],match[2]):text;
 }
