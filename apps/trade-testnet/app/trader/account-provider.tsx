@@ -43,7 +43,7 @@ async function checkWallet<T>(operation:Promise<T>,description:string):Promise<T
 
 /** With Brant's server down there is nothing to reserve against, and the balance still shows. */
 const reserved=(genesis:string,owner:string)=>fundingReservations(genesis,owner).catch(error=>{
-  if(error instanceof TypeError||/HTTP 50[234]/.test(String(error)))return new Set<string>();
+  if(error instanceof TypeError||/HTTP (?:40[45]|50[234])/.test(String(error)))return new Set<string>();
   throw error;
 });
 

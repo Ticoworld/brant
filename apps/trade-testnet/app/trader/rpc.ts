@@ -17,7 +17,8 @@ async function ask(body:PudgeRead|PudgeRead[],direct:()=>Promise<unknown>){
   const readable=publicNode&&[body].flat().every(call=>call.method.startsWith('get_'));
   const response=await fetch('/api/v2/pudge-rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(17000)})
     .catch(error=>{if(!readable)throw error;return undefined;});
-  if(readable&&(!response||response.status>=500))return {ok:true,body:{result:await direct(),error:''}};
+  // 404 and 405 are what a plain web server answers when it hosts the exported Recovery page.
+  if(readable&&(!response||response.status>=500||response.status===404||response.status===405))return {ok:true,body:{result:await direct(),error:''}};
   return {ok:response!.ok,body:await response!.json()};
 }
 

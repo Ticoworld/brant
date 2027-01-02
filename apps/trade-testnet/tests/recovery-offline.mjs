@@ -23,20 +23,23 @@ const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "star
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "C:/Program Files/Google/Chrome/Application/chrome.exe" });
 /** Someone who never opened Brant can use a plain copy of the page from any web server. */
 async function recoverFromCopy(context) {
-  const copy = join(folder, "copy"), saving = spawn(process.execPath, ["scripts/export-recovery.mjs", base, copy], { stdio: "inherit" });
+  const copy = join(folder, "copy"), saving = spawn(process.execPath, ["scripts/export-recovery.mjs", base, copy, "/brant/v1/", "test"], { stdio: "inherit" });
   assert.equal((await once(saving, "exit"))[0], 0);
   server.kill();
   await once(server, "exit");
   const types = { js: "text/javascript", css: "text/css", html: "text/html" };
   const host = createServer(async (request, response) => {
-    const name = decodeURIComponent(new URL(request.url, "http://copy").pathname), file = name === "/" ? "/index.html" : name;
-    const body = await readFile(join(copy, ...file.split("/").filter(part => part && part !== ".."))).catch(() => undefined);
+    const name = decodeURIComponent(new URL(request.url, "http://copy").pathname), file = name === "/brant/v1/" ? "/index.html" : name.replace(/^\/brant\/v1/, "");
+    const body = request.method === "GET" && name.startsWith("/brant/v1/") && await readFile(join(copy, ...file.split("/").filter(part => part && part !== ".."))).catch(() => undefined);
     response.writeHead(body ? 200 : 404, { "content-type": types[file.split(".").pop()] ?? "application/octet-stream" }).end(body);
   }).listen(0, "127.0.0.1");
   await once(host, "listening");
   const other = await context.newPage();
   other.setDefaultTimeout(40_000);
-  await other.goto(`http://127.0.0.1:${host.address().port}/`);
+  await other.goto(`http://127.0.0.1:${host.address().port}/brant/v1/`);
+  await other.reload();
+  await other.getByText("This is the independent copy.").waitFor();
+  await other.waitForFunction(() => /ckt1/.test(document.querySelector("header button")?.innerText ?? ""));
   await other.getByRole("button", { name: "Max" }).click();
   await other.getByRole("button", { name: "Recover to wallet" }).click();
   await other.locator("dialog[open]").getByText("Network fee").waitFor();

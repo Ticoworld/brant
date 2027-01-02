@@ -9,7 +9,7 @@ import type {ExchangeMarket} from '../../../lib/v2-engine/exchange-catalog';
 import {amountText,brief,ckbText,friendly,isVault,parsePoint,pointText,usePolled,useText,type Review} from './client';
 import type {Exchange} from './use-exchange';
 import {costRows,type Action,type Pending,type SummaryRow} from './Status';
-import {useOfflineCopy} from './offline';
+import {independentCopy,useOfflineCopy} from './offline';
 
 /** Finds, builds, signs and sends every recovery with the wallet and a CKB node. Nothing here calls Brant's server. */
 export default function RecoveryPanel({exchange,catalog,action}:{exchange:Exchange;catalog:ExchangeMarket[];action:Action}){
@@ -35,9 +35,11 @@ export default function RecoveryPanel({exchange,catalog,action}:{exchange:Exchan
   return <section className="portfolio-surface xc-recovery" aria-labelledby="xc-recovery-title">
     <h2 id="xc-recovery-title">{t('Recover without Brant','不依赖 Brant 恢复资产')}</h2>
     <p>{t('This page finds your assets on CKB and returns them to your wallet, even if Brant’s server is down. For everyday use, Assets and Orders are quicker.','本页面直接在 CKB 上查找你的资产并退回钱包，即使 Brant 服务器停止运行也可使用。日常操作请使用“资产”和“订单”。')}</p>
-    <p className="b-banner" data-tone={offline==='ready'?'ok':'info'}>{offline==='ready'?t('This page is saved in this browser and opens even when Brant is offline.','本页面已保存在此浏览器中，Brant 离线时也能打开。')
+    <p className="b-banner" data-tone={offline==='ready'||offline==='copy'?'ok':'info'}>{offline==='copy'?t('This is the independent copy. It does not use Brant’s site at all.','这是独立副本，完全不使用 Brant 网站。')
+      :offline==='ready'?t('This page is saved in this browser and opens even when Brant is offline.','本页面已保存在此浏览器中，Brant 离线时也能打开。')
       :offline==='saving'?t('Saving this page in your browser, so it opens even when Brant is offline…','正在将本页面保存到浏览器，以便 Brant 离线时也能打开…')
       :t('This browser cannot save the page for offline use. Recovery still works while the page is open.','此浏览器无法离线保存本页面。页面打开时仍可进行恢复。')}</p>
+    {offline!=='copy'&&<p>{t('On another device, or after clearing your browser, use the independent copy. Keep this address:','更换设备或清除浏览器数据后，请使用独立副本。请保存此地址：')} <a href={independentCopy} target="_blank" rel="noreferrer">{independentCopy.replace('https://','')}</a></p>}
     {!wallet?<button type="button" className="portfolio-primary" onClick={account.connect}>{copy(locale,'connect')}</button>:<>
       <h3>{t('Your orders and vaults','你的订单与金库')}</h3>
       {waiting(orders,t('Looking for your orders on CKB…','正在 CKB 上查找你的订单…'))}

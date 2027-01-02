@@ -2,6 +2,8 @@
 
 import {useEffect,useState} from 'react';
 
+/** Published from GitHub, so it stays up whatever happens to Brant's own site. */
+export const independentCopy='https://ticoworld.github.io/brant/';
 const wait=10*60_000;
 let asked=0;
 /** Save or renew the offline Recovery page. The worker answers with whether a complete copy exists. */
@@ -11,8 +13,9 @@ async function save(){
   (registration.active??navigator.serviceWorker.controller)?.postMessage('save-recovery');
 }
 export function useOfflineCopy(){
-  const [state,setState]=useState<'saving'|'ready'|'none'>('saving');
+  const [state,setState]=useState<'saving'|'ready'|'none'|'copy'>('saving');
   useEffect(()=>{
+    if(document.querySelector('meta[name="brant-copy"]')){setState('copy');return;}
     if(!('serviceWorker' in navigator)){setState('none');return;}
     const told=(event:MessageEvent)=>{if(typeof event.data?.recovery==='boolean')setState(event.data.recovery?'ready':'none');};
     navigator.serviceWorker.addEventListener('message',told);
