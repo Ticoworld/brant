@@ -22,6 +22,15 @@ const AccountContext=createContext<AccountValue>({state:'disconnected',balanceSt
 const RESERVED_OUTPOINT=`${PUDGE_GATE2_ANCHOR.txHash.toLowerCase()}:${BigInt(PUDGE_GATE2_ANCHOR.index)}`;
 const REFRESH_MS=30_000;
 const MAX_INDEXER_LAG=6n;
+const RESTORE_MS=5_000;
+
+// When a wallet announces a change, CCC drops its React connection at once and rebuilds it a moment later.
+// The connector element keeps the old connection meanwhile, so the two can disagree.
+type Connector=HTMLElement&{signer?:unknown;signersControllerInner?:{refresh:()=>Promise<void>}};
+const connector=()=>document.querySelector('ccc-connector') as Connector|null;
+function savedConnection(){
+  try{return !!JSON.parse(localStorage.getItem('ccc-connection-info')??'{}').walletName;}catch{return false;}
+}
 
 async function checkWallet<T>(operation:Promise<T>,description:string):Promise<T>{
   let timer:ReturnType<typeof setTimeout>|undefined;
@@ -97,8 +106,19 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
     clearTimeout(connectionTimer.current);
   },[]);
   const refresh=useCallback((minimumHeight?:bigint)=>requestRefresh.current(minimumHeight),[]);
+  /** The connector still holds a wallet that React lost. Rebuild the connection instead of asking the user again. */
+  const restore=useCallback(()=>{
+    const element=connector();
+    if(!element?.signer||!element.signersControllerInner)return false;
+    finishConnection();
+    setIdentity({state:'checking',address:'',owner:'',error:''});
+    connectionTimer.current=setTimeout(()=>setIdentity({state:'connection-timeout',address:'',owner:'',error:''}),RESTORE_MS);
+    void element.signersControllerInner.refresh().catch(()=>{});
+    return true;
+  },[finishConnection]);
   const connect=useCallback(()=>{
     if(signer){open();return;}
+    if(!requested.current&&!isOpen&&restore())return;
     if(requested.current||isOpen)return;
     requested.current=true;
     setIdentity({state:'connecting',address:'',owner:'',error:''});
@@ -112,15 +132,16 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
       finishConnection();
       setIdentity({state:'connection-rejected',address:'',owner:'',error:''});
     }
-  },[signer,isOpen,open,finishConnection]);
+  },[signer,isOpen,open,finishConnection,restore]);
   useEffect(()=>{
     if(!requested.current)return;
     if(isOpen){opened.current=true;return;}
     if(opened.current&&!signer){
+      if(restore())return;
       finishConnection();
       setIdentity({state:'connection-rejected',address:'',owner:'',error:''});
     }
-  },[isOpen,signer,finishConnection]);
+  },[isOpen,signer,finishConnection,restore]);
   useEffect(()=>()=>clearTimeout(connectionTimer.current),[]);
 
   useLayoutEffect(()=>{
@@ -130,9 +151,13 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
     let retryNeeded=false;
     setBalance({...emptyBalance,state:'idle',error:''});
     if(!signer){
-      if(!requested.current)setIdentity({state:'disconnected',address:'',owner:'',error:''});
       requestRefresh.current=async()=>{};
-      return;
+      if(requested.current)return;
+      const restoring=savedConnection();
+      setIdentity({state:restoring?'checking':'disconnected',address:'',owner:'',error:''});
+      if(!restoring)return;
+      timer=setTimeout(()=>{if(!requested.current)setIdentity({state:'disconnected',address:'',owner:'',error:''});},RESTORE_MS);
+      return()=>clearTimeout(timer);
     }
     finishConnection();
     setIdentity({state:'checking',address:'',owner:'',error:''});

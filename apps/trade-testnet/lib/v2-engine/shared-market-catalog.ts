@@ -1,3 +1,4 @@
+import {withDeadline} from './exchange-chain.ts';
 import {getIsolatedOmniMarket} from './isolated-omnilock-market.ts';
 import {getJqtMarket} from './jqt-market.ts';
 import {jqtMarket} from './pudge-joyid-candidate-codes.ts';
@@ -12,13 +13,15 @@ const genesis = marketNetwork().genesis;
 export const marketHash = /^0x[0-9a-f]{64}$/;
 
 async function readRpc(method: string, params: unknown[]) {
+  const {ok, body} = await withDeadline(4000, async signal => {
   const response = await fetch(marketNetwork().endpoint, {
     method: 'POST', headers: {'Content-Type': 'application/json'}, cache: 'no-store',
     body: JSON.stringify({jsonrpc: '2.0', id: 1, method, params}),
-    signal: AbortSignal.timeout(4000),
+    signal,
   });
-  const body = await response.json();
-  if (!response.ok || body.error || !Object.hasOwn(body, 'result')) throw Error('Pudge RPC unavailable');
+  return {ok: response.ok, body: await response.json()};
+  });
+  if (!ok || body.error || !Object.hasOwn(body, 'result')) throw Error('Pudge RPC unavailable');
   return body.result;
 }
 

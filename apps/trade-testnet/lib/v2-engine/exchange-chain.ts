@@ -4,6 +4,18 @@ type Header = { number: string; hash: string };
 type IndexTip = { block_number: string; block_hash: string };
 type Transport = (calls: { method: string; params: unknown[] }[]) => Promise<({ result: unknown } | { error: string })[]>;
 
+/** Always settles. A request that stalls must not leave everyone who shares its answer waiting.
+ * AbortSignal.timeout alone is not enough: a stalled response outlived it on live Pudge. */
+export async function withDeadline<T>(ms: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => { reject(Error("Pudge is not responding. Try again in a moment.")); controller.abort(); }, ms);
+  });
+  try { return await Promise.race([work(controller.signal), late]); }
+  finally { clearTimeout(timer); }
+}
+
 /** Combine read calls issued in the same turn into one JSON-RPC request.
  * A batch is answered by one node, which also keeps its tip and index views consistent. */
 export function batchedRpc(transport: Transport, limit = 32): FundedRpc {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { batchedRpc, cachedChainReader } from "../lib/v2-engine/exchange-chain.ts";
+import { batchedRpc, cachedChainReader, withDeadline } from "../lib/v2-engine/exchange-chain.ts";
 
 const hash = (height: number, fork = "a") => "0x" + fork.repeat(8) + height.toString(16).padStart(56, "0");
 const hex = (value: number) => "0x" + value.toString(16);
@@ -67,4 +67,13 @@ const batched = batchedRpc(async group => {
 const results = await Promise.allSettled(["a", "bad", "c", "d", "send_transaction"].map(method => batched(method, [])));
 assert.deepEqual(results.map(row => row.status), ["fulfilled", "rejected", "fulfilled", "fulfilled", "fulfilled"]);
 assert.deepEqual(sent, [["send_transaction"], ["a", "bad", "c"], ["d"]]);
+// One response that never arrives must not block the readers that come after it.
+let stalled = true;
+const answers: Record<string, unknown> = { get_tip_header: { number: "0x5", hash: "0x55" }, get_indexer_tip: { block_number: "0x5", block_hash: "0x55" } };
+const reader = cachedChainReader(batchedRpc(calls => withDeadline(50, () => stalled ? new Promise(() => {}) :
+  Promise.resolve(calls.map(({ method }) => ({ result: answers[method] }))))));
+const waiting = await Promise.allSettled([reader("get_tip_header"), reader("get_indexer_tip")]);
+assert(waiting.every(row => row.status === "rejected" && /not responding/.test(String(row.reason))));
+stalled = false;
+assert.deepEqual(await reader("get_tip_header"), answers.get_tip_header);
 console.log("PASS exchange chain reader: reuse, pool reads, index lag, reorganizations and batching");

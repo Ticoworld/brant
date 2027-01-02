@@ -16,10 +16,12 @@ async function open({ width = 1440, theme = "dark", wallet = false, as = owner }
   await context.addInitScript(({ owner, theme, wallet }) => {
     localStorage.setItem("brant-theme", theme);
     if (!wallet) return;
-    const none = () => {}, decline = async () => { window.signRequests = (window.signRequests ?? 0) + 1; throw window.refusal ?? Error("User rejected the request"); };
-    const signer = { connect: async () => {}, isConnected: async () => true, getNetwork: async () => "nervos_testnet", switchNetwork: async () => {},
+    const listeners = new Set(); let slow = false;
+    const decline = async () => { window.signRequests = (window.signRequests ?? 0) + 1; throw window.refusal ?? Error("User rejected the request"); };
+    const signer = { connect: async () => {}, isConnected: async () => { if (slow) await new Promise(done => setTimeout(done, 2_000)); return true; }, getNetwork: async () => "nervos_testnet", switchNetwork: async () => {},
       getAccount: async () => [owner], getPublicKey: async () => [{ address: owner, publicKey: "0x02" + "11".repeat(32) }],
-      signMessage: decline, signTransaction: decline, on: none, removeListener: none };
+      signMessage: decline, signTransaction: decline, on: (_, listener) => listeners.add(listener), removeListener: (_, listener) => listeners.delete(listener) };
+    window.announceWalletChange = () => { slow = true; for (const listener of [...listeners]) listener(); };
     window.utxoGlobal = { ckbSigner: signer, bitcoinSigner: signer, dogeSigner: signer };
     localStorage.setItem("ccc-connection-info", JSON.stringify({ signerName: "CKB", walletName: "UTXO Global Wallet" }));
   }, { owner: as, theme, wallet });
@@ -133,6 +135,24 @@ const community = async () => {
   }
   await page.close();
 };
+// Wallets announce changes that end in the same account. The connection must come back by itself.
+const reconnect = async () => {
+  const page = await open({ wallet: true });
+  await ticket(page, "ORCH", "Buy", "20");
+  const connected = page.locator("header button").first();
+  await page.waitForFunction(() => /ckt1/.test(document.querySelector("header button")?.innerText ?? ""));
+  for (const click of [false, true]) {
+    await page.evaluate(() => window.announceWalletChange());
+    await page.waitForFunction(() => /Checking wallet/.test(document.querySelector("header button")?.innerText ?? ""));
+    if (click) await connected.click({ force: true });
+    await page.waitForFunction(() => /ckt1/.test(document.querySelector("header button")?.innerText ?? ""));
+    assert.equal(await page.getByText(/cancelled or rejected/).count(), 0);
+    assert.equal(await page.locator(".preview-well input").inputValue(), "20");
+    await page.getByText("You receive", { exact: true }).waitFor();
+  }
+  assert.deepEqual(page.errors, []);
+  await page.close();
+};
 const chinese = async () => {
   const page = await open();
   await go(page, "/");
@@ -143,9 +163,12 @@ const chinese = async () => {
   await page.close();
 };
 const runs = { "guest desktop": tour({}), "guest mobile light": tour({ width: 390, theme: "light" }), chinese,
-  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows } : {}),
+  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows, reconnect } : {}),
   ...(host ? { "community host": community } : {}) };
-const results = await Promise.allSettled(Object.entries(runs).map(async ([name, run]) => { await run(); console.log("PASS", name); }));
+// BRANT_UI_RUNS="reconnect,chinese" runs only those, for machines that cannot hold every browser at once.
+const chosen = process.env.BRANT_UI_RUNS?.split(",");
+const selected = Object.entries(runs).filter(([name]) => !chosen || chosen.includes(name));
+const results = await Promise.allSettled(selected.map(async ([name, run]) => { await run(); console.log("PASS", name); }));
 await browser.close();
-const failed = results.flatMap((result, index) => result.status === "rejected" ? [`${Object.keys(runs)[index]}: ${result.reason.message}`] : []);
+const failed = results.flatMap((result, index) => result.status === "rejected" ? [`${selected[index][0]}: ${result.reason.message}`] : []);
 if (failed.length) { console.error("FAIL", failed.join("\n")); process.exitCode = 1; }

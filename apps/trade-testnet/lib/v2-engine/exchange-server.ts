@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { dirname, isAbsolute } from "node:path";
 import { parseExchangeManifest, verifyExchangeManifest } from "./exchange-manifest.ts";
 import { exchangeReviewJournal } from "./exchange-review-journal.ts";
-import { batchedRpc, cachedChainReader } from "./exchange-chain.ts";
+import { batchedRpc, cachedChainReader, withDeadline } from "./exchange-chain.ts";
 import type { FundedRpc } from "./funded-order-recovery.ts";
 import { localRequest } from "../r7-local-request.ts";
 
@@ -19,8 +19,11 @@ const shared = globalThis as typeof globalThis & { brantPudgeRuntime?: PudgeRunt
 async function pudgeTransport(calls: { method: string; params: unknown[] }[]) {
   const single = calls.length === 1;
   const body = calls.map(({ method, params }, id) => ({ jsonrpc: "2.0", id, method, params }));
-  const query = (url: string) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(single ? body[0] : body), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15_000) });
+  const query = (url: string) => withDeadline(15_000, async signal => {
+    const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(single ? body[0] : body), cache: "no-store", redirect: "error", signal });
+    return { ok: response.ok, status: response.status, reply: response.ok ? await response.json() : undefined };
+  });
   const retry = calls.every(call => call.method !== "send_transaction");
   let response = await query(pudgeRpc).catch(error => { if (!retry) throw error; return undefined; });
   if (retry && (!response || response.status === 429 || response.status >= 500)) {
@@ -28,7 +31,7 @@ async function pudgeTransport(calls: { method: string; params: unknown[] }[]) {
     catch { throw Error("Pudge is not responding. Try again in a moment."); }
   }
   if (!response?.ok) throw Error("The configured CKB node is unavailable");
-  const reply = await response.json();
+  const { reply } = response;
   const replies = new Map((single ? [reply] : Array.isArray(reply) ? reply : []).map(row => [Number(row.id), row]));
   return calls.map((_, id) => {
     const row = replies.get(id);
