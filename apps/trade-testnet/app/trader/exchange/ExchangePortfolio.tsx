@@ -39,7 +39,7 @@ export default function ExchangePortfolio({manage,asset,earlier,...config}:Excha
       <Assets holdings={holdings.data} error={holdings.error} retry={holdings.refresh} exchange={exchange} action={action}/>
       {earlier}
     </>:tab==='maker'?<OrdersPanel exchange={exchange} holdings={holdings.data} error={holdings.error} retry={holdings.refresh} action={action} asset={asset}/>
-      :<RecoveryPanel exchange={exchange} holdings={holdings.data} action={action}/>}
+      :<RecoveryPanel exchange={exchange} holdings={holdings.data} error={holdings.error} retry={holdings.refresh} action={action}/>}
     <ActionSheet action={action} exchange={exchange}/>
   </div>;
 }

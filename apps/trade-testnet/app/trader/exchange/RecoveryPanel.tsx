@@ -10,7 +10,7 @@ import type {Exchange} from './use-exchange';
 import {networkRow,type Action,type Pending,type SummaryRow} from './Status';
 
 /** Every balance can be recovered with a wallet and any CKB node, even if this site is gone. */
-export default function RecoveryPanel({exchange,holdings,action}:{exchange:Exchange;holdings?:Holdings;action:Action}){
+export default function RecoveryPanel({exchange,holdings,error,retry,action}:{exchange:Exchange;holdings?:Holdings;error:string;retry:()=>void;action:Action}){
   const {t,locale}=useText(),{wallet,account,manifest}=exchange;
   const [proof,setProof]=useState<File>();
   const [token,setToken]=useState(''),[quantity,setQuantity]=useState('');
@@ -45,12 +45,14 @@ export default function RecoveryPanel({exchange,holdings,action}:{exchange:Excha
     <p>{t('For everyday use, close orders under Orders and vaults and move tokens to your wallet under Assets. Use this page only if Brant’s server is unavailable.','日常使用请在“订单与金库”中关闭订单，在“资产”中将代币转入钱包。仅当 Brant 服务器不可用时才需使用本页。')}</p>
     <p className="b-banner" data-tone="info">{/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])/.test(exchange.directRpc)?t('You need a CKB Pudge node running on this computer at ','需要在本机运行 CKB Pudge 节点，地址为 '):t('This page reads and sends through the CKB node at ','本页面通过以下 CKB 节点读取和发送：')}<code>{exchange.directRpc}</code></p>
     {!wallet?<button type="button" className="portfolio-primary" onClick={account.connect}>{copy(locale,'connect')}</button>:<>
+      {!holdings&&(error?<p className="b-banner" data-tone="warn" role="alert">{t('Brant could not load your orders and tokens, so they are not listed here. They are still on CKB.','Brant 无法加载你的订单和代币，因此未在此列出。它们仍在 CKB 上。')} <button type="button" className="b-btn b-btn--sm" onClick={retry}>{copy(locale,'retry')}</button></p>
+        :<p className="xc-hint" role="status">{t('Reading your orders and tokens from CKB…','正在从 CKB 读取订单和代币…')}</p>)}
       <h3>{t('Your orders and vaults','你的订单与金库')}</h3>
       {positions.length?<ul className="xc-positions">{positions.map(({entry,position})=><li key={pointText(position.outPoint)}>
         <h3>{entry.market.symbol} {isVault(position.book)?t('vault','金库'):t('order','订单')}</h3>
         <button type="button" className="b-btn b-btn--sm" disabled={!!action.busy||exchange.pending} onClick={()=>void exit(pointText(position.root),{book:position.book,type:entry.market.type,root:position.root})}>
           {action.busy===pointText(position.root)?t('Reading CKB…','正在读取 CKB…'):t('Recover directly through CKB','直接通过 CKB 恢复')}</button></li>)}</ul>
-        :<p className="xc-hint">{t('No open orders found for this wallet.','此钱包没有挂单。')}</p>}
+        :holdings&&<p className="xc-hint">{t('No open orders found for this wallet.','此钱包没有挂单。')}</p>}
       <details className="xc-more"><summary>{t('Recover an order that is not listed','恢复未列出的订单')}</summary>
         <form className="xc-form" onSubmit={event=>{event.preventDefault();let root;try{root=parsePoint(reference);}catch(error){action.setError(friendly(error,t));return;}
           const item=assets.find(row=>row.market.id===asset)??assets[0];if(item)void exit('manual',{book,type:item.market.type,root});}}>
@@ -74,7 +76,7 @@ export default function RecoveryPanel({exchange,holdings,action}:{exchange:Excha
         <button type="button" className="b-btn" onClick={()=>void save()}>{t('1. Save proof request','1. 保存证明请求')}</button>
         <label>{t('2. Proof file','2. 证明文件')}<input className="xc-input" type="file" accept=".json,application/json" onChange={event=>setProof(event.target.files?.[0])}/></label>
         <button className="b-btn b-btn--brand" disabled={!!action.busy||exchange.pending}>{t('3. Continue','3. 继续')}</button>
-      </form>:<p className="xc-hint">{t('This wallet has no tokens held in Brant.','此钱包没有存放在 Brant 内的代币。')}</p>}
+      </form>:holdings&&<p className="xc-hint">{t('This wallet has no tokens held in Brant.','此钱包没有存放在 Brant 内的代币。')}</p>}
       <h3>{t('Community rewards','社区奖励')}</h3>
       <button type="button" className="b-btn" disabled={!!action.busy||exchange.pending} onClick={()=>void action.start('claim',async()=>show(t('Recover community rewards','恢复社区奖励'),
         await exchange.prepareDirect({action:'claim',shards:[]}),[]))}>{t('Recover rewards directly through CKB','直接通过 CKB 恢复奖励')}</button>

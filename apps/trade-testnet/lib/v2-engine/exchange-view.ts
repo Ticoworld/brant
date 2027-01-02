@@ -46,7 +46,7 @@ export async function readBooks(rpc: FundedRpc, manifest: ExchangeManifest, type
           note(entry.root, entry.fills);
           levels.push({ book, side, root: entry.root, outPoint: entry.cell.outPoint as Point, position: 0, total: entry.order.total,
             remaining: entry.order.remaining, quote: entry.order.quote, maker: entry.order.maker,
-            capacity: entry.cell.capacity, tokens: fundedTokenAmount(entry.cell) });
+            capacity: entry.cell.capacity, tokens: entry.cell.type ? fundedTokenAmount(entry.cell) : 0n });
         }
         cursor = found.cursor;
       }
