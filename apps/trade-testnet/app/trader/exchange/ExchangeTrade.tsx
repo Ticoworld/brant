@@ -8,6 +8,7 @@ import {copy} from '../copy';
 import {RefreshIcon} from '../../design/icons';
 import {formatTokenAmount,parseTokenAmount,tokenScale} from '../../../lib/v2-engine/denomination';
 import {bestRoute,routeImpactBps,type TradeRoute} from '../../../lib/v2-engine/exchange-route';
+import {heldWithTokens} from '../../../lib/v2-engine/exchange-held';
 import type {ExchangeMarket} from '../../../lib/v2-engine/exchange-catalog';
 import {amountText,api,ckbText,explorer,friendly,parsePoint,useMarketView,usePolled,useText,type MarketView,type Review} from './client';
 import {StaleReview,useExchange,type ExchangeConfig} from './use-exchange';
@@ -99,7 +100,7 @@ export default function ExchangeTrade({market,...config}:ExchangeConfig&{market:
   const gross=shown?.gross?BigInt(shown.gross):route?.gross,quantity=shown?.quantity?BigInt(shown.quantity):route?.quantity;
   const tradeFee=shown?BigInt(shown.fees.total):route?.fee,networkFee=shown?BigInt(shown.fee):undefined;
   const total=gross!==undefined&&tradeFee!==undefined?(buying?gross+tradeFee+(networkFee??0n):gross-tradeFee-(networkFee??0n)):undefined;
-  const occupied=shown?.accounting?BigInt(shown.accounting.occupied)-BigInt(shown.accounting.occupiedBefore):0n;
+  const occupied=shown&&wallet?heldWithTokens(shown,wallet.owner):0n;
   const ask=data&&(data.curve&&data.curve.inventory>0n?data.price:data.ask),bid=data&&(data.curve&&data.curve.inventory<data.curve.terms.supply?data.price:data.bid);
   const sellable=held?(route&&!buying?(route.venue==='curve'?held.custody:held.wallet):held.custody>held.wallet?held.custody:held.wallet):0n;
   const owned=held?held.custody+held.wallet:0n;
@@ -171,7 +172,7 @@ export default function ExchangeTrade({market,...config}:ExchangeConfig&{market:
             <p>{t('Trade fee','交易手续费')} <strong>{tradeFee===undefined?'—':ckbText(tradeFee)+' CKB'}</strong></p>
             <p>{t('Network fee','网络费用')} <strong>{networkFee===undefined?'—':ckbText(networkFee,8)+' CKB'}</strong></p>
             {buying&&<p className="preview-total">{t('Total to pay','应付总额')} <strong>{total===undefined?'—':ckbText(total)+' CKB'}</strong></p>}
-            {buying&&occupied>0n&&<p>{t('Held with your tokens (returned when you sell)','随代币存放（卖出后退回）')} <strong>{ckbText(occupied,2)} CKB</strong></p>}
+            {buying&&occupied>0n&&<p>{t('Also held with your tokens (returned when you sell them all)','另需随代币存放（全部卖出后退回）')} <strong>{ckbText(occupied,2)} CKB</strong></p>}
           </div>
           {buying&&route&&amount>0n&&unused>amount/50n&&unused>2n*feeAllowance&&<p className="preview-note" role="status">{t(
             `Only ${amountText(quantity??0n,decimals)} ${symbol} is available at listed prices. The remaining ${ckbText(unused,2)} CKB stays in your wallet.`,

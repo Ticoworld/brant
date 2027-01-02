@@ -189,6 +189,14 @@ const silence = async () => {
   await header("ckt1");
   await page.close();
 };
+// A first order-book purchase also stores CKB with the tokens. The form must say so before anyone signs.
+const firstPurchase = async () => {
+  const page = await open({ wallet: true, as: process.env.BRANT_UI_NEW_BUYER });
+  await ticket(page, "BPT", "Buy", "1");
+  assert.match(await page.locator(".preview-ticket-details").innerText(), /Also held with your tokens[^\d]*142 CKB/);
+  await shot(page, "first-purchase");
+  await page.close();
+};
 const chinese = async () => {
   const page = await open();
   await go(page, "/");
@@ -200,6 +208,7 @@ const chinese = async () => {
 };
 const runs = { "guest desktop": tour({}), "guest mobile light": tour({ width: 390, theme: "light" }), chinese,
   ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows, reconnect, interruption, "silent wallet": silence } : {}),
+  ...(process.env.BRANT_UI_NEW_BUYER ? { "first purchase": firstPurchase } : {}),
   ...(host ? { "community host": community } : {}) };
 // BRANT_UI_RUNS="reconnect,chinese" runs only those, for machines that cannot hold every browser at once.
 const chosen = process.env.BRANT_UI_RUNS?.split(",");
