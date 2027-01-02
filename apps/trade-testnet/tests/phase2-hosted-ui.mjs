@@ -1,17 +1,17 @@
 /** Browser acceptance for the Brant product against live Pudge. Nothing is ever signed or sent.
- * Usage: node tests/phase2-hosted-ui.mjs <origin> [public Pudge address to view]
+ * Usage: node tests/phase2-hosted-ui.mjs <origin> [public Pudge address to view] [funded address of a community host]
  * With an address, the page sees a wallet for it that holds no key and declines every request. */
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright-core";
 
-const [base, owner] = process.argv.slice(2);
+const [base, owner, host] = process.argv.slice(2);
 if (!base) throw Error("Pass the Brant preview origin");
 const shots = process.env.BRANT_UI_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "C:/Program Files/Google/Chrome/Application/chrome.exe" });
 
-async function open({ width = 1440, theme = "dark", wallet = false } = {}) {
+async function open({ width = 1440, theme = "dark", wallet = false, as = owner } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
   await context.addInitScript(({ owner, theme, wallet }) => {
     localStorage.setItem("brant-theme", theme);
@@ -22,7 +22,7 @@ async function open({ width = 1440, theme = "dark", wallet = false } = {}) {
       signMessage: decline, signTransaction: decline, on: none, removeListener: none };
     window.utxoGlobal = { ckbSigner: signer, bitcoinSigner: signer, dogeSigner: signer };
     localStorage.setItem("ccc-connection-info", JSON.stringify({ signerName: "CKB", walletName: "UTXO Global Wallet" }));
-  }, { owner, theme, wallet });
+  }, { owner: as, theme, wallet });
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
   page.errors = [];
@@ -86,7 +86,10 @@ const flows = async () => {
     await at.locator("form input").nth(0).fill("Test Coin");
     await at.locator("form input").nth(1).fill("TCOIN");
   });
-  await sheet(page, "/community", "Continue");
+  // The wallet that receives the exchange's own fees cannot host a community. Pass it as the viewed address.
+  await go(page, "/community");
+  await page.getByText("it cannot run a community too").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Continue" }).count(), 0);
   // The RVK wallet balance must survive new blocks, so watch it past several refreshes.
   await go(page, "/portfolio");
   const rvk = page.locator(".xc-earlier");
@@ -105,6 +108,22 @@ const flows = async () => {
   assert.deepEqual(page.errors, []);
   await page.close();
 };
+const community = async () => {
+  const page = await open({ wallet: true, as: host });
+  await go(page, "/community");
+  await page.getByRole("button", { name: "Continue" }).first().click();
+  const review = page.locator("dialog[open]"), short = page.getByText(/not enough|free CKB/i).first();
+  await review.or(short).first().waitFor();
+  if (!await review.count()) {
+    console.log("Community review not checked. The host wallet was told:", await short.innerText());
+    await shot(page, "community-short");
+  } else {
+    assert.match(await review.innerText(), /Network fee/);
+    await review.getByRole("button", { name: "Cancel" }).click();
+    await review.waitFor({ state: "hidden" });
+  }
+  await page.close();
+};
 const chinese = async () => {
   const page = await open();
   await go(page, "/");
@@ -115,7 +134,8 @@ const chinese = async () => {
   await page.close();
 };
 const runs = { "guest desktop": tour({}), "guest mobile light": tour({ width: 390, theme: "light" }), chinese,
-  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows } : {}) };
+  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows } : {}),
+  ...(host ? { "community host": community } : {}) };
 const results = await Promise.allSettled(Object.entries(runs).map(async ([name, run]) => { await run(); console.log("PASS", name); }));
 await browser.close();
 const failed = results.flatMap((result, index) => result.status === "rejected" ? [`${Object.keys(runs)[index]}: ${result.reason.message}`] : []);
