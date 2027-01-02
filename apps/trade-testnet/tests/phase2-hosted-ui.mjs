@@ -52,6 +52,7 @@ const tour = options => async () => {
   for (const [name, path] of screens) {
     await go(page, path);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} overflows at ${options.width ?? 1440}`);
+    assert(await page.evaluate(() => [...document.querySelectorAll(".xc-tabs")].every(row => getComputedStyle(row).overflowY === "hidden")), `${name} tabs show a scrollbar`);
     assert.deepEqual(page.errors, [], name);
     await shot(page, `${options.wallet ? "wallet" : "guest"}-${options.width ?? 1440}-${name}`);
   }

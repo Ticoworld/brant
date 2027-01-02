@@ -36,7 +36,7 @@ export function CreateToken(config:ExchangeConfig){
     return {title:t(`Launch ${form.symbol}`,`发行 ${form.symbol}`),review:result,confirm:t('Launch token','发行代币'),rows:[
       [t('Fixed supply','固定供应量'),amountText(supply,decimals,8)+' '+form.symbol],[t('Price per token','单价'),form.price+' CKB'],
       [t('CKB held by the market','市场占用的 CKB'),ckbText(result.deposited??'0')+' CKB',true],networkRow(result,t)],
-      note:t('CKB needs this deposit to keep the market on chain. The supply is fixed: nobody can create more tokens later.','CKB 需要这笔押金在链上存放市场。供应量固定，之后无人可以增发。')};
+      note:t('This CKB keeps the market on chain and stays there permanently. You cannot withdraw it. The supply is fixed: nobody can create more tokens later.','这笔 CKB 用于在链上存放市场，将永久锁定且无法取回。供应量固定，之后无人可以增发。')};
   });
   return <>
     <ol className="launch-steps">{steps.map((label,index)=><li key={label} aria-current={step===index?'step':undefined} data-done={step>index}><span className="launch-step-n" aria-hidden="true">{step>index?<CheckIcon/>:index+1}</span>{label}</li>)}</ol>

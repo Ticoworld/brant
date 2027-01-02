@@ -54,6 +54,7 @@ function Assets({holdings,error,retry,exchange,action}:{holdings?:Holdings;error
   const value=(row:Asset)=>row.price===undefined?undefined:(BigInt(row.tokens)+BigInt(row.custody))*BigInt(row.price)/tokenScale(row.market.decimals);
   const total=owned.reduce((sum,row)=>sum+(value(row)??0n),BigInt(holdings.capacity)+inOrders+withTokens);
   return <>
+    {exchange.active?.state==='submitted'&&<p className="xc-hint" role="status">{t('Funds from your last transaction return when it confirms.','上一笔交易中的资金将在确认后返回。')}</p>}
     <dl className="xc-tiles">
       <div><dt>{t('Estimated total','预估总额')}</dt><dd>{ckbText(total,2)} <small>CKB</small><small className="xc-note">{t('Without RVK and JQT','不含 RVK 与 JQT')}</small></dd></div>
       <div><dt>{t('Spendable CKB','可用 CKB')}</dt><dd>{ckbText(holdings.capacity,2)} <small>CKB</small>{withTokens>0n&&<small className="xc-note">{t(`${ckbText(withTokens,2)} CKB holds your tokens`,`${ckbText(withTokens,2)} CKB 用于存放代币`)}</small>}</dd></div>

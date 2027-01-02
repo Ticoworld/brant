@@ -67,7 +67,7 @@ export default function OrdersPanel({exchange,holdings,error,retry,action,asset}
       <form className="xc-form" onSubmit={event=>{event.preventDefault();void publish();}}>
         <label>{t('Token','代币')}<select className="xc-input" value={market.id} disabled={!!editing} onChange={event=>setChosen(event.target.value)}>
           {assets.map(row=><option key={row.market.id} value={row.market.id}>{row.market.symbol} · {row.market.name}</option>)}</select>
-          <span className="xc-hint">{t('In your wallet','钱包内')} {amountText(current.tokens,decimals,4)} {symbol} · {ckbText(holdings.capacity,2)} CKB
+          <span className="xc-hint">{exchange.active?.state==='submitted'&&<>{t('Funds from your last transaction return when it confirms.','上一笔交易中的资金将在确认后返回。')}<br/></>}{t('In your wallet','钱包内')} {amountText(current.tokens,decimals,4)} {symbol} · {ckbText(holdings.capacity,2)} CKB
             {current.price!==undefined&&<> · {t('Market price','市场价')} {ckbText(current.price,8)} CKB</>}</span></label>
         {rows.map((row,index)=><fieldset key={row.id} className="xc-level"><legend>{t('Order','订单')} {index+1}</legend>
           <div className="preview-segment xc-side" data-side={row.side} role="group" aria-label={t('Side','方向')}>
