@@ -176,7 +176,7 @@ export function TradeV2({session, side, setSide}: {
             disabled={walletOpening || trade.busy || (walletReady && (!canPrepare || review === 'updating'))}
           >
             {omni&&<p className="preview-note break-all">Isolated MetaMask OmniLock (data1). Fund this address only on the isolated CKB chain. Standard CCC MetaMask uses a different CKB address. <strong>{account.address}</strong></p>}
-            {walletReady&&(trade.busy||trade.pending||trade.status==='confirmed')&&<TradeProgress status={trade.status} zh={zh} uncertain={trade.uncertain}/>}
+            {walletReady&&(trade.busy||trade.pending||(trade.status==='confirmed'&&!!marketQuery.pendingIncorporation))&&<TradeProgress status={trade.status} zh={zh} uncertain={trade.uncertain}/>}
             {issue && <p role="alert" className="preview-note">{jqt&&account.state==='unsupported'
               ? (zh?'此 Pudge 市场支持 JoyID 测试网主密钥或 UTXO Global CKB 账户。':'Use JoyID Testnet, UTXO Global CKB or a MetaMask EVM account on Pudge.')
               : copy(locale, issue)}</p>}
@@ -209,6 +209,7 @@ export function TradeV2({session, side, setSide}: {
               {zh?'已拒绝签名。Brant 未提交交易。':'Wallet signing was declined. Brant did not submit the trade.'}
             </p>}
             {trackedHash&&<p className="preview-note break-all">
+              {!trade.pending&&<>{zh?'上一笔交易已确认：':'Last trade confirmed: '}</>}
               {omni?<code>{trackedHash}</code>:<a href={`https://pudge.explorer.nervos.org/transaction/${trackedHash}`} target="_blank" rel="noreferrer">{trackedHash}</a>}
             </p>}
             {trade.uncertain && <p role="status" className="preview-note">{zh?'先核对已记录的交易，再尝试重新下单。':'Check the recorded transaction before placing another order.'}</p>}

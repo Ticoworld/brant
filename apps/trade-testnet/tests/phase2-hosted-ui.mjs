@@ -19,7 +19,7 @@ async function open({ width = 1440, theme = "dark", wallet = false, as = owner }
     const listeners = new Set(); let slow = false;
     const decline = async () => { window.signRequests = (window.signRequests ?? 0) + 1; throw window.refusal ?? Error("User rejected the request"); };
     const signer = { connect: async () => {}, isConnected: async () => { if (sessionStorage.wakeAt && Date.now() < Number(sessionStorage.wakeAt)) return false; if (slow) await new Promise(done => setTimeout(done, 2_000)); return true; }, getNetwork: async () => "nervos_testnet", switchNetwork: async () => {},
-      getAccount: async () => [owner], getPublicKey: async () => [{ address: owner, publicKey: "0x02" + "11".repeat(32) }],
+      getAccount: async () => { if (window.walletDown) throw Error("Wallet is not answering"); return [owner]; }, getPublicKey: async () => [{ address: owner, publicKey: "0x02" + "11".repeat(32) }],
       signMessage: decline, signTransaction: decline, on: (_, listener) => listeners.add(listener), removeListener: (_, listener) => listeners.delete(listener) };
     window.announceWalletChange = () => { slow = true; for (const listener of [...listeners]) listener(); };
     window.utxoGlobal = { ckbSigner: signer, bitcoinSigner: signer, dogeSigner: signer };
@@ -157,6 +157,37 @@ const reconnect = async () => {
   assert.deepEqual(page.errors, []);
   await page.close();
 };
+// A failed background check must not drop a verified wallet or clear the trade form. A silent wallet must still disconnect.
+const jqtWallet = async () => {
+  const page = await open({ wallet: true });
+  const header = text => page.waitForFunction(value => new RegExp(value).test(document.querySelector("header button")?.innerText ?? ""), text, { timeout: 50_000 });
+  await go(page, "/market/0x6679ff1b9535968829a51acec3a30e3905afbe12c1126af09c10ab0593f75513");
+  await header("ckt1");
+  return { page, header };
+};
+const interruption = async () => {
+  const { page, header } = await jqtWallet();
+  const missed = page.getByText("Your balance could not be refreshed"), input = page.locator(".preview-well input");
+  await input.fill("22");
+  const reads = url => url.pathname === "/api/v2/pudge-rpc" || url.hostname === "testnet.ckb.dev";
+  await page.route(reads, route => route.abort());
+  await missed.waitFor({ timeout: 50_000 });
+  await page.waitForTimeout(5_000);
+  await header("ckt1");
+  assert.equal(await input.inputValue(), "22");
+  await page.unroute(reads);
+  await missed.waitFor({ state: "hidden" });
+  await header("ckt1");
+  await page.close();
+};
+const silence = async () => {
+  const { page, header } = await jqtWallet();
+  await page.evaluate(() => { window.walletDown = true; });
+  await header("Connect Wallet");
+  await page.evaluate(() => { window.walletDown = false; });
+  await header("ckt1");
+  await page.close();
+};
 const chinese = async () => {
   const page = await open();
   await go(page, "/");
@@ -167,7 +198,7 @@ const chinese = async () => {
   await page.close();
 };
 const runs = { "guest desktop": tour({}), "guest mobile light": tour({ width: 390, theme: "light" }), chinese,
-  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows, reconnect } : {}),
+  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows, reconnect, interruption, "silent wallet": silence } : {}),
   ...(host ? { "community host": community } : {}) };
 // BRANT_UI_RUNS="reconnect,chinese" runs only those, for machines that cannot hold every browser at once.
 const chosen = process.env.BRANT_UI_RUNS?.split(",");

@@ -147,7 +147,7 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
   useLayoutEffect(()=>{
     let current=true,lastFinished=0,queued:Promise<void>|undefined;
     let timer:ReturnType<typeof setTimeout>|undefined;
-    let verifiedOwner='',minimumHeight=0n,retryDelay=2000;
+    let verifiedOwner='',minimumHeight=0n,retryDelay=2000,walletMisses=0;
     let retryNeeded=false;
     setBalance({...emptyBalance,state:'idle',error:''});
     if(!signer){
@@ -167,7 +167,7 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
     setIdentity({state:'checking',address:'',owner:'',error:''});
     const update=async(manual:boolean)=>{
       if(!current||(!manual&&document.hidden))return;
-      let identityVerified=false;
+      let identityVerified=false,readOwner='';
       setBalance(previous=>({...previous,state:'refreshing',error:''}));
       try{
         if(!await checkWallet(signer.isConnected(),'checking the connection')){
@@ -176,8 +176,10 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
           if(current)setBalance({...emptyBalance,state:'idle',error:''});
           return;
         }
-        const [account,genesis,rpcGenesis]=await Promise.all([
-          checkWallet(signer.getRecommendedAddressObj(),'reading the account'),checkWallet(signer.client.getHeaderByNumber(0),'checking the network'),pudgeRpc<string>('get_block_hash',['0x0']),
+        const account=await checkWallet(signer.getRecommendedAddressObj(),'reading the account');
+        readOwner=account.script.hash();
+        const [genesis,rpcGenesis]=await Promise.all([
+          checkWallet(signer.client.getHeaderByNumber(0),'checking the network'),pudgeRpc<string>('get_block_hash',['0x0']),
         ]);
         if(!current)return;
         const script=account.script,owner=script.hash(),address=account.toString();
@@ -192,7 +194,7 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
           setBalance({...emptyBalance,state:'idle',error:''});
           return;
         }
-        identityVerified=true;
+        identityVerified=true;walletMisses=0;
         const result=await readBalance(script,minimumHeight);
         if(!current)return;
         const connected=await checkWallet(signer.isConnected(),'rechecking the connection');
@@ -212,7 +214,13 @@ export default function AccountProvider({children}:{children:React.ReactNode}){
         const error=cause instanceof Error?cause.message:'Wallet verification failed';
         retryNeeded=true;
         if(!identityVerified){
-          verifiedOwner='';
+          // One missed answer does not disconnect a verified wallet. Every signature checks the account and network again.
+          const sameWallet=readOwner?readOwner===verifiedOwner:++walletMisses<2;
+          if(verifiedOwner&&sameWallet){
+            setBalance(previous=>({...previous,state:'error',error:'Your balance could not be refreshed. Trying again.'}));
+            return;
+          }
+          walletMisses=0;verifiedOwner='';
           setIdentity({state:'error',address:'',owner:'',error});
           setBalance({...emptyBalance,state:'error',error});
           return;

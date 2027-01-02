@@ -6,7 +6,7 @@ export function assertWalletFundingAvailable(storage:Pick<Storage,'length'|'key'
     const key=storage.key(index);if(!key)continue;
     for(const prefix of prefixes){
       const suffix=key.slice(prefix.length);
-      if(key.startsWith(prefix)&&(suffix===''||/^:0x[0-9a-f]{64}$/.test(suffix))&&storage.getItem(key)!==null)throw Error('A wallet transaction requires reconciliation before spending funding');
+      if(key.startsWith(prefix)&&(suffix===''||/^:0x[0-9a-f]{64}$/.test(suffix))&&storage.getItem(key)!==null)throw Error('Your last transaction is still confirming. Your balance will update when it settles.');
     }
   }
 }

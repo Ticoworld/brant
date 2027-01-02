@@ -76,7 +76,7 @@ try{
  reservationFail=false;
  await page.evaluate(({genesis,owner})=>localStorage.setItem(`brant-consolidation-v1:${genesis}:${owner}`,'{}'),{genesis,owner:locks[1].hash()});
  await page.clock.fastForward(31000);
- await page.getByText('A wallet transaction requires reconciliation before spending funding').waitFor();
+ await page.getByText('Your last transaction is still confirming').waitFor();
  assert.equal(await balance('Maximum single-Cell Buy budget').getByText('139 CKB',{exact:true}).count(),0);
  await page.evaluate(({genesis,owner})=>localStorage.removeItem(`brant-consolidation-v1:${genesis}:${owner}`),{genesis,owner:locks[1].hash()});
  wrong=true;await page.clock.fastForward(31000);
