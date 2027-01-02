@@ -6,7 +6,7 @@ One session on the hosted site, used the way a customer uses it. Pudge Testnet o
 
 Use only this site. Do not use `brant-jqt-web` during the session: it runs the earlier release, which cannot see trades pending elsewhere.
 
-**Status: steps 1 to 12 PASSED on 2027-01-02.** Transactions are in [current state](CURRENT_STATE.md). Step 10 first failed on the order contract defect recorded there, and passed once the corrected contracts were live. Every later row is UNIMPLEMENTED as real-wallet evidence until a canonical transaction is recorded.
+**Status: steps 1 to 13 PASSED on 2027-01-02.** Transactions are in [current state](CURRENT_STATE.md). Step 10 first failed on the order contract defect recorded there, and passed once the corrected contracts were live. Every later row is UNIMPLEMENTED as real-wallet evidence until a canonical transaction is recorded.
 
 ## Before starting
 
