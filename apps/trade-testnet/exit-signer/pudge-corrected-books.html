@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' https://testnet.ckb.dev; base-uri 'none'">
+<title>Brant corrected order contracts</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#101417;color:#f2f5f4}
+main{max-width:48rem;margin:3rem auto;padding:0 1rem}
+dd,li{margin:0 0 1rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+button{margin:.5rem .5rem .5rem 0;min-height:44px;border:0;border-radius:.5rem;padding:0 1rem;background:#6cddb5;color:#0b0e0e;font:inherit}
+button:disabled{opacity:.45}
+</style>
+<main>
+<h1>Publish the corrected order contracts</h1>
+<p>This publishes Brant's four order contracts with the token type corrected. Your main wallet pays, and the change comes back to it. The CKB is held with the contracts and can be released later. Nothing is sent until you approve it in your wallet.</p>
+<dl id="review"></dl>
+<details>
+  <summary>Show each contract and the published one it replaces</summary>
+  <ul id="code-cells"></ul>
+</details>
+<button id="connect" disabled>Connect UTXO Global</button>
+<button id="sign" disabled>Review and sign in UTXO Global</button>
+<p id="status" role="status">Checking the approved transaction…</p>
+</main>
+<script src="./signer.js" defer></script>
+</html>

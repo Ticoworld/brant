@@ -29,7 +29,7 @@ async function setup(){
   const details=document.querySelector('#review')!;
   for(const [label,value] of [
     ['Network','Pudge Testnet'],['Approved hash',review.hash],['Funding account',review.funder],
-    ...(contractVault ? [['Contract Vault',review.custodyAddress],['Contracts to copy',String(review.codeCells.length)]] : []),
+    ...(contractVault ? [['Contract Vault',review.custodyAddress],[review.contractsLabel??'Contracts to copy',String(review.codeCells.length)]] : []),
     [initialization?'Market and custody capacity':'Code capacity',ccc.fixedPointToString(BigInt(review.codeCapacity))+' CKB'],
     ['Network fee',ccc.fixedPointToString(BigInt(review.fee))+' CKB'],
     ['Returned change',ccc.fixedPointToString(BigInt(review.change))+' CKB'],
