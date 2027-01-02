@@ -28,7 +28,8 @@ function timelineWhitespace(bars: PriceBar[], frame: Timeframe): WhitespaceData<
   return points;
 }
 
-export type ObservedExecution = {timestampMs:string;gross:string;amount:string};
+export type ObservedExecution = {timestampMs:string;gross:string;amount:string;side?:'buy'|'sell';txHash?:string};
+export type ObservedMarket = {symbol:string;decimals:number;executions:readonly ObservedExecution[]};
 
 function observedSeries(rows:readonly ObservedExecution[],decimals:number,frame:Timeframe){
   const bars:PriceBar[]=[];
@@ -39,19 +40,20 @@ function observedSeries(rows:readonly ObservedExecution[],decimals:number,frame:
     const time=Math.floor(Number(row.timestampMs)/1000/interval)*interval;
     if(!Number.isFinite(time)||time<=0)continue;
     const price=gross*scale/amount;
-    const last=bars.at(-1);
+    const last=bars.at(-1), buys=row.side==='buy'?1:0, sells=row.side==='sell'?1:0;
     if(last?.time===time){
+      last.buys+=buys;last.sells+=sells;
       last.close=price;last.volume+=gross;last.quantity+=amount;
       if(price>last.high)last.high=price;
       if(price<last.low)last.low=price;
-    }else bars.push({time,open:price,high:price,low:price,close:price,volume:gross,quantity:amount,buys:0,sells:0});
+    }else bars.push({time,open:price,high:price,low:price,close:price,volume:gross,quantity:amount,buys,sells});
   }
   return bars.length?{bars,latest:bars.at(-1)!.close}:null;
 }
 
 export default function PreviewChart({market, zh, loading, stale, observed}: {
   market: MarketData | null; zh: boolean; loading: boolean; stale: boolean;
-  observed?:{symbol:string;decimals:number;executions:readonly ObservedExecution[]};
+  observed?:ObservedMarket;
 }) {
   const [frame, setFrame] = useState<Timeframe>('4h');
   const [hover, setHover] = useState<PriceBar | null>(null);
@@ -150,14 +152,14 @@ export default function PreviewChart({market, zh, loading, stale, observed}: {
         <div className="preview-candle-readout" aria-label={zh ? '蜡烛图数据' : 'Candle details'}>
           <span>{utc.format(active.time * 1000)} UTC</span>
           <span>{zh ? '开' : 'O'} <b>{formatCkb(active.open)}</b> · {zh ? '高' : 'H'} <b>{formatCkb(active.high)}</b> · {zh ? '低' : 'L'} <b>{formatCkb(active.low)}</b> · {zh ? '收' : 'C'} <b>{formatCkb(active.close)}</b> CKB/{symbol}</span>
-          <span>{zh ? '成交量' : 'Volume'} <b>{formatCkb(active.volume)} CKB</b> · {!observed&&<>{active.buys} {zh ? '笔买入' : 'Buy'} / {active.sells} {zh ? '笔卖出' : 'Sell'} · </>}{formatTokenAmount(active.quantity,decimals)} {symbol}</span>
+          <span>{zh ? '成交量' : 'Volume'} <b>{formatCkb(active.volume)} CKB</b> · {active.buys+active.sells>0&&<>{active.buys} {zh ? '笔买入' : 'Buy'} / {active.sells} {zh ? '笔卖出' : 'Sell'} · </>}{formatTokenAmount(active.quantity,decimals)} {symbol}</span>
         </div>
         <div className="preview-plot-wrap">
-          {series.latest !== null && <span className="preview-current-price">{stale||observed ? (zh ? '上次验证' : 'Last verified') : (zh ? '当前' : 'Current')} · {formatCkb(series.latest)} CKB/{symbol}</span>}
+          {series.latest !== null && <span className="preview-current-price">{observed ? (zh ? '最近成交' : 'Last trade') : stale ? (zh ? '上次验证' : 'Last verified') : (zh ? '当前' : 'Current')} · {formatCkb(series.latest)} CKB/{symbol}</span>}
           
           <div ref={plot} className="preview-plot" role="img" aria-label={zh ? '价格蜡烛图和成交量' : 'Price candles and volume'} aria-describedby="preview-price-basis"/>
         </div>
-      </> : <div className="preview-plot preview-empty" role="status">{loading ? (zh ? '正在验证市场…' : 'Verifying market…') : (zh ? '已验证价格历史暂不可用' : 'Verified price history unavailable')}</div>}
+      </> : <div className="preview-plot preview-empty" role="status">{loading ? (zh ? '正在验证市场…' : 'Verifying market…') : observed&&!stale ? <span className="preview-empty-copy"><strong>{zh?'暂无成交':'No trades yet'}</strong>{zh?'首笔确认的成交会显示在这里。':'The chart starts with the first confirmed trade.'}</span> : (zh ? '已验证价格历史暂不可用' : 'Verified price history unavailable')}</div>}
       <footer>
         <span>{series && series.bars.length <= 3 ? (zh ? '成交较少，空白周期无蜡烛 · 成交量以 CKB 计' : 'Sparse history · blank intervals have no candles · Volume in CKB') : (zh ? '成交量 · CKB · UTC' : 'Volume · CKB · UTC')}</span>
         <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">Lightweight Charts™ by TradingView</a>
@@ -166,10 +168,13 @@ export default function PreviewChart({market, zh, loading, stale, observed}: {
   );
 }
 
-export function RecentTrades({market, zh}: {market: MarketData | null; zh: boolean}) {
-  const symbol = market?.token.symbol ?? 'Token';
+export function RecentTrades({market, zh, observed, loading}: {market: MarketData | null; zh: boolean; observed?: ObservedMarket; loading?: boolean}) {
+  const symbol = observed?.symbol ?? market?.token.symbol ?? 'Token';
+  const decimals = observed?.decimals ?? market?.token.decimals ?? 0;
   const locale = zh ? 'zh-CN' : 'en';
-  const rows = market?.historyState === 'verified' ? market.history.filter(event => event.status === 'confirmed').slice(-6).reverse() : [];
+  const rows = observed ? observed.executions.slice(-6).reverse().map((row,index)=>({hash:row.txHash??'',side:row.side,quantity:row.amount,
+    amountShannons:row.gross,timestampMs:row.timestampMs,key:(row.txHash??'')+index}))
+    : market?.historyState === 'verified' ? market.history.filter(event => event.status === 'confirmed').slice(-6).reverse().map(event=>({...event,key:executionKey(event)})) : [];
   return <section className="preview-card preview-recent" aria-labelledby="preview-recent-title">
     <div className="preview-card-heading">
       <h2 id="preview-recent-title">{zh ? '最近成交' : 'Recent trades'}</h2>
@@ -179,19 +184,19 @@ export function RecentTrades({market, zh}: {market: MarketData | null; zh: boole
       <thead><tr>{(zh ? ['时间','方向','数量','金额','成交均价','交易'] : ['Time','Side','Quantity','Amount','Average price','Transaction']).map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
       <tbody role="rowgroup">{rows.map(event => {
         const date = new Date(Number(event.timestampMs));
-        return <tr role="row" key={executionKey(event)}>
+        return <tr role="row" key={event.key}>
           <td role="cell"><time dateTime={date.toISOString()}>{date.toLocaleString(locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time></td>
-          <td role="cell" data-tone={event.side === 'buy' ? 'mint' : 'sell'}>{event.side === 'buy' ? (zh ? '买入' : 'Buy') : (zh ? '卖出' : 'Sell')}</td>
-          <td role="cell">{formatTokenAmount(BigInt(event.quantity),market?.token.decimals??0)} {symbol}</td>
+          <td role="cell" data-tone={event.side && (event.side === 'buy' ? 'mint' : 'sell')}>{!event.side ? '—' : event.side === 'buy' ? (zh ? '买入' : 'Buy') : (zh ? '卖出' : 'Sell')}</td>
+          <td role="cell">{formatTokenAmount(BigInt(event.quantity),decimals)} {symbol}</td>
           <td role="cell">{formatCkb(event.amountShannons)} CKB</td>
-          <td role="cell">{averagePrice(event,market?.token.decimals??0).toLocaleString(locale,{maximumFractionDigits:8})} CKB/{symbol}</td>
-          <td role="cell"><a aria-label={(zh ? '交易浏览器 ' : 'Transaction explorer ') + executionKey(event)} href={'https://pudge.explorer.nervos.org/transaction/' + event.hash} target="_blank" rel="noreferrer"><ExternalIcon/></a></td>
+          <td role="cell">{averagePrice(event,decimals).toLocaleString(locale,{maximumFractionDigits:8})} CKB/{symbol}</td>
+          <td role="cell"><a aria-label={(zh ? '交易浏览器 ' : 'Transaction explorer ') + event.key} href={'https://pudge.explorer.nervos.org/transaction/' + event.hash} target="_blank" rel="noreferrer"><ExternalIcon/></a></td>
         </tr>;
       })}</tbody>
-    </table> : <p className="preview-chart-caption">{zh ? '暂无已验证成交记录' : 'Verified trades unavailable'}</p>}
+    </table> : <p className="preview-chart-caption">{observed ? (loading ? (zh?'正在加载成交…':'Loading trades…') : (zh?'暂无成交':'No trades yet')) : (zh ? '暂无已验证成交记录' : 'Verified trades unavailable')}</p>}
   </section>;
 }
 
-function averagePrice(event: TradeEvent, decimals: number) {
+function averagePrice(event: Pick<TradeEvent,'amountShannons'|'quantity'>, decimals: number) {
   return ckb(BigInt(event.amountShannons)) * Number(tokenScale(decimals)) / Number(event.quantity);
 }

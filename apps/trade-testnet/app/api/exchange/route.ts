@@ -4,7 +4,9 @@ import { allowExchangeRequest, openExchange, withExchangeJournal } from "../../.
 import { discoverFundedDepth } from "../../../lib/v2-engine/funded-order-recovery";
 import { discoverMakerVaultDepth } from "../../../lib/v2-engine/maker-vault";
 import { exchangeToken, prepareExchangeSweep } from "../../../lib/v2-engine/exchange-sweep";
-import { exchangeCatalog, exchangeMarketIdentity } from "../../../lib/v2-engine/exchange-catalog";
+import { featuredMarkets } from "../../../lib/v2-engine/exchange-warmup";
+import { marketView, readHoldings, readMarket, readWalletTokens } from "../../../lib/v2-engine/exchange-view";
+import { exchangeCatalog, exchangeMarketIdentity, type ExchangeMarket } from "../../../lib/v2-engine/exchange-catalog";
 import { prepareExchangeOperation, recoverExchangeLaunch } from "../../../lib/v2-engine/exchange-operations";
 import { exchangeBook as book, exchangeHash, exchangeQuantity as quantity, exchangeSide as side, parseExchangeOperation } from "../../../lib/v2-engine/exchange-request";
 import { localExchangeProof } from "../../../lib/v2-engine/exchange-prover";
@@ -15,6 +17,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const enabled = allowExchangeRequest;
+const reviewSession = (value: unknown) => {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !/^[0-9a-f-]{36}$/.test(value)) throw Error("Invalid trading session");
+  return value;
+};
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data, (_, value) =>
   typeof value === "bigint" ? value.toString() : value), { status, headers: {
   "Content-Type": "application/json", "Cache-Control": "no-store",
@@ -42,12 +49,7 @@ export async function POST(request: Request) {
       return json(await withExchangeJournal<unknown>(exchange, (_, db) => {
         const catalog = exchangeCatalog(db, rpc, manifest);
         if (body.action === "catalog") return (async () => {
-          if (manifest.chain === "ckb_testnet" && process.env.BRANT_P24_FEATURED_MARKETS) {
-            const featured = JSON.parse(process.env.BRANT_P24_FEATURED_MARKETS);
-            for (const item of featured) {
-              await catalog.seed({ source: exchangeOutPoint(item.source), label: exchangeMarketIdentity(item), launch: item.launch === true });
-            }
-          }
+          await featuredMarkets(catalog, manifest.chain);
           return catalog.list();
         })();
         if (body.action === "import") return catalog.import(exchangeOutPoint(body.source), exchangeMarketIdentity(body));
@@ -55,6 +57,35 @@ export async function POST(request: Request) {
         if (!Number.isSafeInteger(body.from) || !Number.isSafeInteger(body.to) || body.to <= body.from) throw Error("Choose a valid campaign window");
         return catalog.community(body.beneficiary === undefined ? undefined : exchangeHash(body.beneficiary), body.from, body.to,
           body.registration === undefined ? undefined : exchangeOutPoint(body.registration));
+      }));
+    }
+    if (body.action === "market" || body.action === "markets" || body.action === "holdings") {
+      return json(await withExchangeJournal<unknown>(exchange, async (journal, db) => {
+        const catalog = exchangeCatalog(db, rpc, manifest);
+        await featuredMarkets(catalog, manifest.chain);
+        // A refresh can outlive this request, so it opens its own database handle.
+        const view = (market: ExchangeMarket, fresh = false) => marketView(manifest.genesis + market.id, () =>
+          withExchangeJournal(exchange, (_, own) => readMarket(rpc, manifest, own, market)), fresh);
+        if (body.action === "market") {
+          const market = catalog.get(exchangeHash(body.id));
+          if (!market) throw Error("This market is not listed");
+          return view(market, body.fresh === true);
+        }
+        const markets = await catalog.list();
+        if (body.action === "holdings") {
+          const owner = ccc.Script.from(body.owner);
+          return readHoldings(rpc, manifest, markets, owner, journal.submittedPoints(owner.hash()), market => view(market));
+        }
+        return Promise.all(markets.map(market => view(market).then(({ asks, bids, executions, ...summary }) =>
+          ({ ...summary, askLevels: asks.length, bidLevels: bids.length, lastTradeAt: executions.at(-1)?.timestampMs }),
+        error => ({ market, error: error instanceof Error ? error.message : "Market unavailable" }))));
+      }));
+    }
+    if (body.action === "walletTokens") {
+      const held = await readWalletTokens(rpc, manifest, ccc.Script.from(body.owner));
+      return json(await withExchangeJournal(exchange, async (_, db) => {
+        const catalog = exchangeCatalog(db, rpc, manifest);
+        return held.map(token => ({ ...token, listed: catalog.get(token.id)?.symbol }));
       }));
     }
     if (body.action === "launchState") {
@@ -71,7 +102,7 @@ export async function POST(request: Request) {
       return json(await withExchangeJournal(exchange, async journal => {
         let capacity = 0n, tokens = 0n;
         for await (const cell of discoverExchangeFunding(rpc, { genesis: manifest.genesis, owner, asset,
-          blocked: journal.walletPoints(owner.hash()) })) {
+          blocked: journal.submittedPoints(owner.hash()),protectedCodes:manifest.codes })) {
           if (cell.type) tokens += fundedTokenAmount(cell);
           else capacity += cell.capacity;
         }
@@ -83,10 +114,20 @@ export async function POST(request: Request) {
       const label = operation.action === "launch" ? exchangeMarketIdentity(body.label) : undefined;
       const owner = ccc.Script.from(body.owner);
       return json(await withExchangeJournal(exchange, async (journal, db) => {
+        const session = reviewSession(body.session);
+        const holds = session ? journal.collectorHolds(owner.hash(), session) : undefined;
         const reviewed = await prepareExchangeOperation(rpc, manifest, operation, { owner, joyWitnessBytes: body.joyWitnessBytes,
-          walletBlocked: journal.walletPoints(owner.hash()), collectorBlocked: journal.busyShards(), prove: localExchangeProof });
+          walletBlocked: journal.walletPoints(owner.hash(), session), walletHeld: session ? journal.submittedPoints(owner.hash()) : undefined,
+          collectorBlocked: holds?.submitted ?? journal.busyShards(), collectorAvoid: holds?.held, prove: localExchangeProof });
         const { review, feeRate, shards, ...details } = reviewed;
-        const booking = journal.reserve(review, owner, feeRate, shards);
+        const described = operation.action === "launch" ? review.tx.outputs[0].type?.hash() :
+          operation.action === "post" || operation.action === "exit" ? operation.type.hash() :
+          operation.action === "curveTrade" ? ccc.Script.from(review.inputs[0].type!).hash() :
+          operation.action === "withdraw" ? ccc.Script.from(review.inputs[0].type!).hash() : undefined;
+        const booking = journal.reserve(review, owner, feeRate, shards, session ? { session, detail: {
+          action: operation.action, side: operation.action === "curveTrade" ? operation.side : undefined, market: described,
+          quantity: details.quantity, gross: details.gross, released: details.released, deposited: details.deposited,
+          symbol: label?.symbol, name: label?.name } } : undefined);
         const catalog = exchangeCatalog(db, rpc, manifest);
         const point = { txHash: booking.txHash, index: "0x0" };
         if (operation.action === "launch" && label) catalog.launch(point, review.tx.outputs[0].type!, label, operation.collectorFees, booking.id);
@@ -125,9 +166,12 @@ export async function POST(request: Request) {
         const review = await prepareExchangeSweep(rpc, manifest, journal, {
           book: selected, type, owner, side: direction, fills, joyWitnessBytes: body.joyWitnessBytes,
           referral: body.referral === undefined ? undefined : exchangeOutPoint(body.referral),
+          context: body.session === undefined ? undefined : { session: reviewSession(body.session),
+            detail: { action: "sweep", side: direction === "ask" ? "buy" : "sell", market: type.hash() } },
         });
         const catalog = exchangeCatalog(db, rpc, manifest);
-        catalog.bookTrade({ txHash: review.txHash, market: type.hash(), gross: review.gross, amount: review.quantity });
+        catalog.bookTrade({ txHash: review.txHash, market: type.hash(), gross: review.gross, amount: review.quantity,
+          side: direction === "ask" ? "buy" : "sell" });
         if (review.attribution) catalog.attribute({ txHash: review.txHash,
           beneficiary: review.attribution.beneficiary, market: type.hash(), trader: owner.hash(), volume: review.gross });
         return review;
@@ -142,6 +186,7 @@ export async function POST(request: Request) {
     }
     if (typeof body.id !== "string" || !/^[0-9a-f-]{36}$/.test(body.id)) throw Error("Invalid exchange review");
     if (body.action === "status") return json(await withExchangeJournal(exchange, journal => journal.status(body.id)));
+    if (body.action === "ready") return json(await withExchangeJournal(exchange, journal => journal.ready(body.id)));
     if (body.action === "release") return json(await withExchangeJournal(exchange, journal => journal.release(body.id)));
     if (body.action === "submit") return json(await withExchangeJournal(exchange, journal => journal.submit(body.id, body.signed)));
     return json({ error: "Unknown exchange action" }, 400);

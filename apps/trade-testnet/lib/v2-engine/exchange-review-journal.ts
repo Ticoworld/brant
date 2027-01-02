@@ -10,6 +10,8 @@ type State = "reviewed" | "submitted" | "confirmed" | "competing-spend" | "relea
 type Review = { tx: ccc.Transaction; inputs: readonly OrderCell[]; walletIndex: number; fee: bigint };
 type Raw = ReturnType<typeof cccA.JsonRpcTransformers.transactionFrom>;
 type Snapshot = { transaction: Raw; walletIndex: number; feeRate: string; fee: string };
+/** A browser tab owns at most one unsigned review. Preparing another replaces it. */
+export type ReviewContext = { session?: string; detail?: Record<string, unknown> };
 type Row = { id: string; genesis: string; owner: string; tx_hash: string; expires_at: number; state: State;
   snapshot: string; signed: string | null; receipt: string | null };
 
@@ -37,6 +39,10 @@ export function exchangeReviewJournal(db: DatabaseSync, rpc: FundedRpc, genesis:
       genesis TEXT NOT NULL, point TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(genesis, point)
     );
     CREATE INDEX IF NOT EXISTS phase23_lease_by_review ON phase23_collector_lease(id);
+    CREATE TABLE IF NOT EXISTS phase24_review_context (
+      id TEXT PRIMARY KEY, session TEXT, detail TEXT, created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS phase24_context_by_session ON phase24_review_context(session);
   `);
   const reservations = fixedTradeReservations(db, (handle, outcome) => {
     db.prepare("UPDATE phase23_review SET state=?,receipt=?,signed=NULL WHERE id=?")
@@ -49,9 +55,16 @@ export function exchangeReviewJournal(db: DatabaseSync, rpc: FundedRpc, genesis:
     return value;
   }
   const handle = (value: Row) => ({ id: value.id, genesis, owner: value.owner, txHash: value.tx_hash });
+  function sessionReviews(owner: string, session?: string) {
+    return session ? db.prepare(`SELECT c.id FROM phase24_review_context c JOIN phase2_trade_review r ON r.id=c.id
+      WHERE c.session=? AND r.genesis=? AND r.owner=? AND r.submitted=0`).all(session, genesis, owner).map(entry => String(entry.id)) : [];
+  }
   function status(value: Row) {
     const state = value.state === "reviewed" && value.expires_at <= Date.now() ? "expired" : value.state;
-    return { id: value.id, txHash: value.tx_hash, state, message: messages[state], receipt: value.receipt };
+    const context = db.prepare("SELECT detail,created_at FROM phase24_review_context WHERE id=?").get(value.id);
+    return { id: value.id, txHash: value.tx_hash, state, message: messages[state], receipt: value.receipt,
+      createdAt: context ? Number(context.created_at) : value.expires_at - 15 * 60_000,
+      detail: context?.detail ? JSON.parse(String(context.detail)) as Record<string, unknown> : undefined };
   }
   async function reconcile(value: Row) {
     if (value.state !== "submitted") return status(value);
@@ -62,9 +75,9 @@ export function exchangeReviewJournal(db: DatabaseSync, rpc: FundedRpc, genesis:
     const checked = await reconcile(value);
     if (checked.state !== "submitted" || !value.signed) return checked;
     if (await rpc("get_block_hash", ["0x0"]) !== genesis) throw Error("Wrong exchange chain");
-    const existing = await rpc("get_transaction", [value.tx_hash, "0x1"]);
-    if (["pending", "proposed", "committed"].includes(existing?.tx_status?.status)) return checked;
     try {
+      const existing = await rpc("get_transaction", [value.tx_hash, "0x1"]);
+      if (["pending", "proposed", "committed"].includes(existing?.tx_status?.status)) return checked;
       const sent = await rpc("send_transaction", [JSON.parse(value.signed), "passthrough"]);
       if (sent !== value.tx_hash) throw Error("Unexpected submission hash");
     } catch {
@@ -74,13 +87,33 @@ export function exchangeReviewJournal(db: DatabaseSync, rpc: FundedRpc, genesis:
     return status(row(value.id));
   }
   return {
-    walletPoints(owner: string) { return reservations.points({ genesis, owner }); },
+    walletPoints(owner: string, session?: string) {
+      const points = reservations.points({ genesis, owner });
+      for (const id of sessionReviews(owner, session)) {
+        for (const row of db.prepare("SELECT point FROM phase2_trade_funding WHERE review_id=?").all(id)) points.delete(String(row.point));
+      }
+      return points;
+    },
+    submittedPoints(owner: string) { return reservations.submittedPoints({ genesis, owner }); },
+    /** Separate collectors in a fresh submission from those an unsigned or stale review merely holds.
+     * Submissions still in the transaction pool are excluded by the collector scan itself. */
+    collectorHolds(owner: string, session?: string) {
+      const own = new Set(sessionReviews(owner, session)), now = Date.now();
+      const submitted = new Set<string>(), held = new Set<string>();
+      for (const entry of db.prepare(`SELECT l.point,l.id,r.submitted,r.expires_at FROM phase23_collector_lease l
+        JOIN phase2_trade_review r ON l.id=r.id WHERE l.genesis=?`).all(genesis)) {
+        const fresh = Number(entry.expires_at) > now;
+        if (entry.submitted && fresh) submitted.add(String(entry.point));
+        else if ((entry.submitted || fresh) && !own.has(String(entry.id))) held.add(String(entry.point));
+      }
+      return { submitted, held };
+    },
     busyShards() {
       const rows = db.prepare(`SELECT l.point FROM phase23_collector_lease l JOIN phase2_trade_review r ON l.id=r.id
         WHERE l.genesis=? AND (r.submitted=1 OR r.expires_at>?)`).all(genesis, Date.now());
       return new Set(rows.map(entry => String(entry.point)));
     },
-    reserve(review: Review, owner: ccc.Script, feeRate: bigint, shards: readonly ExchangePoint[] = []) {
+    reserve(review: Review, owner: ccc.Script, feeRate: bigint, shards: readonly ExchangePoint[] = [], context?: ReviewContext) {
       const { tx, inputs, walletIndex, fee } = review;
       if (!Number.isSafeInteger(walletIndex) || walletIndex < 0 || walletIndex >= inputs.length || feeRate <= 0n ||
           tx.inputs.length !== inputs.length || inputs.some((cell, position) =>
@@ -94,14 +127,30 @@ export function exchangeReviewJournal(db: DatabaseSync, rpc: FundedRpc, genesis:
       const points = inputs.map(cell => cell.outPoint);
       const booking = reservations.reserve({ genesis, owner: owner.hash() }, tx.hash(), points.slice(walletIndex), points, (saved, expires) => {
         db.prepare("DELETE FROM phase23_collector_lease WHERE id NOT IN (SELECT id FROM phase2_trade_review)").run();
+        const now = Date.now();
+        if (context) for (const point of shards) {
+          // An unsigned hold yields to the review that is ready now. Its owner is asked to refresh before signing.
+          db.prepare(`DELETE FROM phase23_collector_lease WHERE genesis=? AND point=? AND id NOT IN
+            (SELECT id FROM phase2_trade_review WHERE submitted=1 AND expires_at>?)`).run(genesis, exchangePointKey(point), now);
+        }
         const lease = db.prepare("INSERT OR IGNORE INTO phase23_collector_lease VALUES (?,?,?)");
         for (const point of shards) {
           if (!lease.run(genesis, exchangePointKey(point), saved.id).changes) throw Error("A fee collector was just reserved. Refresh the review.");
         }
         db.prepare("INSERT INTO phase23_review VALUES (?,?,?,?,?,'reviewed',?,NULL,NULL)")
           .run(saved.id, genesis, saved.owner, saved.txHash, expires, JSON.stringify(snapshot));
-      });
+        if (context) db.prepare("INSERT INTO phase24_review_context VALUES (?,?,?,?)").run(saved.id, context.session ?? null,
+          context.detail ? JSON.stringify(context.detail, (_, entry) => typeof entry === "bigint" ? entry.toString() : entry) : null, now);
+      }, context ? { replace: sessionReviews(owner.hash(), context.session), takeover: true } : undefined);
       return { ...status(row(booking.id)), ...snapshot };
+    },
+    /** Confirm a saved review can still settle before asking the wallet to sign it. */
+    async ready(id: string) {
+      const value = row(id), current = status(value);
+      if (current.state !== "reviewed") return { ...current, ready: false };
+      const snapshot = JSON.parse(value.snapshot) as Snapshot;
+      const lives = await Promise.all(snapshot.transaction.inputs.map(input => rpc("get_live_cell", [input.previous_output, false, true])));
+      return { ...current, ready: lives.every(live => live?.status === "live") };
     },
     async status(id: string) { return reconcile(row(id)); },
     activity(owner: string) {
@@ -121,6 +170,7 @@ export function exchangeReviewJournal(db: DatabaseSync, rpc: FundedRpc, genesis:
     async submit(id: string, raw?: unknown) {
       let value = row(id);
       if (value.state === "reviewed") {
+        if(status(value).state==="expired")return status(value);
         if (!raw) throw Error("Wallet approval is required");
         const snapshot = JSON.parse(value.snapshot) as Snapshot;
         const reviewed = fromRaw(snapshot.transaction), signed = fromRaw(raw);
@@ -142,6 +192,9 @@ export function exchangeReviewJournal(db: DatabaseSync, rpc: FundedRpc, genesis:
           // A lost race can fail estimation before submit. Save the review and
           // resolve it through the canonical competing-spend path.
         }
+        value=row(id);
+        if(value.state!=="reviewed")return deliver(value);
+        if(status(value).state==="expired")return status(value);
         const payload = JSON.stringify(transaction);
         reservations.markSubmitted(handle(value), () => {
           const claim = db.prepare("UPDATE phase23_review SET state='submitted', signed=? WHERE id=? AND state='reviewed'").run(payload, id);

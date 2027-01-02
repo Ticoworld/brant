@@ -1,6 +1,7 @@
 import {ccc} from '@ckb-ccc/core';
 import {deriveMarketIdentity} from '../lib/v2-engine/initialization.ts';
 import {registeredRvkCustodyOutPoint} from '../lib/v2-engine/pudge-rvk-custody-dep.ts';
+import {vaultLegacyOutPoint} from '../lib/v2-engine/pudge-contract-vault.ts';
 import {
   PUDGE_GATE2_ANCHOR, PUDGE_GATE2_CODES, PUDGE_GATE2_GENESIS, PUDGE_GATE2_INITIALIZATION,
   PUDGE_GATE2_JOURNAL, PUDGE_GATE2_STAGE_TXS, PUDGE_GATE2_XUDT_DEP,
@@ -12,10 +13,11 @@ const identity = deriveMarketIdentity({
   codes: {...PUDGE_GATE2_CODES, owner: PUDGE_GATE2_CODES.ownerLock},
 });
 const secpHash = '0xf8de3bb47d055cdf460d93a2a6e1b05f7432f9777c8c474abf4eec1d4aee5d37';
-const dependencies = [
+const vaultMarker = vaultLegacyOutPoint(PUDGE_GATE2_STAGE_TXS.code,2);
+const dependencies = (useVault:boolean) => [
   {dep: {outPoint: {txHash: secpHash, index: 0}, depType: 'depGroup'}, hash: '0xf66ca3517241864672b7f47d093aec4d6d4d07824068993eacd728eb9078e236'},
   {dep: {outPoint: registeredRvkCustodyOutPoint, depType: 'code'}, hash: PUDGE_GATE2_CODES.custody},
-  {dep: {outPoint: {txHash: PUDGE_GATE2_STAGE_TXS.code, index: 2}, depType: 'code'}, hash: PUDGE_GATE2_CODES.custodyMarker},
+  {dep: {outPoint: useVault ? vaultMarker : {txHash: PUDGE_GATE2_STAGE_TXS.code, index: 2}, depType: 'code'}, hash: PUDGE_GATE2_CODES.custodyMarker},
   {dep: PUDGE_GATE2_XUDT_DEP, hash: PUDGE_GATE2_CODES.xudt},
 ] as const;
 
@@ -36,20 +38,24 @@ export function checkRegisteredTransaction(tx: ccc.Transaction) {
       new Set(points.map(point => point.txHash + ':' + point.index)).size !== 3) {
     throw Error('Unexpected withdrawal input layout');
   }
-  if (tx.cellDeps.length !== dependencies.length || dependencies.some(({dep}) =>
+  const useVault=tx.cellDeps.some(dep=>dep.outPoint.eq(vaultMarker));
+  const expected=dependencies(useVault);
+  if (tx.cellDeps.length !== expected.length || expected.some(({dep}) =>
     tx.cellDeps.filter(actual => actual.depType === dep.depType &&
       actual.outPoint.eq(dep.outPoint as ccc.OutPointLike)).length !== 1)) {
     throw Error('Unexpected withdrawal code dependency');
   }
+  return useVault;
 }
 
 type EvidenceClient = Pick<ccc.Client, 'getTransactionNoCache' | 'getBlockByNumberNoCache' | 'getHeaderByNumberNoCache' | 'getCellLive'>;
-export async function verifyRegisteredMarket(client: EvidenceClient) {
+export async function verifyRegisteredMarket(client: EvidenceClient,useVault=false) {
+  const pinned=dependencies(useVault);
   const expectedBlock = PUDGE_GATE2_JOURNAL.entries[3].blockHash;
   const [genesis, receipt, ...live] = await Promise.all([
     client.getHeaderByNumberNoCache(0),
     client.getTransactionNoCache(PUDGE_GATE2_INITIALIZATION),
-    ...dependencies.map(({dep}) => client.getCellLive(dep.outPoint as ccc.OutPointLike, true, true)),
+    ...pinned.map(({dep}) => client.getCellLive(dep.outPoint as ccc.OutPointLike, true, true)),
   ]);
   if (genesis?.hash !== PUDGE_GATE2_GENESIS || receipt?.status !== 'committed' ||
       receipt.blockHash !== expectedBlock || receipt.blockNumber == null) {
@@ -68,7 +74,7 @@ export async function verifyRegisteredMarket(client: EvidenceClient) {
       initial.outputsData[3] !== identity.custodyMarkerData) {
     throw Error('Canonical RVK initialization identity mismatch');
   }
-  if (dependencies.some(({hash}, index) => !live[index] || ccc.hashCkb(live[index]!.outputData) !== hash)) {
+  if (pinned.some(({hash}, index) => !live[index] || ccc.hashCkb(live[index]!.outputData) !== hash)) {
     throw Error('Registered withdrawal dependency is unavailable or changed');
   }
 }

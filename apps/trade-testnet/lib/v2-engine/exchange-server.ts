@@ -3,12 +3,65 @@ import { DatabaseSync } from "node:sqlite";
 import { dirname, isAbsolute } from "node:path";
 import { parseExchangeManifest, verifyExchangeManifest } from "./exchange-manifest.ts";
 import { exchangeReviewJournal } from "./exchange-review-journal.ts";
+import { batchedRpc, cachedChainReader } from "./exchange-chain.ts";
 import type { FundedRpc } from "./funded-order-recovery.ts";
 import { localRequest } from "../r7-local-request.ts";
 
 const pudgeRpc = "https://testnet.ckb.dev/";
 const pudgeReadFallback = "https://testnet.ckbapp.dev/";
-let verified: { config: string; until: number; pending: ReturnType<typeof verifyExchangeManifest> } | undefined;
+const manifestFresh = 120_000, manifestUsable = 900_000;
+type Manifest = Awaited<ReturnType<typeof verifyExchangeManifest>>;
+type PudgeRuntime = { node: FundedRpc; rpc: FundedRpc;
+  verified?: { config: string; manifest?: Manifest; at: number; pending?: Promise<Manifest> } };
+// Next.js bundles each route separately. They share one view of the chain.
+const shared = globalThis as typeof globalThis & { brantPudgeRuntime?: PudgeRuntime };
+
+async function pudgeTransport(calls: { method: string; params: unknown[] }[]) {
+  const single = calls.length === 1;
+  const body = calls.map(({ method, params }, id) => ({ jsonrpc: "2.0", id, method, params }));
+  const query = (url: string) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(single ? body[0] : body), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15_000) });
+  const retry = calls.every(call => call.method !== "send_transaction");
+  let response = await query(pudgeRpc).catch(error => { if (!retry) throw error; return undefined; });
+  if (retry && (!response || response.status === 429 || response.status >= 500)) {
+    try { response = await query(pudgeReadFallback); }
+    catch { throw Error("Pudge is not responding. Try again in a moment."); }
+  }
+  if (!response?.ok) throw Error("The configured CKB node is unavailable");
+  const reply = await response.json();
+  const replies = new Map((single ? [reply] : Array.isArray(reply) ? reply : []).map(row => [Number(row.id), row]));
+  return calls.map((_, id) => {
+    const row = replies.get(id);
+    return !row ? { error: "no reply" } : row.error ? { error: String(row.error.message) } : { result: row.result };
+  });
+}
+
+function pudgeRuntime() {
+  if (!shared.brantPudgeRuntime) {
+    const node = batchedRpc(pudgeTransport);
+    shared.brantPudgeRuntime = { node, rpc: cachedChainReader(node, { tipAgeMs: 3_000, pollMs: 1_500 }) };
+  }
+  return shared.brantPudgeRuntime;
+}
+
+/** Public Pudge reads for routes that need no exchange manifest. */
+export const publicPudgeNode: FundedRpc = (method, params) => pudgeRuntime().node(method, params);
+
+/** Contract cells are large and immutable while live. Reuse a recent check and
+ * renew it in the background, so a renewal never delays a trade. */
+async function verifiedPudgeManifest(runtime: PudgeRuntime, config: string) {
+  if (runtime.verified?.config !== config) runtime.verified = { config, at: 0 };
+  const saved = runtime.verified, age = Date.now() - saved.at;
+  if (saved.manifest && age < manifestFresh) return saved.manifest;
+  saved.pending ??= verifyExchangeManifest(runtime.node, parseExchangeManifest(JSON.parse(config), "pudge"))
+    .then(manifest => { saved.manifest = manifest; saved.at = Date.now(); return manifest; })
+    .finally(() => { saved.pending = undefined; });
+  if (saved.manifest && age < manifestUsable) {
+    saved.pending.catch(() => {});
+    return saved.manifest;
+  }
+  return saved.pending;
+}
 
 export function exchangeMode() {
   const isolated = process.env.BRANT_P23_ISOLATED === "1";
@@ -55,45 +108,35 @@ export async function openExchange() {
   const target = new URL(address);
   if (!publicPudge && (target.protocol !== "http:" || target.hostname !== "127.0.0.1" || !target.port || target.username || target.password ||
       target.pathname !== "/" || target.search || target.hash)) throw Error("The isolated exchange requires a loopback CKB node");
+  if (publicPudge) {
+    const runtime = pudgeRuntime();
+    const config = manifestJson ?? await readFile(manifestPath!, "utf8");
+    const manifest = await verifiedPudgeManifest(runtime, config);
+    await mkdir(dirname(journalPath), { recursive: true });
+    const guarded = (rpc: FundedRpc): FundedRpc => preparationOnly ? async (method, params) => {
+      if (method === "send_transaction") throw Error("Pudge submission is closed during publication preparation");
+      return rpc(method, params);
+    } : rpc;
+    return { manifest, rpc: guarded(runtime.rpc), node: guarded(runtime.node), journalPath, directRpc: address, preparationOnly };
+  }
   const rpc: FundedRpc = async (method, params = []) => {
-    if (preparationOnly && method === "send_transaction") throw Error("Pudge submission is closed during publication preparation");
-    const query=(url:URL|string)=>fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+    const response = await fetch(target, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), cache: "no-store", redirect: "error",
       signal: AbortSignal.timeout(15_000) });
-    const retry=publicPudge&&method!=="send_transaction"&&method!=="estimate_cycles";
-    let response=await query(target).catch(error=>{if(!retry)throw error;return undefined;});
-    if(retry&&(!response||response.status===429||response.status>=500)){
-      try{response=await query(pudgeReadFallback);}
-      catch{throw Error(`Pudge RPC could not complete ${method}`);}
-    }
-    if (!response?.ok) throw Error("The configured CKB node is unavailable");
+    if (!response.ok) throw Error("The configured CKB node is unavailable");
     const reply = await response.json();
     if (reply.error) throw Error(`${method}: ${reply.error.message}`);
     return reply.result;
   };
-  const config = manifestJson ?? await readFile(manifestPath!, "utf8");
-  if (!publicPudge) {
-    const manifest = await verifyExchangeManifest(rpc, parseExchangeManifest(JSON.parse(config), mode));
-    return { manifest, rpc, journalPath, directRpc: address, preparationOnly };
-  }
-  if (verified?.config !== config || verified.until <= Date.now()) {
-    const pending = verifyExchangeManifest(rpc, parseExchangeManifest(JSON.parse(config), mode));
-    verified = { config, until: Infinity, pending };
-    void pending.then(
-      ()=>{if(verified?.pending===pending)verified.until=Date.now()+120_000;},
-      ()=>{if(verified?.pending===pending)verified=undefined;},
-    );
-  }
-  const manifest = await verified.pending;
-  await mkdir(dirname(journalPath), { recursive: true });
-  return { manifest, rpc, journalPath, directRpc: address, preparationOnly };
+  const manifest = await verifyExchangeManifest(rpc, parseExchangeManifest(JSON.parse(manifestJson ?? await readFile(manifestPath!, "utf8")), mode));
+  return { manifest, rpc, node: rpc, journalPath, directRpc: address, preparationOnly };
 }
 
 export async function withExchangeJournal<T>(exchange: Awaited<ReturnType<typeof openExchange>>,
   run: (journal: ReturnType<typeof exchangeReviewJournal>, db: DatabaseSync) => Promise<T> | T) {
   const db = new DatabaseSync(exchange.journalPath);
   try {
-    return await run(exchangeReviewJournal(db, exchange.rpc, exchange.manifest.genesis), db);
+    return await run(exchangeReviewJournal(db, exchange.node, exchange.manifest.genesis), db);
   } finally {
     db.close();
   }

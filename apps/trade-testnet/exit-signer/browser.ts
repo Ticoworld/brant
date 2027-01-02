@@ -22,8 +22,8 @@ if(isolated){
 }
 async function checkMarket(review:ReturnType<typeof readReview>){
   if(!isolated){
-    checkRegisteredTransaction(review.tx);
-    await verifyRegisteredMarket(rpc);
+    const useVault=checkRegisteredTransaction(review.tx);
+    await verifyRegisteredMarket(rpc,useVault);
     return;
   }
   const init=await rpc.getTransaction(process.env.NEXT_PUBLIC_BRANT_ISOLATED_INITIALIZATION_TX||'0xe4980356eadc4de3fe6f42cea44e91c8fbaa4270a87b065b92fa078ddedc28af');

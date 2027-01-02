@@ -16,5 +16,12 @@ export async function fundingReservations(genesis:string,owner:string):Promise<S
   }));
 }
 export function assertUnreserved(points:Set<string>,point:{txHash:string;index:string|bigint}){
-  if(points.has(`${point.txHash.toLowerCase()}:${BigInt(point.index)}`))throw Error('Funding is reserved by a launch. Cancel or reconcile it before spending.');
+  if(points.has(`${point.txHash.toLowerCase()}:${BigInt(point.index)}`))throw Error('This CKB is already in use by another transaction or launch. Try again once it confirms.');
+}
+/** Check a full review. Every input except the wallet's own belongs to the shared market. */
+export function assertInputsFree(points:Set<string>,inputs:readonly {outPoint:{txHash:string;index:string|bigint}}[],walletIndex:number){
+  assertUnreserved(points,inputs[walletIndex].outPoint);
+  for(const {outPoint} of inputs){
+    if(points.has(`${outPoint.txHash.toLowerCase()}:${BigInt(outPoint.index)}`))throw Error('Another trade in this market is confirming. Try again in a moment.');
+  }
 }

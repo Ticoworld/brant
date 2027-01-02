@@ -1,7 +1,7 @@
 import { ccc } from "@ckb-ccc/core";
 import { buildCollectorLaunchTrade, buildCollectorWithdrawal, collectorLock, discoverFeeCollectors } from "./fee-collector.ts";
-import { exchangePointKey, selectExchangeCollectors, type ExchangePoint } from "./exchange-collectors.ts";
-import { discoverExchangeFunding, exchangeWalletTerms, fundExchangeReview } from "./exchange-funding.ts";
+import { exchangePointKey, pendingExchangeSpends, selectExchangeCollectors, type ExchangePoint } from "./exchange-collectors.ts";
+import { discoverExchangeFunding, eagerFunding, exchangeWalletTerms, fundExchangeReview, walletCannotFund } from "./exchange-funding.ts";
 import { exchangeCodeDep, type ExchangeBook, type ExchangeManifest } from "./exchange-manifest.ts";
 import { exchangeToken } from "./exchange-sweep.ts";
 import { buildFixedCustodyWithdrawal, buildFixedMarketLaunch, buildFixedMarketTrade, quoteFixedMarketTrade } from "./fixed-market-transaction.ts";
@@ -17,7 +17,7 @@ type Maker = { book: ExchangeBook; type: ccc.Script; root?: ExchangePoint };
 type Market = { initialization: string; collectorFees: boolean };
 export type ExchangeOperation =
   | { action: "launch"; supply: bigint; raise: bigint; collectorFees: boolean }
-  | ({ action: "curveTrade"; quantity: bigint; side: "buy" | "sell"; referral?: ExchangePoint } & Market)
+  | ({ action: "curveTrade"; quantity: bigint; side: "buy" | "sell"; referral?: ExchangePoint; maxGross?:bigint } & Market)
   | ({ action: "withdraw"; quantity: bigint } & Market)
   | ({ action: "post"; levels: Level[] } & Maker)
   | ({ action: "exit" } & Maker)
@@ -90,6 +90,8 @@ export function summarizeExchangeOutputs(draft: Draft, owner: ccc.Script) {
 
 export async function prepareExchangeOperation(rpc: FundedRpc, manifest: ExchangeManifest, operation: ExchangeOperation, context: {
   owner: ccc.Script; joyWitnessBytes?: number; walletBlocked: ReadonlySet<string>; collectorBlocked: ReadonlySet<string>;
+  /** Points held by submitted transactions alone. Unsigned holds outside this set may be taken over. */
+  walletHeld?: ReadonlySet<string>; collectorAvoid?: ReadonlySet<string>;
   prove?: ExchangeProver;
 }) {
   const { owner } = context;
@@ -100,6 +102,17 @@ export async function prepareExchangeOperation(rpc: FundedRpc, manifest: Exchang
   let asset: ccc.Script | undefined, requiredTokens = 0n, gross = 0n, quantity = 0n;
   let route: Awaited<ReturnType<typeof selectExchangeCollectors>> | undefined;
   let collectorClaims = 0n, deposited = 0n, released = 0n;
+  const fundingFrom = (blocked: ReadonlySet<string>, token?: ccc.Script) =>
+    discoverExchangeFunding(rpc, { genesis, owner, asset: token, blocked, protectedCodes: codes });
+  // Wallet, pool and collector reads do not depend on the operation. Start them together.
+  const limits = Promise.all([rpc("tx_pool_info"), rpc("get_consensus")]);
+  limits.catch(() => {});
+  const early = operation.action === "post" ? undefined :
+    eagerFunding(fundingFrom(context.walletBlocked, operation.action === "exit" ? operation.type : undefined));
+  if (operation.action === "curveTrade" && operation.collectorFees) {
+    void pendingExchangeSpends(rpc).catch(() => {});
+    void discoverFeeCollectors(rpc, { genesis, codeHash: codes.collector.codeHash, beneficiary: feePolicy.platform }).catch(() => {});
+  }
   if (operation.action === "post" || operation.action === "exit") {
     asset = operation.type;
     const pin = codes[operation.book];
@@ -213,6 +226,11 @@ export async function prepareExchangeOperation(rpc: FundedRpc, manifest: Exchang
       const buying = operation.action === "curveTrade" && operation.side === "buy";
       const next = BigInt(old?.balance ?? "0") + (buying ? quantity : -quantity);
       if (next < 0n) throw Error("The connected wallet's token balance is too low");
+      const [market] = state.marketCells;
+      if(operation.action==="curveTrade"){
+        gross=quoteFixedMarketTrade({...market,data:operation.collectorFees?market.data.slice(0,98):market.data},operation.side,quantity).gross;
+        if(operation.side==="buy"&&operation.maxGross!==undefined&&gross>operation.maxGross)throw Error("The price changed. Refresh the quote before buying.");
+      }
       if (!context.prove) throw Error("A local custody proof tool is required for this operation");
       const proof = await context.prove(operation.action === "withdraw" ? exchangeWithdrawalProofRequest(state, ownerHash, quantity) :
         { domain: state.domain, op: buying ? 1 : 4,
@@ -225,13 +243,11 @@ export async function prepareExchangeOperation(rpc: FundedRpc, manifest: Exchang
         };
       } else {
         deps.push(exchangeCodeDep(pins.market));
-        const [market] = state.marketCells;
         const before = operation.collectorFees && market.data.length === 106 ? readFixedMarketLE(ccc.bytesFrom(market.data), 48, 4) : 0n;
-        gross = quoteFixedMarketTrade({ ...market, data: operation.collectorFees ? market.data.slice(0, 98) : market.data },
-          operation.side, quantity).gross;
         if (operation.collectorFees) {
           deps.push(exchangeCodeDep(codes.collector));
           route = await selectExchangeCollectors(rpc, manifest, { referral: operation.referral, blocked: context.collectorBlocked,
+            avoid: context.collectorAvoid,
             charges: [{ payer: 0, grossBefore: before, grossAfter: before + gross }] });
         }
         build = funding => {
@@ -243,12 +259,16 @@ export async function prepareExchangeOperation(rpc: FundedRpc, manifest: Exchang
       }
     }
   }
-  const [pool, consensus] = await Promise.all([rpc("tx_pool_info"), rpc("get_consensus")]);
+  const [pool, consensus] = await limits;
   const blockBytes = BigInt(consensus.max_block_bytes), poolBytes = BigInt(pool.tx_size_limit ?? blockBytes);
   const feeRate = BigInt(pool.min_fee_rate);
-  const wallet = discoverExchangeFunding(rpc, { genesis, owner, asset, blocked: context.walletBlocked });
-  const review = await fundExchangeReview(wallet, { owner, deps, requiredTokens, feeRate, witnessBytes: terms.witnessBytes,
-    maxBytes: blockBytes < poolBytes ? blockBytes : poolBytes, build });
+  const fund = (wallet: AsyncIterable<OrderCell>) => fundExchangeReview(wallet, { owner, deps, requiredTokens, feeRate,
+    witnessBytes: terms.witnessBytes, maxBytes: blockBytes < poolBytes ? blockBytes : poolBytes, build });
+  const held = context.walletHeld;
+  const review = await fund(early ?? fundingFrom(context.walletBlocked, asset)).catch(error => {
+    if (!held || held.size === context.walletBlocked.size || !(error instanceof Error) || error.message !== walletCannotFund) throw error;
+    return fund(fundingFrom(held, asset));
+  });
   if (operation.action === "post") deposited = review.tx.outputs.filter(output => output.lock.codeHash === codes[operation.book].codeHash)
     .reduce((sum, output) => sum + output.capacity, 0n);
   return { review, feeRate, shards: route?.shards, quantity, gross, collectorClaims, deposited, released,

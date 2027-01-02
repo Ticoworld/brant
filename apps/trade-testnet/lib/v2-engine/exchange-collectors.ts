@@ -15,16 +15,29 @@ async function available(rpc: FundedRpc, point: ExchangePoint) {
   return (await rpc("get_live_cell", [fundedRpcPoint(point), false, true]))?.status === "live";
 }
 
+// A transaction hash commits to its inputs, so they can be read once.
+const poolInputs = new Map<string, string[]>();
+function rememberInputs(hash: string, points: string[]) {
+  poolInputs.set(hash, points);
+  while (poolInputs.size > 8_192) poolInputs.delete(poolInputs.keys().next().value!);
+  return points;
+}
+
 export async function pendingExchangeSpends(rpc: FundedRpc) {
   const pool = await rpc("get_raw_tx_pool", [false]);
   if (!Array.isArray(pool?.pending) || !Array.isArray(pool?.proposed)) throw Error("CKB transaction pool is unavailable");
   const hashes = [...new Set<string>([...pool.pending, ...pool.proposed])];
   const spent = new Set<string>();
-  for (let offset = 0; offset < hashes.length; offset += 24) {
-    const transactions = await Promise.all(hashes.slice(offset, offset + 24).map(hash => rpc("get_transaction", [hash, "0x2"])));
-    for (const record of transactions) for (const { previous_output: point } of record?.transaction?.inputs ?? []) {
-      spent.add(exchangePointKey({ txHash: point.tx_hash, index: point.index }));
-    }
+  for (const hash of hashes) for (const key of poolInputs.get(hash) ?? []) spent.add(key);
+  const unread = hashes.filter(hash => !poolInputs.has(hash));
+  for (let offset = 0; offset < unread.length; offset += 96) {
+    await Promise.all(unread.slice(offset, offset + 96).map(async hash => {
+      const inputs = (await rpc("get_transaction", [hash, "0x2"]))?.transaction?.inputs as { previous_output: { tx_hash: string; index: string } }[] | undefined;
+      // A transaction that just left the pool has no body here. Read it again next time.
+      if (!inputs) return;
+      for (const key of rememberInputs(hash, inputs.map(({ previous_output: point }) =>
+        exchangePointKey({ txHash: point.tx_hash, index: point.index })))) spent.add(key);
+    }));
   }
   return spent;
 }
@@ -44,6 +57,8 @@ async function registrationAt(rpc: FundedRpc, point: ExchangePoint, codeHash: st
 export async function selectExchangeCollectors(rpc: FundedRpc, manifest: ExchangeManifest, input: {
   referral?: ExchangePoint;
   blocked?: ReadonlySet<string>;
+  /** Collectors held by other unsigned reviews. Used only when no free collector remains. */
+  avoid?: ReadonlySet<string>;
   charges: readonly { payer: number; grossBefore: bigint; grossAfter: bigint }[];
 }) {
   const { platform, rateBps, communityBps } = manifest.feePolicy;
@@ -54,17 +69,21 @@ export async function selectExchangeCollectors(rpc: FundedRpc, manifest: Exchang
   const eligibleShare = owed.reduce((sum, amount) => sum + amount.community, 0n);
   const pending = total ? await pendingExchangeSpends(rpc) : new Set<string>();
   const find = async (beneficiary: string, excluding?: ExchangePoint) => {
-    let cursor: string | undefined;
+    let cursor: string | undefined, held: OrderCell | undefined;
     do {
       const page = await discoverFeeCollectors(rpc, { ...scope, beneficiary, cursor });
       for (const { cell } of page.cells) {
         const key = exchangePointKey(cell.outPoint);
         if (input.blocked?.has(key) || pending.has(key) || (excluding && key === exchangePointKey(excluding))) continue;
-        if (await available(rpc, cell.outPoint)) return cell;
+        if (held && input.avoid?.has(key)) continue;
+        if (!await available(rpc, cell.outPoint)) continue;
+        if (!input.avoid?.has(key)) return cell;
+        held = cell;
       }
       if (cursor && page.cursor === cursor) throw Error("Collector index cursor did not advance");
       cursor = page.cursor;
     } while (cursor);
+    return held;
   };
   const platformCell = total ? await find(platform) : undefined;
   if (total && !platformCell) throw Error("All platform fee collectors are busy or unavailable. Refresh the trade.");

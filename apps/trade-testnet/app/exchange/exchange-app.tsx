@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useLocale } from "../i18n-provider";
 import PreviewChart from "../trader/PreviewChart";
+import { fixedCurveBuyWithinBudget, fixedCurveQuote } from "../../lib/v2-engine/fixed-curve";
+import { useAccount } from "../trader/account-provider";
+import { directExchangeReceipt } from "../../lib/v2-engine/exchange-direct-receipt";
 import { Provider, useCcc, useSigner } from "@ckb-ccc/connector-react";
 import { ccc } from "@ckb-ccc/core";
 import { cccA } from "@ckb-ccc/core/advanced";
@@ -27,6 +30,7 @@ type Config = { manifest: ExchangeManifest; directRpc: string; fixtureEnabled: b
   surface?:ExchangeSurface;initialMarket?:ExchangeMarket;initialCatalog?:ExchangeMarket[] };
 type Wallet = { signer: ccc.Signer; owner: ccc.Script; joyWitnessBytes?: number };
 type RawTx = ReturnType<typeof cccA.JsonRpcTransformers.transactionFrom>;
+type DirectApproval = {txHash:string;signed:RawTx};
 type Review = {
   id: string; txHash: string; transaction: RawTx; inputs: (Omit<OrderCell, "capacity"> & { capacity: string })[];
   fee: string; feeRate: string; walletIndex: number; quantity?: string; gross?: string; occupied?: string; returned?: string;
@@ -37,11 +41,11 @@ type Review = {
 type Status = { id: string; txHash: string; state: string; message: string; receipt?: string };
 type TradeHistory = {
   volume: string;
-  executions: { timestampMs: string; gross: string; amount: string }[];
+  executions: { timestampMs: string; gross: string; amount: string; txHash?:string }[];
 };
 type LaunchState = TradeHistory & {
   inventory: string; reserve: string; position?: { balance: string };
-  terms: { supply: string; linearReserve: string; quadraticReserve: string };
+  terms: { supply: string; linearReserve: string; quadraticReserve: string; capacityFloor:string };
 };
 type DepthRow = { root: ExchangePoint; outPoint: ExchangePoint; position: number; quantity: string; gross: string; funded?: string };
 type DepthEntry = {
@@ -175,6 +179,7 @@ export default function ExchangeApp(config: Config) {
 
 function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, client,surface,initialMarket,initialCatalog }: Config & { client: ExchangeCkbClient }) {
   const connected = useSigner();
+  const account=useAccount();
   const { open } = useCcc();
   const {locale}=useLocale();
   const zh=locale==="zh-CN";
@@ -202,15 +207,38 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   const [launchState, setLaunchState] = useState<LaunchState>();
   const [bookHistory, setBookHistory] = useState<TradeHistory>();
   const [walletBalance, setWalletBalance] = useState<{ capacity: string; tokens: string }>();
+  const [balanceState,setBalanceState]=useState<"loading"|"ready"|"error">("loading");
+  const [marketReadError,setMarketReadError]=useState(false);
+  const [readVersion,refreshReads]=useState(0);
+  const [tradeAmount,setTradeAmount]=useState("");
+  const [tradeEntry,setTradeEntry]=useState<"budget"|"quantity">("budget");
+  const [launchDraft,setLaunchDraft]=useState({name:"",symbol:"",supply:"1000000",raise:"10000",decimals:"8"});
+  const actionLock=useRef(false);
   const [community, setCommunity] = useState<Community>();
   const [shards, setShards] = useState<Record<string, boolean>>({});
   const [independent, setIndependent] = useState(false);
+  const [savedApproval,setSavedApproval]=useState<{id:string;txHash:string;signed:RawTx}>();
+  const [directApproval,setDirectApproval]=useState<DirectApproval>();
   const [recoverySigner, setRecoverySigner] = useState<ccc.Signer>();
   const [recoveryProof, setRecoveryProof] = useState<File>();
   const [activity,setActivity]=useState<Status[]>([]);
   const [makerRows,setMakerRows]=useState([0]);
   const [marketSource,setMarketSource]=useState<"curve"|"book">(initialMarket?.kind==="launch"?"curve":"book");
   const market = catalog.find(entry => entry.id === marketId) ?? catalog[0];
+  const directKey=wallet?`brant.exchange.direct.${manifest.genesis}.${wallet.owner.hash()}`:undefined;
+  const custodyAmount=BigInt(launchState?.position?.balance??0);
+  const preview = useMemo(()=>{
+    if(!market||!launchState||!tradeAmount)return;
+    try {
+      const terms={supply:BigInt(launchState.terms.supply),linearReserve:BigInt(launchState.terms.linearReserve),
+        quadraticReserve:BigInt(launchState.terms.quadraticReserve),capacityFloor:BigInt(launchState.terms.capacityFloor)};
+      const inventory=BigInt(launchState.inventory);
+      if(tradeSide==="ask"&&tradeEntry==="budget")return fixedCurveBuyWithinBudget(terms,inventory,parseTokenAmount(tradeAmount,8));
+      const quantity=parseTokenAmount(tradeAmount,market.decimals);
+      if(tradeSide==="bid"&&wallet&&quantity>custodyAmount)return;
+      return {quantity,gross:fixedCurveQuote(terms,inventory,tradeSide==="ask"?"buy":"sell",quantity)};
+    }catch{return undefined;}
+  },[market,launchState,tradeAmount,tradeSide,tradeEntry,wallet,custodyAmount]);
 
   async function refreshCatalog() {
     const entries = await api<ExchangeMarket[]>({ action: "catalog" });
@@ -226,29 +254,32 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   useEffect(() => {
     if (manifest.chain !== "ckb_testnet" || !wallet) { setWalletBalance(undefined); return; }
     let current = true;
+    setBalanceState("loading");
     void api<{ capacity: string; tokens: string }>({ action: "walletBalance", owner: wallet.owner, type: market?.type })
-      .then(balance => { if (current) setWalletBalance(balance); })
-      .catch(() => { if (current) setWalletBalance(undefined); });
+      .then(balance => { if (current) {setWalletBalance(balance);setBalanceState("ready");} })
+      .catch(() => { if (current) setBalanceState("error"); });
     return () => { current = false; };
-  }, [wallet, market?.id, active?.state, manifest.chain]);
+  }, [wallet, market?.id, active?.state, manifest.chain,readVersion]);
 
   useEffect(() => {
     if (manifest.chain !== "ckb_testnet" || market?.kind !== "launch") return;
     let current = true;
+    setMarketReadError(false);
     void api<LaunchState>({ action: "launchState", initialization: market.source.txHash,
       collectorFees: market.collectorFees, owner: wallet?.owner.hash() })
-      .then(state => { if (current) setLaunchState(state); }).catch(() => {});
+      .then(state => { if (current) setLaunchState(state); }).catch(() => {if(current)setMarketReadError(true);});
     return () => { current = false; };
-  }, [market?.id, wallet, active?.state, manifest.chain]);
+  }, [market?.id, wallet, active?.state, manifest.chain,readVersion]);
 
   useEffect(() => {
     setBookHistory(undefined);
     if (manifest.chain !== "ckb_testnet" || !market || market.kind === "launch") return;
     let current = true;
+    setMarketReadError(false);
     void api<TradeHistory>({ action: "bookHistory", market: market.id })
-      .then(history => { if (current) setBookHistory(history); }).catch(() => {});
+      .then(history => { if (current) setBookHistory(history); }).catch(() => {if(current)setMarketReadError(true);});
     return () => { current = false; };
-  }, [market?.id, active?.state, manifest.chain]);
+  }, [market?.id, active?.state, manifest.chain,readVersion]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -265,6 +296,13 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   useEffect(() => {
     let current = true;
     setWallet(undefined);
+    setWalletBalance(undefined);
+    setActive(undefined);
+    setSavedApproval(undefined);
+    setReview(undefined);
+    setActivity([]);
+    setPublished(undefined);
+    setLaunchState(state=>state?{...state,position:undefined}:undefined);
     if (fixture) {
       const selected = fixtureSigner(fixture, client);
       void qualifyExchangeWallet(selected.signer, manifest.genesis, selected.owner).then(() => {
@@ -295,7 +333,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
       })().catch(err => { if (current) setError(err.message); });
     }
     return () => { current = false; };
-  }, [client, connected, fixture, manifest]);
+  }, [client, connected, fixture, manifest, surface?account.owner:undefined]);
 
   useEffect(() => {
     if (!wallet) return;
@@ -305,7 +343,10 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
       const saved = localStorage.getItem(key);
       if (saved) {
         const { id, signed, txHash } = JSON.parse(saved);
-        if (alive && txHash) setActive({ id, txHash, state: "submitted", message: "Wallet approved. Checking for a chain receipt." });
+        if (alive && txHash) {
+          setSavedApproval({id,signed,txHash});
+          setActive({ id, txHash, state: "submitted", message: "Wallet approved. Checking for a chain receipt." });
+        }
         const result = await api<Status>({ action: "submit", id, signed });
         if (alive) setActive(result);
       } else {
@@ -319,6 +360,32 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   }, [wallet, manifest.genesis]);
 
   useEffect(()=>{
+    setDirectApproval(undefined);
+    if(!directKey)return;
+    const saved=localStorage.getItem(directKey);
+    if(saved)setDirectApproval(JSON.parse(saved));
+  },[directKey]);
+
+  async function checkIndependent(attempt:DirectApproval,retry=false){
+    if(!directKey)throw Error("Connect the wallet that signed this recovery");
+    const rpc=nativeRpc(directRpc);
+    const receipt=await directExchangeReceipt(rpc,manifest.genesis,attempt.txHash,attempt.signed.inputs);
+    if(receipt.state==="confirmed"||receipt.state==="competing-spend"){
+      localStorage.removeItem(directKey);
+      setDirectApproval(undefined);
+      refreshReads(value=>value+1);
+      setNotice(receipt.state==="confirmed"?`Recovery confirmed: ${receipt.receipt}`:`Another transaction spent a recovery input: ${receipt.receipt}`);
+      return;
+    }
+    if(receipt.state==="unknown"&&retry){
+      await verifyExchangeManifest(rpc,manifest);
+      await rpc("estimate_cycles",[attempt.signed]);
+      if(await rpc("send_transaction",[attempt.signed,"passthrough"])!==attempt.txHash)throw Error("Unexpected recovery transaction hash");
+    }
+    setNotice(receipt.state==="unknown"&&!retry?"No chain receipt yet. Your signed recovery is saved.":"Recovery is waiting for chain confirmation.");
+  }
+
+  useEffect(()=>{
     if(surface!=="activity"||!wallet)return;
     let current=true;
     void api<Status[]>({action:"activity",owner:wallet.owner.hash()}).then(rows=>{if(current)setActivity(rows);})
@@ -328,24 +395,27 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
 
   useEffect(() => {
     if (!active || active.state !== "submitted") return;
-    let alive = true;
+    let alive = true,polling=false;
     const timer = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible"||polling) return;
+      polling=true;
       void api<Status>({ action: "status", id: active.id }).then(state => {
         if (alive && state.state !== "submitted" && state.state !== "reviewed") setActive(state);
-      }).catch(() => {});
+      }).catch(() => {}).finally(()=>{polling=false;});
     }, manifest.chain === "ckb_testnet" ? 5000 : 1200);
     return () => { alive = false; clearInterval(timer); };
   }, [active, manifest.chain]);
 
   useEffect(() => {
-    if (!active || !["confirmed", "competing-spend"].includes(active.state)) return;
+    if (!active || !["confirmed", "competing-spend","expired","released"].includes(active.state)) return;
     if (wallet) {
       const key = `brant.exchange.${manifest.genesis}.${wallet.owner.hash()}`;
       const stored = localStorage.getItem(key);
       if (stored && JSON.parse(stored).id === active.id) localStorage.removeItem(key);
       localStorage.setItem(`${key}.receipt`, active.id);
     }
+    setSavedApproval(undefined);
+    setReview(current=>current?.id===active.id?undefined:current);
     if (active.state !== "confirmed") return;
     if (reviewAction === "register" || reviewAction === "post" || reviewAction === "launch") {
       setPublished({ txHash: active.txHash, index: "0x0" });
@@ -355,10 +425,12 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
 
   const choose = (next: Tab) => { setTab(next); setNotice(""); setError(""); };
   async function run(work: () => Promise<void>) {
+    if(actionLock.current)return;
+    actionLock.current=true;
     setBusy(true); setError(""); setNotice("");
     try { await work(); }
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
-    finally { setBusy(false); }
+    finally { actionLock.current=false;setBusy(false); }
   }
   function requireWallet() {
     if (!wallet) throw Error("Connect a wallet to review this transaction");
@@ -367,6 +439,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   async function makeReview(operation: Record<string, unknown>, label?: Record<string, unknown>) {
     const selected = requireWallet();
     if (review) throw Error("Cancel or approve the open review first");
+    if(directApproval)throw Error("Check the saved recovery before spending from this wallet");
     if (localStorage.getItem(`brant.exchange.${manifest.genesis}.${selected.owner.hash()}`)) {
       throw Error("A signed transaction is awaiting reconciliation. Refresh its status before starting a new review.");
     }
@@ -394,6 +467,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   async function sweep() {
     const selected = requireWallet();
     if (!market || review) throw Error("Choose a market and finish any open review");
+    if(directApproval)throw Error("Check the saved recovery before spending from this wallet");
     if (localStorage.getItem(`brant.exchange.${manifest.genesis}.${selected.owner.hash()}`)) {
       throw Error("A signed transaction is awaiting reconciliation. Refresh its status before starting a new review.");
     }
@@ -402,6 +476,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
       const value = picks[rowId(row)];
       if (!value) continue;
       const raw = parseTokenAmount(value, market.decimals);
+      if(raw>BigInt(row.quantity))throw Error("The amount exceeds the displayed price level. Refresh the book and revise the amount.");
       const key = pointText(row.outPoint);
       const group = groups.get(key) ?? { root: row.root, outPoint: row.outPoint, positions: [] };
       group.positions.push({ position: row.position, quantity: raw.toString() });
@@ -421,6 +496,10 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
     let signed: RawTx;
     if (!independent && last && JSON.parse(last).id === review.id) signed = JSON.parse(last).signed;
     else {
+      if(!independent){
+        const status=await api<Status>({action:"status",id:review.id});
+        if(status.state!=="reviewed"){setActive(status);setReview(undefined);return;}
+      }
       const checked = await signFundedOrderReview(independent ? recoverySigner ?? selected.signer : selected.signer, rawReview(review), {
         owner: selected.owner, genesis: manifest.genesis, feeRate: BigInt(review.feeRate),
       });
@@ -428,14 +507,20 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
       if (!independent) localStorage.setItem(key, JSON.stringify({ id: review.id, txHash: review.txHash, signed }));
     }
     if (independent) {
-      const rpc = nativeRpc(directRpc);
-      await verifyExchangeManifest(rpc, manifest);
-      await rpc("estimate_cycles", [signed]);
-      const txHash = await rpc("send_transaction", [signed, "passthrough"]);
-      if (txHash !== review.txHash) throw Error("Unexpected recovery transaction hash");
-      setNotice(`Recovery submitted to the local node. Transaction ${txHash}`);
+      if(!directKey)throw Error("Connect the recovery wallet");
+      const rpc=nativeRpc(directRpc);
+      await verifyExchangeManifest(rpc,manifest);
+      await rpc("estimate_cycles",[signed]);
+      const attempt={txHash:review.txHash,signed};
+      localStorage.setItem(directKey,JSON.stringify(attempt));
+      setDirectApproval(attempt);
+      setReview(undefined);
+      if(await rpc("send_transaction",[signed,"passthrough"])!==attempt.txHash)throw Error("Unexpected recovery transaction hash");
+      setNotice("Recovery is waiting for chain confirmation.");
     } else {
+      setSavedApproval({id:review.id,txHash:review.txHash,signed});
       setActive({ id: review.id, txHash: review.txHash, state: "submitted", message: "Wallet approved. Checking for a chain receipt." });
+      setReview(undefined);
       const state = await api<Status>({ action: "submit", id: review.id, signed });
       setActive(state);
       if (state.state === "competing-spend") localStorage.removeItem(key);
@@ -446,6 +531,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
   async function prepareIndependent(operation: Record<string, unknown>, proof?: File) {
     if (review) throw Error("Finish or cancel the open review");
     const selected = requireWallet();
+    if(directApproval)throw Error("Check the saved recovery before preparing another transaction");
     if (localStorage.getItem(`brant.exchange.${manifest.genesis}.${selected.owner.hash()}`)) {
       throw Error("An approved transaction is awaiting reconciliation for this wallet");
     }
@@ -499,7 +585,9 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
       if (!market) throw Error("Choose a launched token");
       await makeReview({ action, initialization: market.source.txHash, collectorFees: market.collectorFees,
         quantity: parseTokenAmount(str(data, "quantity"), market.decimals).toString(),
-        side: str(data, "side"), referral: referral ? point(referral) : undefined });
+        side: str(data, "side"), referral: referral ? point(referral) : undefined,
+        maxGross:surface==="trade"&&action==="curveTrade"&&tradeSide==="ask"&&tradeEntry==="budget"&&preview?.quantity
+          ?parseTokenAmount(tradeAmount,8).toString():undefined });
     });
   }
 
@@ -588,6 +676,33 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
     released:t("Review cancelled","已取消审核"),expired:t("Review expired","审核已过期"),
   } as Record<string,string>)[state.state]??state.message;
 
+  const reviewCard = review && <aside className="exchange-panel exchange-review" aria-label="Transaction review">
+        <h2>{t('Review transaction','审核交易')}</h2><p>{review.disclosure ?? (independent ? "This recovery goes directly to your local CKB node." : "Check the amounts before approving in your wallet.")}</p>
+        <dl className="exchange-breakdown">
+          {market&&BigInt(review.quantity??0)>0n&&<div><dt>{t("Token amount","代币数量")}</dt>
+            <dd>{formatTokenAmount(BigInt(review.quantity!),market.decimals)} {market.symbol}</dd></div>}
+          <div><dt>{t('Gross trade amount','交易总额')}</dt><dd>{unit(review.gross)} CKB</dd></div>
+          <div><dt>{t('Trade fee','交易手续费')}</dt><dd>{unit(review.fees.total)} CKB</dd></div>
+          <div><dt>{t('Community share','社区份额')}</dt><dd>{unit(review.fees.community)} CKB</dd></div>
+          <div><dt>{t('Platform share','平台份额')}</dt><dd>{unit(review.fees.platform)} CKB</dd></div>
+          <div><dt>{t('Network fee','网络费')}</dt><dd>{unit(review.fee)} CKB</dd></div>
+          <div><dt>{t('Capacity occupied in wallet outputs','钱包输出占用容量')}</dt><dd>{unit(review.accounting?.occupied ?? review.occupied)} CKB</dd></div>
+          <div><dt>{t('Spendable capacity returned','退回的可用容量')}</dt><dd>{unit(review.accounting?.returned ?? review.returned)} CKB</dd></div>
+          {BigInt(review.deposited ?? 0) > 0n && <div><dt>Funded capacity deposited</dt><dd>{unit(review.deposited)} CKB</dd></div>}
+          {BigInt(review.released ?? 0) > 0n && <div><dt>Capacity withdrawn</dt><dd>{unit(review.released)} CKB</dd></div>}
+          {BigInt(review.collectorClaims ?? 0) > 0n && <div><dt>Fees included in claim</dt><dd>{unit(review.collectorClaims)} CKB</dd></div>}
+          {BigInt(review.sponsoredCapacity ?? 0) > 0n && <div><dt>Additional settlement capacity</dt><dd>{unit(review.sponsoredCapacity)} CKB</dd></div>}
+        </dl>
+        <p className="exchange-reference"><code title={review.txHash}>{brief(review.txHash)}</code> · {review.inputs.length - review.walletIndex} wallet inputs</p>
+        <div className="exchange-actions">
+          <button className="exchange-primary" disabled={busy || preparationOnly} onClick={() => void run(approve)}>{t('Approve with wallet','在钱包中批准')}</button>
+          <button disabled={busy} onClick={() => void run(async () => {
+            if (!independent) await api({ action: "release", id: review.id });
+            setReview(undefined);
+          })}>{t('Cancel review','取消审核')}</button>
+        </div>
+      </aside>;
+
   return <Wrapper className={surface?"brant-phase2":"exchange-app"}>
     {!surface&&<><header className="exchange-top">
       <div><p className="exchange-brand">BRANT <span>{manifest.chain === "ckb_testnet" ? "PUDGE TESTNET" : "ISOLATED"}</span></p><h1>Exchange</h1></div>
@@ -603,13 +718,26 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
       <button key={next} aria-current={tab === next ? "page" : undefined} onClick={() => choose(next)}>{next}</button>)}</nav></>}
     {error && <p className="exchange-message error" role="alert">{error}</p>}
     {notice && <p className="exchange-message" role="status">{notice}</p>}
-    {walletBalance && <p className="exchange-message">{t("Spendable CKB","可用 CKB")} {unit(walletBalance.capacity)} CKB
-      {market && <> · {t("In wallet","钱包余额")} {formatTokenAmount(BigInt(walletBalance.tokens), market.decimals)} {market.symbol}</>}</p>}
+    {directApproval&&<div className="exchange-message" role="status">
+      <a href={`https://pudge.explorer.nervos.org/transaction/${directApproval.txHash}`}>{brief(directApproval.txHash)}</a>
+      <button disabled={busy} onClick={()=>void run(()=>checkIndependent(directApproval))}>{t("Check recovery status","检查恢复状态")}</button>
+      <button disabled={busy} onClick={()=>void run(()=>checkIndependent(directApproval,true))}>{t("Retry saved recovery","重试已保存的恢复")}</button>
+    </div>}
+    {wallet&&surface!=="trade"&&<p className="exchange-message" role="status">
+      {balanceState==="ready"&&walletBalance?<>{t("Spendable CKB","可用 CKB")} {unit(walletBalance.capacity)} CKB
+        {market&&<> · {t("In wallet","钱包余额")} {formatTokenAmount(BigInt(walletBalance.tokens),market.decimals)} {market.symbol}</>}</>
+        :balanceState==="loading"?t("Checking spendable balance…","正在检查可用余额…"):t("Spendable balance could not be refreshed.","无法刷新可用余额。")}
+      {balanceState==="error"&&<button onClick={()=>refreshReads(value=>value+1)}>{t("Retry","重试")}</button>}
+    </p>}
     {active && <div className="exchange-message" role="status"><strong>{surface?statusText(active):active.message}</strong>
       {manifest.chain === "ckb_testnet"
         ? <a href={`https://pudge.explorer.nervos.org/transaction/${active.txHash}`} target="_blank" rel="noreferrer">{brief(active.txHash)}</a>
         : <code title={active.txHash}>{brief(active.txHash)}</code>}
       {active.state === "competing-spend" && <button onClick={() => void run(() => requestDepth())}>{t('Refresh live quote','刷新实时报价')}</button>}
+      {active.state==="submitted"&&savedApproval&&<button disabled={busy} onClick={()=>void run(async()=>{
+        const state=await api<Status>({action:"submit",id:savedApproval.id,signed:savedApproval.signed});
+        setActive(state);
+      })}>{t("Check or retry saved approval","检查或重试已保存的批准")}</button>}
     </div>}
     <div className={review && surface!=="trade" ? "exchange-grid reviewing" : "exchange-grid"}>
       <section className={surface==="trade"?"phase2-trade": "exchange-panel"}>
@@ -625,54 +753,100 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
           </header>
           <div className="preview-layout">
             <div className="preview-market-column preview-chart-column">
-              <PreviewChart market={null} zh={zh} loading={market.kind==="launch"?!launchState:!bookHistory} stale={false}
+              <PreviewChart market={null} zh={zh} loading={!marketReadError&&(market.kind==="launch"?!launchState:!bookHistory)} stale={marketReadError}
                 observed={{symbol:market.symbol,decimals:market.decimals,executions:(market.kind==="launch"?launchState:bookHistory)?.executions??emptyExecutions}}/>
+              <section className="preview-card preview-recent">
+                <div className="preview-card-heading"><h2>{t("Recent trades","最近成交")}</h2><Link href="/activity">{t("View activity","查看活动")}</Link></div>
+                {((market.kind==="launch"?launchState:bookHistory)?.executions??[]).length>0?
+                  <div className="exchange-table-wrap"><table><thead><tr><th>{t("Time","时间")}</th><th>{t("Quantity","数量")}</th><th>{t("Gross amount","成交金额")}</th><th>{t("Receipt","回执")}</th></tr></thead>
+                    <tbody>{(market.kind==="launch"?launchState:bookHistory)?.executions.slice(-6).reverse().map((row,index)=>
+                      <tr key={row.txHash??index}><td>{new Date(Number(row.timestampMs)).toLocaleString(locale,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}</td>
+                        <td>{formatTokenAmount(BigInt(row.amount),market.decimals)} {market.symbol}</td><td>{unit(row.gross)} CKB</td>
+                        <td>{row.txHash&&<a href={`https://pudge.explorer.nervos.org/transaction/${row.txHash}`}>{t("Explorer","浏览器")}</a>}</td></tr>)}</tbody>
+                  </table></div>
+                  :<p>{marketReadError?t("Trade history is temporarily unavailable.","交易历史暂不可用。"):
+                    (market.kind==="launch"?launchState:bookHistory)?t("No confirmed trades yet.","暂无已确认成交。"):t("Loading trade history…","正在加载交易历史…")}</p>}
+              </section>
               <section className="preview-card preview-recent"><h2>{t("Market details","市场详情")}</h2>
+                {marketReadError&&<p role="status">{t("Market data could not be refreshed.","无法刷新市场数据。")}
+                  <button type="button" onClick={()=>refreshReads(value=>value+1)}>{t("Retry","重试")}</button></p>}
                 {market.kind==="launch"&&launchState&&<LaunchMetrics state={launchState} market={market} integrated/>}
                 {market.kind!=="launch"&&bookHistory&&<p>{t("Confirmed book volume recorded by Brant","Brant 记录的已确认成交量")} {unit(bookHistory.volume)} CKB</p>}
                 {depth.length>0&&marketSource==="book"&&<p>{t("Executable on loaded levels","已加载档位可成交数量")} {formatTokenAmount(depth.reduce((sum,row)=>sum+BigInt(row.quantity),0n),market.decimals)} {market.symbol}</p>}
               </section>
             </div>
             <section className="preview-market-column preview-ticket-column">
-              <div className="preview-card phase2-ticket">
+              <div className="preview-card preview-ticket phase2-ticket" data-side={tradeSide==="ask"?"buy":"sell"}>
                 <h2>{t("Trade","交易")}</h2>
-                <div className="phase2-side" aria-label={t("Trade direction","交易方向")}>
-                  <button type="button" aria-pressed={tradeSide==="ask"} onClick={()=>{setTradeSide("ask");setDepth([]);setDepthChecked(false);setPicks({});setCursor(undefined);}}>{t("Buy","买入")}</button>
-                  <button type="button" aria-pressed={tradeSide==="bid"} onClick={()=>{setTradeSide("bid");setDepth([]);setDepthChecked(false);setPicks({});setCursor(undefined);}}>{t("Sell","卖出")}</button>
+                <div className="preview-segment" aria-label={t("Trade direction","交易方向")}>
+                  <button type="button" disabled={busy||!!review} aria-pressed={tradeSide==="ask"} onClick={()=>{setTradeSide("ask");setTradeAmount("");setDepth([]);setDepthChecked(false);setPicks({});setCursor(undefined);}}>{t("Buy","买入")}</button>
+                  <button type="button" disabled={busy||!!review} aria-pressed={tradeSide==="bid"} onClick={()=>{setTradeSide("bid");setTradeAmount("");setDepth([]);setDepthChecked(false);setPicks({});setCursor(undefined);}}>{t("Sell","卖出")}</button>
                 </div>
                 {market.kind==="launch"&&<label>{t("Trading venue","交易场所")}
-                  <select value={marketSource} onChange={event=>setMarketSource(event.target.value as "curve"|"book")}>
+                  <select disabled={busy||!!review} value={marketSource} onChange={event=>setMarketSource(event.target.value as "curve"|"book")}>
                     <option value="curve">{t("Launch curve","发行曲线")}</option><option value="book">{t("Order book","订单簿")}</option>
                   </select></label>}
-                {referralField}
+                <details className="preview-funding"><summary>{t("Community referral","社区推荐")}{referral&&" ✓"}</summary>{referralField}</details>
                 {marketSource==="curve"&&market.kind==="launch"?<>
-                  {wallet&&launchState&&<p>{t("Curve holdings","曲线持仓")} {formatTokenAmount(BigInt(launchState.position?.balance??0),market.decimals)} {market.symbol}</p>}
-                  <form className="exchange-fields" onSubmit={event=>curveTrade(event,"curveTrade")}>
+                  <form className="phase2-curve-ticket" onSubmit={event=>{
+                    event.preventDefault();
+                    if(!wallet){open();return;}
+                    curveTrade(event,"curveTrade");
+                  }}>
                     <input type="hidden" name="side" value={tradeSide==="ask"?"buy":"sell"}/>
-                    <label>{t("Token amount","代币数量")} <input name="quantity" inputMode="decimal" placeholder="0.00" required/></label>
-                    <button className="exchange-primary" disabled={busy}>{tradeSide==="ask"?t("Review buy","审核买入"):t("Review sell","审核卖出")}</button>
+                    <input type="hidden" name="quantity" value={preview?.quantity?formatTokenAmount(preview.quantity,market.decimals):""}/>
+                    <label className="preview-well">
+                      {tradeSide==="ask"&&tradeEntry==="budget"?t("You pay (before fees)","支付金额（不含费用）"):t("Token amount","代币数量")}
+                      <span className="preview-well-row"><input aria-label={tradeSide==="ask"&&tradeEntry==="budget"?t("CKB budget","CKB 预算"):t("Token amount","代币数量")}
+                        value={tradeAmount} onChange={event=>setTradeAmount(event.target.value)} inputMode="decimal" placeholder="0.00"/>
+                        <strong>{tradeSide==="ask"&&tradeEntry==="budget"?"CKB":market.symbol}</strong></span>
+                    </label>
+                    <div className="preview-presets">
+                      {tradeSide==="ask"?<>
+                        {[20,50,100,250].map(value=><button key={value} type="button" onClick={()=>{setTradeEntry("budget");setTradeAmount(String(value));}}>{value} CKB</button>)}
+                        <button type="button" onClick={()=>{setTradeEntry(tradeEntry==="budget"?"quantity":"budget");setTradeAmount("");}}>
+                          {tradeEntry==="budget"?t("Enter token amount","输入代币数量"):t("Enter CKB budget","输入 CKB 预算")}</button>
+                      </>:([25,50,75,100].map(percent=><button key={percent} type="button" disabled={!custodyAmount}
+                        onClick={()=>setTradeAmount(formatTokenAmount(custodyAmount*BigInt(percent)/100n,market.decimals))}>{percent}%</button>))}
+                    </div>
+                    <div className="preview-well preview-estimate">
+                      <span>{tradeSide==="ask"?t("You receive (estimated)","预计收到"):t("Gross proceeds (before fees)","预计收入（不含费用）")}</span>
+                      <div className="preview-well-row"><output>{preview?.quantity?(tradeSide==="ask"?formatTokenAmount(preview.quantity,market.decimals):unit(preview.gross)):"—"}</output>
+                        <strong>{tradeSide==="ask"?market.symbol:"CKB"}</strong></div>
+                    </div>
+                    {wallet&&<div className="preview-ticket-details">
+                      <p>{balanceState==="ready"&&walletBalance?<>{t("Spendable CKB","可用 CKB")} <strong>{unit(walletBalance.capacity)} CKB</strong></>
+                        :balanceState==="loading"?t("Checking spendable balance…","正在检查可用余额…"):t("Spendable balance unavailable","无法获取可用余额")}</p>
+                      <p>{t("Curve holdings","曲线持仓")} <strong>{launchState?formatTokenAmount(custodyAmount,market.decimals):"—"} {market.symbol}</strong></p>
+                      {balanceState==="error"&&<button type="button" onClick={()=>refreshReads(value=>value+1)}>{t("Retry balance","重查余额")}</button>}
+                    </div>}
+                    <button className="exchange-primary" disabled={busy||!!review||Boolean(wallet&&(!preview?.quantity||marketReadError))}>
+                      {!wallet?t("Connect wallet","连接钱包"):tradeSide==="ask"?t("Review buy","审核买入"):t("Review sell","审核卖出")}</button>
                   </form>
                 </>:<>
                   {selectedBook}
                   <div className="exchange-actions"><button disabled={busy} onClick={()=>void run(()=>requestDepth())}>{t("Load live depth","加载实时深度")}</button>
                     {cursor&&<button disabled={busy} onClick={()=>void run(()=>requestDepth(cursor))}>{t("More levels","更多档位")}</button>}</div>
                   {depthChecked&&!depth.length&&<p role="status">{t("No executable levels on this side.","此方向暂无可成交档位。")}</p>}
-                  {!!depth.length&&<form onSubmit={event=>{event.preventDefault();void run(sweep);}}>
+                  {!!depth.length&&<form onSubmit={event=>{event.preventDefault();if(!wallet){open();return;}void run(sweep);}}>
                     <div className="exchange-table-wrap"><table><thead><tr><th>{t("Available","可成交")}</th><th>{t("Gross price","总价")}</th><th>{t("Your amount","数量")}</th></tr></thead>
                       <tbody>{depth.map(row=><tr key={rowId(row)}><td>{formatTokenAmount(BigInt(row.quantity),market.decimals)} {market.symbol}</td>
                         <td>{unit(row.gross)} CKB</td><td><input aria-label={t("Amount for level ","档位数量 ")+(row.position+1)} inputMode="decimal"
                           value={picks[rowId(row)]??""} onChange={event=>setPicks({...picks,[rowId(row)]:event.target.value})}/></td></tr>)}</tbody></table></div>
-                    <button className="exchange-primary" disabled={busy}>{tradeSide==="ask"?t("Review buy","审核买入"):t("Review sell","审核卖出")}</button>
+                    <button className="exchange-primary" disabled={busy||!!review}>{!wallet?t("Connect wallet","连接钱包"):
+                      tradeSide==="ask"?t("Review buy","审核买入"):t("Review sell","审核卖出")}</button>
                   </form>}
                 </>}
-                {!wallet&&<button type="button" onClick={open}>{t("Connect wallet","连接钱包")}</button>}
+                {(marketSource==="book"||market.kind!=="launch")&&!depth.length&&!wallet&&<button type="button" className="exchange-primary" onClick={open}>{t("Connect wallet","连接钱包")}</button>}
               </div>
+              {reviewCard}
             </section>
           </div>
         </>}
         {surface==="activity"&&<>
           <h2>{t("Exchange transactions","交易所记录")}</h2>
-          {wallet?<ul>{activity.map(entry=><li key={entry.id}><a href={`https://pudge.explorer.nervos.org/transaction/${entry.txHash}`}>{brief(entry.txHash)}</a> · {statusText(entry)}</li>)}</ul>
+          {wallet?(activity.length?<ul>{activity.map(entry=><li key={entry.id}><a href={`https://pudge.explorer.nervos.org/transaction/${entry.txHash}`}>{brief(entry.txHash)}</a> · {statusText(entry)}</li>)}</ul>
+            :<p>{t("No saved exchange transactions.","暂无已保存的交易记录。")}</p>)
             :<p>{t("Connect a wallet to see exchange activity.","连接钱包以查看交易记录。")}</p>}
         </>}
         {surface==="holdings"&&<>
@@ -730,16 +904,36 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
             </div>}
           </>}
         </>}
-        {tab === "Launch" && <><h2>{t('Launch a token','发行代币')}</h2><p>{t('Choose the supply and what buyers would pay for it in total. The launch creates the fixed supply once. The creator has no ongoing mint authority.','设置供应量和全部售出时的总价值。发行只创建一次固定供应量，创建者无法继续铸造。')}</p>
-          <form className="exchange-fields" onSubmit={submitLaunch}>
-            <label>{t('Token name','代币名称')}<input name="name" required placeholder="Juniper" /></label>
-            <label>{t('Ticker','代币简称')}<input name="symbol" required placeholder="JUN" /></label>
-            <label>{t('Total supply','总供应量')}<input name="supply" inputMode="decimal" defaultValue="1000000" required /></label>
-            <label>{t('Decimal places','小数位数')}<input name="decimals" type="number" min="0" max="8" defaultValue="8" required /></label>
-            <label>{t('Total value at full sale (CKB)','全部售出总额（CKB）')}<input name="raise" inputMode="decimal" defaultValue="10000" required /></label>
-            <label className="exchange-check"><input name="fees" type="checkbox" defaultChecked /> {t('Enable trade fees and community referrals','启用手续费和社区推荐')}</label>
-            <button className="exchange-primary" disabled={busy}>{t('Review token launch','审核发行')}</button>
-          </form></>}
+        {tab === "Launch" && <><h2>{t('Launch a token','发行代币')}</h2>
+          {surface&&<ol className="launch-steps" aria-label={t("Launch progress","发行进度")}>
+            {[t("Token details","代币详情"),t("Review and approve","审核并批准"),t("Confirmation","确认")].map((step,index)=><li key={step}
+              aria-current={index===(published||active?.state==="submitted"?2:review?1:0)?"step":undefined}>{step}</li>)}
+          </ol>}
+          <p>{t('Choose the supply and what buyers would pay for it in total. The launch creates the fixed supply once. The creator has no ongoing mint authority.','设置供应量和全部售出时的总价值。发行只创建一次固定供应量，创建者无法继续铸造。')}</p>
+          <div className={surface?"launch-grid":undefined}>
+            <form className="exchange-fields" onSubmit={submitLaunch} onChange={event=>{
+              const values=fields(event);
+              setLaunchDraft({name:str(values,"name"),symbol:str(values,"symbol"),supply:str(values,"supply"),raise:str(values,"raise"),decimals:str(values,"decimals")});
+            }}>
+              <label>{t('Token name','代币名称')}<input name="name" required placeholder="Juniper" /></label>
+              <label>{t('Ticker','代币简称')}<input name="symbol" required placeholder="JUN" /></label>
+              <label>{t('Total supply','总供应量')}<input name="supply" inputMode="decimal" defaultValue="1000000" required /></label>
+              <label>{t('Decimal places','小数位数')}<input name="decimals" type="number" min="0" max="8" defaultValue="8" required /></label>
+              <label className="wide">{t('Total value at full sale (CKB)','全部售出总额（CKB）')}<input name="raise" inputMode="decimal" defaultValue="10000" required /></label>
+              <label className="exchange-check wide"><input name="fees" type="checkbox" defaultChecked /> {t('Enable trade fees and community referrals','启用手续费和社区推荐')}</label>
+              <button className="exchange-primary" disabled={busy||!!review}>{t('Review token launch','审核发行')}</button>
+            </form>
+            {surface&&<aside className="launch-aside" aria-label={t("Token preview","代币预览")}>
+              <h3>{launchDraft.name||t("Token preview","代币预览")}</h3>
+              <p>{launchDraft.symbol.toUpperCase()||"xUDT"} / CKB</p>
+              <dl className="exchange-breakdown">
+                <div><dt>{t("Fixed supply","固定供应量")}</dt><dd>{launchDraft.supply||"—"}</dd></div>
+                <div><dt>{t("Decimal places","小数位数")}</dt><dd>{launchDraft.decimals||"—"}</dd></div>
+                <div><dt>{t("Value at full sale","全部售出总额")}</dt><dd>{launchDraft.raise||"—"} CKB</dd></div>
+              </dl>
+              <p>{t("Your review separates the network fee and the CKB held by the market.","审核页分别显示网络费和市场占用的 CKB。")}</p>
+            </aside>}
+          </div></>}
         {tab === "Import" && <><h2>{t('Import an existing token','导入现有代币')}</h2><p>{t('Enter a token output from this network to verify its exact identity. Plain xUDT and sUDT assets are supported.','输入当前网络上的代币输出以验证其身份。支持标准 xUDT 和 sUDT。')}</p>
           <form className="exchange-fields" onSubmit={importMarket}>
             <label className="wide">{t('Token output reference','代币输出编号')}<input name="source" placeholder="Transaction ID:output number" required /></label>
@@ -799,7 +993,8 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
               {unit(shard.fees)} CKB accrued · {brief(shard.outPoint.txHash)}
             </label>)}
             {!!community.shards.length && <button disabled={busy} onClick={() => void run(() => makeReview({ action: "claim",
-              shards: community.shards.filter(shard => shards[pointText(shard.outPoint)]).map(shard => shard.outPoint) }))}>{t('Review collector claim','审核费用领取')}</button>}
+              shards: community.shards.filter(shard => shards[pointText(shard.outPoint)]).map(shard => shard.outPoint) }))}>
+              {surface&&!community.shards.some(shard=>shards[pointText(shard.outPoint)])?t("Review claim for all my shards","审核领取我的全部收款单元"):t('Review collector claim','审核费用领取')}</button>}
           </div>}
         </>}
         {surface!=="activity"&&tab === "Recovery" && <><h2>{t('Recover from CKB','从 CKB 恢复')}</h2><p>{t('Use the original publication reference. The exchange reconstructs the current order or vault directly from your local node.','使用原始发布编号直接从 CKB 节点恢复当前订单或金库。')}</p>
@@ -821,30 +1016,7 @@ function ExchangeDesk({ manifest, directRpc, fixtureEnabled, preparationOnly, cl
         </>}
         {published && reviewAction !== "register" && <p className="exchange-reference">Last publication <code>{pointText(published)}</code></p>}
       </section>
-      {review && <aside className="exchange-panel exchange-review" aria-label="Transaction review">
-        <h2>{t('Review transaction','审核交易')}</h2><p>{review.disclosure ?? (independent ? "This recovery goes directly to your local CKB node." : "Check the amounts before approving in your wallet.")}</p>
-        <dl className="exchange-breakdown">
-          <div><dt>{t('Gross trade amount','交易总额')}</dt><dd>{unit(review.gross)} CKB</dd></div>
-          <div><dt>{t('Trade fee','交易手续费')}</dt><dd>{unit(review.fees.total)} CKB</dd></div>
-          <div><dt>{t('Community share','社区份额')}</dt><dd>{unit(review.fees.community)} CKB</dd></div>
-          <div><dt>{t('Platform share','平台份额')}</dt><dd>{unit(review.fees.platform)} CKB</dd></div>
-          <div><dt>{t('Network fee','网络费')}</dt><dd>{unit(review.fee)} CKB</dd></div>
-          <div><dt>{t('Capacity occupied in wallet outputs','钱包输出占用容量')}</dt><dd>{unit(review.accounting?.occupied ?? review.occupied)} CKB</dd></div>
-          <div><dt>{t('Spendable capacity returned','退回的可用容量')}</dt><dd>{unit(review.accounting?.returned ?? review.returned)} CKB</dd></div>
-          {BigInt(review.deposited ?? 0) > 0n && <div><dt>Funded capacity deposited</dt><dd>{unit(review.deposited)} CKB</dd></div>}
-          {BigInt(review.released ?? 0) > 0n && <div><dt>Capacity withdrawn</dt><dd>{unit(review.released)} CKB</dd></div>}
-          {BigInt(review.collectorClaims ?? 0) > 0n && <div><dt>Fees included in claim</dt><dd>{unit(review.collectorClaims)} CKB</dd></div>}
-          {BigInt(review.sponsoredCapacity ?? 0) > 0n && <div><dt>Additional settlement capacity</dt><dd>{unit(review.sponsoredCapacity)} CKB</dd></div>}
-        </dl>
-        <p className="exchange-reference"><code title={review.txHash}>{brief(review.txHash)}</code> · {review.inputs.length - review.walletIndex} wallet inputs</p>
-        <div className="exchange-actions">
-          <button className="exchange-primary" disabled={busy || preparationOnly} onClick={() => void run(approve)}>{t('Approve with wallet','在钱包中批准')}</button>
-          <button disabled={busy} onClick={() => void run(async () => {
-            if (!independent) await api({ action: "release", id: review.id });
-            setReview(undefined);
-          })}>{t('Cancel review','取消审核')}</button>
-        </div>
-      </aside>}
+      {surface!=="trade"&&reviewCard}
     </div>
   </Wrapper>;
 }

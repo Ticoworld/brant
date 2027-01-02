@@ -1,0 +1,206 @@
+"use client";
+
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {useSigner} from '@ckb-ccc/connector-react';
+import {ccc} from '@ckb-ccc/core';
+import {cccA} from '@ckb-ccc/core/advanced';
+import {useAccount} from '../account-provider';
+import {ExchangeCkbClient} from '../../../lib/v2-engine/exchange-client';
+import {verifyExchangeManifest,type ExchangeManifest} from '../../../lib/v2-engine/exchange-manifest';
+import {directExchangeReceipt} from '../../../lib/v2-engine/exchange-direct-receipt';
+import {signFundedOrderReview} from '../../../lib/v2-engine/funded-order-review';
+import {qualifyExchangeWallet} from '../../../lib/v2-engine/exchange-wallet';
+import {prepareExchangeOperation} from '../../../lib/v2-engine/exchange-operations';
+import {parseExchangeOperation} from '../../../lib/v2-engine/exchange-request';
+import {api,friendly,nativeRpc,useText,type RawTx,type Review,type Status} from './client';
+
+export type ExchangeConfig={manifest:ExchangeManifest;directRpc:string;preparationOnly?:boolean};
+export type ExchangeWallet={signer:ccc.Signer;owner:ccc.Script;joyWitnessBytes?:number};
+export type Stage=''|'checking'|'wallet'|'submitting';
+type Direct={txHash:string;signed:RawTx};
+type Saved={id:string;txHash:string;signed:RawTx};
+/** The saved review can no longer settle. Callers prepare a new one and ask again. */
+export class StaleReview extends Error{}
+
+const methods=cccA.JsonRpcTransformers;
+const settled=['confirmed','competing-spend','expired','released'];
+const raw=(review:Review)=>({tx:ccc.Transaction.from(methods.transactionTo(review.transaction)),fee:BigInt(review.fee),walletIndex:review.walletIndex,
+  inputs:review.inputs.map(cell=>({...cell,capacity:BigInt(cell.capacity)}))});
+function session(){
+  const key='brant.exchange.session';
+  let value=sessionStorage.getItem(key);
+  if(!value||!/^[0-9a-f-]{36}$/.test(value)){value=crypto.randomUUID();sessionStorage.setItem(key,value);}
+  return value;
+}
+
+/** One wallet, one review journal and one approval path for every exchange screen. */
+export function useExchange({manifest,directRpc,preparationOnly}:ExchangeConfig){
+  const connected=useSigner(),account=useAccount(),{t}=useText();
+  const [wallet,setWallet]=useState<ExchangeWallet>();
+  const [walletError,setWalletError]=useState('');
+  const [active,setActive]=useState<Status>();
+  const [saved,setSaved]=useState<Saved>();
+  const [direct,setDirect]=useState<Direct>();
+  const [stage,setStage]=useState<Stage>('');
+  const [version,setVersion]=useState(0);
+  const [notice,setNotice]=useState('');
+  const lock=useRef(false);
+  const genesis=manifest.genesis;
+  const key=wallet?`brant.exchange.${genesis}.${wallet.owner.hash()}`:'';
+  const directKey=wallet?`brant.exchange.direct.${genesis}.${wallet.owner.hash()}`:'';
+  const refreshAccount=account.refresh;
+
+  useEffect(()=>{
+    let current=true;
+    setWallet(undefined);setWalletError('');setActive(undefined);setSaved(undefined);setDirect(undefined);setNotice('');
+    if(connected)void(async()=>{
+      const owner=(await connected.getRecommendedAddressObj()).script;
+      await qualifyExchangeWallet(connected,genesis,owner);
+      if(current)setWallet({owner,signer:connected,joyWitnessBytes:connected.signType===ccc.SignerSignType.JoyId?969:undefined});
+    })().catch(error=>{if(current)setWalletError(friendly(error,t));});
+    return()=>{current=false;};
+  },[connected,genesis,account.owner,t]);
+
+  // A wallet approval survives reloads. Deliver it again, then ask the chain what happened.
+  useEffect(()=>{
+    if(!key)return;
+    let current=true;
+    void(async()=>{
+      const local=localStorage.getItem(directKey);
+      if(local&&current)setDirect(JSON.parse(local));
+      const stored=localStorage.getItem(key);
+      if(stored){
+        const approval=JSON.parse(stored) as Saved;
+        if(!current)return;
+        setSaved(approval);
+        setActive({id:approval.id,txHash:approval.txHash,state:'submitted',message:''});
+        const status=await api<Status>({action:'submit',id:approval.id,signed:approval.signed});
+        if(current)setActive(status);
+      }else{
+        const [attempt]=await api<Status[]>({action:'recover',owner:wallet!.owner.hash()});
+        if(current&&attempt)setActive(attempt);
+      }
+    })().catch(error=>{if(current)setNotice(friendly(error,t));});
+    return()=>{current=false;};
+  },[key]);
+
+  useEffect(()=>{
+    if(active?.state!=='submitted')return;
+    let current=true,polling=false;
+    const timer=setInterval(()=>{
+      if(document.hidden||polling)return;
+      polling=true;
+      void api<Status>({action:'status',id:active.id}).then(status=>{
+        if(current&&status.state!=='submitted'&&status.state!=='reviewed')setActive(status);
+      }).catch(()=>{}).finally(()=>{polling=false;});
+    },4_000);
+    return()=>{current=false;clearInterval(timer);};
+  },[active]);
+
+  useEffect(()=>{
+    if(!active||!key||!settled.includes(active.state))return;
+    const stored=localStorage.getItem(key);
+    if(stored&&JSON.parse(stored).id===active.id)localStorage.removeItem(key);
+    localStorage.setItem(key+'.receipt',active.id);
+    setSaved(undefined);
+    setVersion(value=>value+1);
+    void refreshAccount();
+  },[active,key,refreshAccount]);
+
+  const pending=active?.state==='submitted'||!!saved||!!direct;
+  const prepare=useCallback(async(request:Record<string,unknown>,signal?:AbortSignal)=>{
+    if(!wallet)throw Error(t('Connect your wallet first.','请先连接钱包。'));
+    if(localStorage.getItem(key)||localStorage.getItem(directKey))throw Error(t('Your last transaction is still confirming.','上一笔交易仍在确认中。'));
+    return api<Review>({...request,owner:wallet.owner,joyWitnessBytes:wallet.joyWitnessBytes,session:session()},signal);
+  },[wallet,key,directKey,t]);
+  /** Give reserved funds back at once. Survives leaving the page. */
+  const release=useCallback((id:string)=>{
+    void fetch('/api/exchange',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'release',id})}).catch(()=>{});
+  },[]);
+
+  const exclusive=useCallback(async<T,>(work:()=>Promise<T>)=>{
+    if(lock.current)throw Error(t('Finish the open wallet request first.','请先完成当前的钱包请求。'));
+    lock.current=true;setNotice('');
+    try{return await work();}finally{lock.current=false;setStage('');}
+  },[t]);
+
+  const approve=useCallback((review:Review)=>exclusive(async()=>{
+    if(preparationOnly)throw Error(t('Trading is paused on this preview.','此预览站点暂停交易。'));
+    if(!wallet)throw Error(t('Connect your wallet first.','请先连接钱包。'));
+    setStage('checking');
+    const status=await api<Status&{ready:boolean}>({action:'ready',id:review.id});
+    if(!status.ready)throw new StaleReview(t('The market just moved. Check the refreshed amounts and try again.','市场价格已变化，请核对更新后的金额再试。'));
+    setStage('wallet');
+    const checked=await signFundedOrderReview(wallet.signer,raw(review),{owner:wallet.owner,genesis,feeRate:BigInt(review.feeRate)});
+    const signed=methods.transactionFrom(checked);
+    const approval={id:review.id,txHash:review.txHash,signed};
+    localStorage.setItem(key,JSON.stringify(approval));
+    setSaved(approval);
+    setActive({id:review.id,txHash:review.txHash,state:'submitted',message:''});
+    setStage('submitting');
+    const result=await api<Status>({action:'submit',id:review.id,signed}).catch(error=>{
+      setNotice(friendly(error,t));
+      return undefined;
+    });
+    if(result)setActive(result);
+  }),[exclusive,wallet,key,genesis,preparationOnly,t]);
+
+  const retry=useCallback(()=>exclusive(async()=>{
+    if(!saved)return;
+    setStage('submitting');
+    setActive(await api<Status>({action:'submit',id:saved.id,signed:saved.signed}));
+  }).catch(error=>setNotice(friendly(error,t))),[exclusive,saved,t]);
+
+  /** Build, sign and send through the trader's own node, without this server. */
+  const prepareDirect=useCallback((operation:Record<string,unknown>,proof?:File)=>exclusive(async()=>{
+    if(!wallet)throw Error(t('Connect your wallet first.','请先连接钱包。'));
+    if(pending)throw Error(t('Your last transaction is still confirming.','上一笔交易仍在确认中。'));
+    setStage('checking');
+    const rpc=nativeRpc(directRpc);
+    await verifyExchangeManifest(rpc,manifest);
+    const {review:draft,feeRate,...details}=await prepareExchangeOperation(rpc,manifest,parseExchangeOperation(operation),
+      {...wallet,walletBlocked:new Set(),collectorBlocked:new Set(),prove:proof?async()=>JSON.parse(await proof.text()):undefined});
+    return JSON.parse(JSON.stringify({...details,id:draft.tx.hash(),txHash:draft.tx.hash(),transaction:methods.transactionFrom(draft.tx),
+      inputs:draft.inputs,walletIndex:draft.walletIndex,fee:draft.fee,feeRate},(_,value)=>typeof value==='bigint'?value.toString():value)) as Review;
+  }),[exclusive,wallet,pending,directRpc,manifest,t]);
+
+  const approveDirect=useCallback((review:Review)=>exclusive(async()=>{
+    if(!wallet)throw Error(t('Connect your wallet first.','请先连接钱包。'));
+    setStage('wallet');
+    const original=wallet.signer,client=new ExchangeCkbClient(directRpc,manifest);
+    const signer={client,type:original.type,signType:original.signType,
+      getIdentity:()=>original.getIdentity(),isConnected:()=>original.isConnected(),getRecommendedAddressObj:()=>original.getRecommendedAddressObj(),
+      prepareTransaction:(tx:ccc.Transaction)=>Promise.resolve(tx),signOnlyTransaction:(tx:ccc.Transaction)=>original.signOnlyTransaction(tx),
+    } as unknown as ccc.Signer;
+    const signed=methods.transactionFrom(await signFundedOrderReview(signer,raw(review),{owner:wallet.owner,genesis,feeRate:BigInt(review.feeRate)}));
+    setStage('submitting');
+    const rpc=nativeRpc(directRpc);
+    await verifyExchangeManifest(rpc,manifest);
+    await rpc('estimate_cycles',[signed]);
+    const attempt={txHash:review.txHash,signed};
+    localStorage.setItem(directKey,JSON.stringify(attempt));
+    setDirect(attempt);
+    if(await rpc('send_transaction',[signed,'passthrough'])!==attempt.txHash)throw Error('Unexpected recovery transaction');
+  }),[exclusive,wallet,directRpc,manifest,genesis,directKey,t]);
+
+  const checkDirect=useCallback((send:boolean)=>exclusive(async()=>{
+    if(!direct)return;
+    const rpc=nativeRpc(directRpc);
+    const receipt=await directExchangeReceipt(rpc,genesis,direct.txHash,direct.signed.inputs);
+    if(receipt.state==='confirmed'||receipt.state==='competing-spend'){
+      localStorage.removeItem(directKey);setDirect(undefined);setVersion(value=>value+1);
+      setNotice(receipt.state==='confirmed'?t('Recovery confirmed on CKB.','恢复交易已在 CKB 确认。'):t('Another transaction used these funds first.','资金已被另一笔交易使用。'));
+      return;
+    }
+    if(receipt.state==='unknown'&&send){
+      await verifyExchangeManifest(rpc,manifest);
+      await rpc('estimate_cycles',[direct.signed]);
+      if(await rpc('send_transaction',[direct.signed,'passthrough'])!==direct.txHash)throw Error('Unexpected recovery transaction');
+    }
+    setNotice(t('Recovery is waiting for confirmation. Your signed transaction is saved here.','恢复交易正在等待确认，已签名的交易保存在此。'));
+  }).catch(error=>setNotice(friendly(error,t))),[exclusive,direct,directRpc,genesis,directKey,manifest,t]);
+
+  return {account,wallet,walletError,active,saved,direct,pending,stage,version,notice,setNotice,preparationOnly:!!preparationOnly,directRpc,
+    prepare,release,approve,retry,prepareDirect,approveDirect,checkDirect,dismiss:useCallback(()=>setActive(undefined),[]),manifest};
+}
+export type Exchange=ReturnType<typeof useExchange>;

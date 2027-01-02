@@ -9,7 +9,7 @@ import localFont from 'next/font/local';
 import {useLocale} from '../i18n-provider';
 import {useAccount} from './account-provider';
 import {copy} from './copy';
-import {ActivityIcon,AlertIcon,GlobeIcon,LaunchIcon,MarketsIcon,PortfolioIcon,TradeIcon,WalletIcon} from '../design/icons';
+import {ActivityIcon,AlertIcon,CommunityIcon,GlobeIcon,LaunchIcon,MarketsIcon,PortfolioIcon,TradeIcon,WalletIcon} from '../design/icons';
 import {ThemeToggle} from '../design/theme';
 import './navigation.css';
 import {usePhase2} from '../providers';
@@ -26,6 +26,9 @@ function NavigationLabel({label}: {label: string}) {
   return <span className="brant-nav-label" aria-busy={pending}>{label}</span>;
 }
 
+/** The market the Trade tab returns to. The RVK and JQT screens keep their own selection. */
+const LAST_MARKET_KEY='brant.last-market';
+
 export default function TraderNavigation() {
   const account = useAccount();
   return <NavigationHeader account={account}/>;
@@ -37,10 +40,12 @@ export function NavigationHeader({account}: {account: Pick<ReturnType<typeof use
   const [lastMarket,setLastMarket]=useState('');
   useEffect(()=>{
     try{
-      const id=localStorage.getItem(ACTIVE_MARKET_KEY)||'';
+      const open=pathname.startsWith('/market/')?pathname.slice(8):'';
+      if(phase2&&open)localStorage.setItem(LAST_MARKET_KEY,open);
+      const id=(phase2&&localStorage.getItem(LAST_MARKET_KEY))||localStorage.getItem(ACTIVE_MARKET_KEY)||'';
       setLastMarket(/^0x[0-9a-f]{64}$/.test(id)||id==='pudge-xudt'?id:'');
     }catch{setLastMarket('');}
-  },[pathname]);
+  },[pathname,phase2]);
   const tradeHref=/^\/market\/(?:0x[0-9a-f]{64}|pudge-xudt)$/.test(pathname)
     ? pathname
     : lastMarket ? '/market/'+lastMarket : '/?trade=1';
@@ -81,5 +86,6 @@ export function NavigationHeader({account}: {account: Pick<ReturnType<typeof use
   </header>
   <nav className="brant-tabbar" aria-label={zh ? '移动导航' : 'Mobile navigation'}>
     {items.map(([href,key]) => {const Icon=icons[key];return <Link key={key} href={hrefFor(key,href)} aria-current={current(key,href) ? 'page' : undefined}><Icon/><span>{copy(locale,key)}</span></Link>;})}
+    {phase2&&<Link href="/community" aria-current={pathname==='/community'?'page':undefined}><CommunityIcon/><span>{zh?'社区':'Community'}</span></Link>}
   </nav></>;
 }

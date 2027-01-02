@@ -64,7 +64,7 @@ async function issue() {
   const maxPool = BigInt(pool.tx_size_limit ?? maxBlock);
   const data = ccc.hexFrom(ccc.numLeToBytes(100_000n * unit, 16));
   const deposited = fundedOccupiedCapacity(owner, type, data);
-  const review = await fundExchangeReview(discoverExchangeFunding(rpc, { genesis: manifest.genesis, owner, blocked: blocked().walletBlocked }), {
+  const review = await fundExchangeReview(discoverExchangeFunding(rpc, { genesis: manifest.genesis, owner, blocked: blocked().walletBlocked,protectedCodes:manifest.codes }), {
     owner, feeRate, witnessBytes, deps: [...deps, exchangeToken(manifest, type).dep], maxBytes: maxPool < maxBlock ? maxPool : maxBlock,
     build: funding => assembleFundedTransaction(funding, [], [{ lock: owner, type, data, capacity: deposited }], []),
   });

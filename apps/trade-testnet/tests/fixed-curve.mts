@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { decodeFixedCurveTerms, encodeFixedCurveTerms, fixedCurveQuote, fixedCurveReserve } from "../lib/v2-engine/fixed-curve.ts";
+import { decodeFixedCurveTerms, encodeFixedCurveTerms, fixedCurveBuyWithinBudget, fixedCurveQuote, fixedCurveReserve } from "../lib/v2-engine/fixed-curve.ts";
 
 const ckb = 100_000_000n;
 const token = 10n ** 18n;
@@ -25,6 +25,12 @@ const cost = fixedCurveQuote(terms, before, "buy", first + second);
 assert(cost > 0n);
 assert.equal(cost, fixedCurveQuote(terms, before, "buy", first) + fixedCurveQuote(terms, before - first, "buy", second));
 assert.equal(cost, fixedCurveQuote(terms, before - first - second, "sell", first + second));
+const budget=fixedCurveBuyWithinBudget(terms,before,cost);
+assert(budget.quantity>=first+second);
+assert.equal(fixedCurveQuote(terms,before,"buy",budget.quantity),budget.gross);
+assert(fixedCurveQuote(terms,before,"buy",budget.quantity+1n)>cost);
+assert.deepEqual(fixedCurveBuyWithinBudget(terms,before,0n),{quantity:0n,gross:0n});
+assert.deepEqual(fixedCurveBuyWithinBudget(terms,0n,ckb),{quantity:0n,gross:0n});
 
 const largest = { supply: maxAmount, capacityFloor: 1n, linearReserve: maxCapacity / 2n, quadraticReserve: maxCapacity / 2n };
 const nearEnd = fixedCurveReserve(largest, maxAmount - 1n);

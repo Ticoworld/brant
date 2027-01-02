@@ -24,13 +24,29 @@ export function exchangeWalletTerms(manifest: ExchangeManifest, owner: ccc.Scrip
   throw Error("Select a supported CKB wallet. JoyID uses its main passkey and a reviewed witness size.");
 }
 
+/** Start reading wallet cells while the rest of a review is being prepared. */
+export function eagerFunding(wallet: AsyncGenerator<OrderCell>): AsyncGenerator<OrderCell> {
+  const first = wallet.next();
+  first.catch(() => {});
+  return (async function* () {
+    for (let item = await first; !item.done; item = await wallet.next()) yield item.value;
+  })();
+}
+
+export const walletCannotFund = "Available wallet cells cannot fund this review including fees and required capacity";
+
 export async function* discoverExchangeFunding(rpc: FundedRpc, input: {
-  genesis: string; owner: ccc.Script; asset?: ccc.Script; blocked: ReadonlySet<string>;
+  genesis: string; owner: ccc.Script; asset?: ccc.Script; blocked: ReadonlySet<string>; protectedCodes?:ExchangeManifest["codes"];
 }) {
-  const { owner, asset, blocked } = input;
+  const { owner, asset } = input;
+  const blocked=new Set(input.blocked);
+  for(const code of Object.values(input.protectedCodes??{}))blocked.add(exchangePointKey(code.outPoint));
   const [genesis, tip, indexed, pending] = await Promise.all([rpc("get_block_hash", ["0x0"]), rpc("get_tip_header"),
     rpc("get_indexer_tip"), pendingExchangeSpends(rpc)]);
-  if (genesis !== input.genesis || !tip?.hash || indexed?.block_hash !== tip.hash) throw Error("Wallet funding index is catching up");
+  if (genesis !== input.genesis || !tip?.hash || !indexed?.block_hash ||
+      (indexed.block_hash!==tip.hash && await rpc("get_block_hash",[indexed.block_number])!==indexed.block_hash)) {
+    throw Error("Wallet funding index is catching up");
+  }
   const query = { script: { code_hash: owner.codeHash, hash_type: owner.hashType, args: owner.args },
     script_type: "lock", script_search_mode: "exact", with_data: true };
   const seen = new Set<string>();
@@ -41,27 +57,35 @@ export async function* discoverExchangeFunding(rpc: FundedRpc, input: {
     if (!page.objects.length) return;
     if (typeof page.last_cursor !== "string" || page.last_cursor === cursor) throw Error("Wallet funding cursor did not advance");
     cursor = page.last_cursor;
-    const candidates: OrderCell[] = [];
-    for (const item of page.objects) {
+    const lookup = (page.objects as {out_point:{tx_hash:string;index:string};
+      output:{type?:{code_hash:string;hash_type:string;args:string}|null};output_data?:string}[]).flatMap(item=>{
       const outPoint = { txHash: item.out_point.tx_hash as string, index: item.out_point.index as string };
       const key = exchangePointKey(outPoint);
-      if (seen.has(key) || blocked.has(key) || pending.has(key)) continue;
+      if (seen.has(key) || blocked.has(key) || pending.has(key)) return [];
       seen.add(key);
       const type = item.output.type;
-      if (type && (!asset || type.code_hash !== asset.codeHash || type.hash_type !== asset.hashType || type.args !== asset.args)) continue;
-      if (type ? !/^0x[0-9a-f]{32}$/.test(item.output_data) : item.output_data !== "0x") continue;
-      const live = await rpc("get_live_cell", [fundedRpcPoint(outPoint), true, true]);
-      if (live?.status !== "live" || !live.block_hash) continue;
+      if (type && (!asset || type.code_hash !== asset.codeHash || type.hash_type !== asset.hashType || type.args !== asset.args)) return [];
+      if (type ? !/^0x[0-9a-f]{32}$/.test(item.output_data??"") : item.output_data !== "0x") return [];
+      return [{outPoint,type}];
+    });
+    const check=async({outPoint,type}:typeof lookup[number]):Promise<OrderCell|undefined>=>{
+      const live=await rpc("get_live_cell", [fundedRpcPoint(outPoint),true,true]);
+      if (live?.status !== "live" || !live.block_hash) return;
       const { output, data } = live.cell;
       if (!owner.eq({ codeHash: output.lock.code_hash, hashType: output.lock.hash_type, args: output.lock.args }) ||
           output.type?.code_hash !== type?.code_hash || output.type?.hash_type !== type?.hash_type || output.type?.args !== type?.args) {
         throw Error("Wallet funding differs from the indexed cell");
       }
-      if (type ? !/^0x[0-9a-f]{32}$/.test(data.content) : data.content !== "0x") continue;
-      candidates.push({ outPoint, capacity: BigInt(output.capacity), data: data.content, lock: owner, type: type ? asset : undefined });
+      if (type ? !/^0x[0-9a-f]{32}$/.test(data.content) : data.content !== "0x") return;
+      return {outPoint,capacity:BigInt(output.capacity),data:data.content,lock:owner,type:type?asset:undefined};
+    };
+    for(let offset=0;offset<lookup.length;offset+=32){
+      const cells=await Promise.all(lookup.slice(offset,offset+32).map(check));
+      const canonical=await rpc("get_block_hash",[tip.number]);
+      if(canonical!==tip.hash||(indexed.block_hash!==tip.hash&&
+        await rpc("get_block_hash",[indexed.block_number])!==indexed.block_hash))throw Error("Chain reorganized during wallet funding discovery");
+      for(const cell of cells)if(cell)yield cell;
     }
-    if (await rpc("get_block_hash", [tip.number]) !== tip.hash) throw Error("Chain reorganized during wallet funding discovery");
-    for (const cell of candidates) yield cell;
   }
 }
 
@@ -96,5 +120,5 @@ export async function fundExchangeReview<T extends Draft>(wallet: AsyncIterable<
       if (!(error instanceof Error) || !/Insufficient (?:funding|wallet funding|wallet tokens)|Output capacity is outside|Output capacity does not fit/.test(error.message)) throw error;
     }
   }
-  throw Error("Available wallet cells cannot fund this review including fees and required capacity");
+  throw Error(walletCannotFund);
 }

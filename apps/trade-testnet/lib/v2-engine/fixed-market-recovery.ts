@@ -54,10 +54,22 @@ function requireTypeId(script: ccc.Script | undefined) {
  * The proof tool must reconstruct the returned live root before signing. */
 export async function recoverFixedMarket(rpc: Rpc, scope: Scope) {
   const initial = (index: string) => ({ tx_hash: scope.initialization, index });
+  // Both lineages can reference the same block bodies. Preserve independent
+  // live and canonical tip checks in each lookup.
+  const blocks=new Map<string,Promise<unknown>>();
+  const replay:Rpc=(method,params=[])=>{
+    if(method!=="get_block")return rpc(method,params);
+    const key=JSON.stringify(params);
+    const cached=blocks.get(key);
+    if(cached)return cached;
+    const result=rpc(method,params);
+    blocks.set(key,result);
+    return result;
+  };
   const [genesis, market, custody] = await Promise.all([
     rpc("get_block_hash", ["0x0"]),
-    recoverMarketHistory(rpc, [initial("0x0"), initial("0x1")]),
-    recoverMarketHistory(rpc, [initial("0x2"), initial("0x3")]),
+    recoverMarketHistory(replay, [initial("0x0"), initial("0x1")]),
+    recoverMarketHistory(replay, [initial("0x2"), initial("0x3")]),
   ]);
   if (genesis !== scope.genesis) throw Error("Wrong market genesis");
   const launch = custody.lineage[0].transaction;
@@ -126,7 +138,7 @@ export async function recoverFixedMarket(rpc: Rpc, scope: Scope) {
     return { owner_lock_hash, balance: leaf.balance.toString(), revision: leaf.revision.toString(), active: leaf.status === 1 };
   });
   let volume = 0n, previousReserve = 0n, previousInventory = state.terms.supply;
-  const executions: { timestampMs: string; gross: bigint; amount: bigint }[] = [];
+  const executions: { side: "buy" | "sell"; timestampMs: string; gross: bigint; amount: bigint; txHash:string }[] = [];
   for (const entry of market.lineage) {
     const i = entry.transaction.outputs.findIndex(output => output.lock.code_hash === marketAsset.lock.codeHash &&
       output.lock.hash_type === marketAsset.lock.hashType && output.lock.args === marketAsset.lock.args &&
@@ -138,7 +150,7 @@ export async function recoverFixedMarket(rpc: Rpc, scope: Scope) {
     const amount = row.inventory > previousInventory ? row.inventory - previousInventory : previousInventory - row.inventory;
     if (gross && amount) {
       volume += gross;
-      executions.push({ timestampMs: entry.timestampMs, gross, amount });
+      executions.push({ side: row.reserve > previousReserve ? "buy" : "sell", timestampMs: entry.timestampMs, gross, amount,txHash:entry.transaction.hash });
     }
     previousInventory = row.inventory;
     previousReserve = row.reserve;

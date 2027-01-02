@@ -17,9 +17,9 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
   const {id}=await params;
   if (marketHash.test(id)) {
     const exchangeMarket=await phase2Market(id);
-    if(exchangeMarket)return <TraderShell wide><div className={geist.variable+' trade-preview'}>
+    if(exchangeMarket)return <TraderShell wide><div className={geist.variable+' trade-preview'}><div className="preview-canvas xc-canvas">
       <Phase2Surface surface="trade" market={exchangeMarket}/>
-    </div></TraderShell>;
+    </div></div></TraderShell>;
     const market = await getCatalogMarket(id);
     if (!market) notFound();
     return <div className={geist.variable}><TradePreview key={id} marketId={id}/></div>;

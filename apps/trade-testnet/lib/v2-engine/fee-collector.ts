@@ -2,7 +2,7 @@ import { ccc } from "@ckb-ccc/core";
 import { assembleFundedTransaction, fundedLE as le, fundedOccupiedCapacity as occupied, fundedPointBytes, readFundedLE, type FundedWallet,
   type OrderCell } from "./funded-orders.ts";
 import { buildFixedMarketTrade } from "./fixed-market-transaction.ts";
-import type { FundedRpc } from "./funded-order-recovery.ts";
+import { indexedOnChain, snapshotExtended, type FundedRpc } from "./funded-order-recovery.ts";
 
 const noIndex = 0xffffffffn;
 const zero = "00".repeat(32);
@@ -27,13 +27,14 @@ function readCollector(cell: OrderCell, codeHash: string) {
 export async function discoverFeeCollectors(rpc: FundedRpc, scope: { genesis: string; codeHash: string; beneficiary: string; cursor?: string }) {
   const prefix = collectorLock(scope.codeHash, scope.beneficiary, `0x${zero}`).args.slice(0, 68);
   const [genesis, tip, indexed] = await Promise.all([rpc("get_block_hash", ["0x0"]), rpc("get_tip_header"), rpc("get_indexer_tip")]);
-  if (genesis !== scope.genesis || !tip?.hash || indexed?.block_hash !== tip.hash) throw Error("Wrong collector network or stale indexer");
+  if (genesis !== scope.genesis || !await indexedOnChain(rpc, tip, indexed)) throw Error("Wrong collector network or stale indexer");
   const page = await rpc("get_cells", [{ script: { code_hash: scope.codeHash, hash_type: "data1", args: prefix },
     script_type: "lock", script_search_mode: "prefix", with_data: true }, "asc", "0x64", scope.cursor ?? null]);
   if (!Array.isArray(page?.objects)) throw Error("Collector indexer returned an invalid page");
   const cells = [];
-  for (const { out_point } of page.objects) {
-    const live = await rpc("get_live_cell", [out_point, true]);
+  const lives = await Promise.all(page.objects.map(({ out_point }: any) => rpc("get_live_cell", [out_point, true])));
+  for (const [position, { out_point }] of page.objects.entries()) {
+    const live = lives[position];
     if (live.status !== "live") continue;
     const { output, data } = live.cell;
     const cell = { outPoint: { txHash: out_point.tx_hash, index: out_point.index }, capacity: BigInt(output.capacity),
@@ -44,8 +45,7 @@ export async function discoverFeeCollectors(rpc: FundedRpc, scope: { genesis: st
     if (cell.type || cell.data !== "0x" || !/^0x01[0-9a-f]{128}$/.test(cell.lock.args)) continue;
     if (readCollector(cell, scope.codeHash) === scope.beneficiary) cells.push({ cell, capacityAboveFloor: cell.capacity - occupied(cell.lock) });
   }
-  const [end, indexEnd] = await Promise.all([rpc("get_tip_header"), rpc("get_indexer_tip")]);
-  if (end?.hash !== tip.hash || indexEnd?.block_hash !== tip.hash) throw Error("Chain advanced during collector discovery");
+  await snapshotExtended(rpc, tip);
   return { cells, cursor: page.objects.length ? page.last_cursor as string : undefined, tip: tip.hash as string };
 }
 

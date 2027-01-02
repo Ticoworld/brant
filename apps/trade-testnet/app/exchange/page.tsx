@@ -11,7 +11,7 @@ export default async function ExchangePage({searchParams}:{searchParams:Promise<
   if (!mode) notFound();
   if (mode === "pudge") {
     const {ref}=await searchParams;
-    redirect(ref?"/community?ref="+encodeURIComponent(ref):"/");
+    redirect(ref?"/?ref="+encodeURIComponent(ref):"/");
   }
   try {
     const { manifest, directRpc, preparationOnly } = await openExchange();

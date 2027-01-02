@@ -18,7 +18,8 @@ import {jqtWallet,signJqtReview} from '../../lib/v2-engine/jqt-wallet.ts';
 import {makeTradeAttempt,parseTradeAttempt,recheckTradeSettlement,saveTradeSettlement,submitJournaledTrade,tradeKey,verifySettlementAnchor,verifyTradeInclusion} from '../../lib/v2-engine/pudge-trade-journal.ts';
 import {formatCkb,PUDGE_GENESIS,pudgeRpc,pudgeReadBatch} from './rpc';
 import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending.ts';
-import {fundingReservations,assertUnreserved} from '../../lib/v2-engine/funding-reservations-client.ts';
+import {fundingReservations,assertInputsFree} from '../../lib/v2-engine/funding-reservations-client.ts';
+import {retireSuperseded,supersededBy} from '../../lib/v2-engine/superseded-attempt.ts';
 import {useAccount} from './account-provider';
 import {useLocale} from '../i18n-provider';
 import {copy} from './copy';
@@ -166,6 +167,16 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         return;
       }
       if(state!=='committed'){
+        const winner=await supersededBy(attempt);
+        if(!current())return;
+        if(winner&&retireSuperseded(localStorage,key,raw)){
+          setInclusion(null);setReceipt('');setAttemptRaw('');setPending(false);setUncertain(false);setStatus('rejected');
+          const message=locale==='zh-CN'?'另一笔交易先成交，此交易未执行，未花费任何 CKB。':'Another transaction settled first, so this trade did not happen and spent nothing. Review the new price and try again.';
+          setFailure({owner:account.owner,message});
+          toast.error(locale==='zh-CN'?'交易未成交':'Trade did not settle',{description:message,id:attempt.txHash});
+          cancelQuote();setRevision(value=>value+1);void refreshMarket().catch(()=>{});
+          return;
+        }
         setInclusion(null);setReceipt('');
         setStatus('unknown');setUncertain(true);return;
       }
@@ -206,7 +217,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
       if(current()&&silent){setStatus(previous=>previous==='rechecking'?previous:'unknown');setUncertain(true);}
       if(current()&&!silent)toast.error('Unable to check trade status',{description:error instanceof Error?error.message:undefined});
     }finally{reconcileLock.current=false;}
-  },[account.owner,key,locale,incorporate]);
+  },[account.owner,key,locale,incorporate,refreshMarket]);
 
   useEffect(()=>{
     let generation=0;
@@ -262,9 +273,9 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         void settlementCheck.catch(()=>{});
         const cacheKey=quoteKey(side,quantity,quotedAmount);
         const review=await preparation(side,quantity,quotedAmount,cacheKey);
-        assertUnreserved(await fundingReservations(market.genesis,owner),review.inputs[4].outPoint);
         const validationStarted=performance.now();
         try{
+          assertInputsFree(await fundingReservations(market.genesis,owner),review.inputs,4);
           const [genesis]=await Promise.all([walletGenesis,validateReviewedInputs(review,side,quantity,quotedAmount),settlementCheck]);
           if(genesis?.hash?.toLowerCase()!==PUDGE_GENESIS)throw Error('Switch UTXO Global to Pudge and try again.');
         }catch(error){
@@ -315,7 +326,7 @@ export function useGate2Trade(market:MarketData|null,refreshMarket:()=>Promise<v
         if(!await current.isConnected()||(await current.getRecommendedAddressObj()).script.hash().toLowerCase()!==owner.toLowerCase()||active.current!==current||againGenesis?.hash?.toLowerCase()!==PUDGE_GENESIS||againRpcGenesis.toLowerCase()!==PUDGE_GENESIS)throw Error('Wallet or network changed after approval');
         if(currentKey.current!==key)throw Error('Market changed after approval');
         assertWalletFundingAvailable(localStorage,market.genesis,owner);
-        assertUnreserved(await fundingReservations(market.genesis,owner),review.inputs[4].outPoint);
+        assertInputsFree(await fundingReservations(market.genesis,owner),review.inputs,4);
         const record=makeTradeAttempt(PUDGE_GENESIS,owner,signed,market.id==='pudge-xudt'?undefined:market.identity);
         broadcasting.current=true;
         await submitJournaledTrade(localStorage,record,()=>waitForSubmission(()=>current.client.sendTransaction(signed)),raw=>{

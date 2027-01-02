@@ -1,9 +1,20 @@
 import {configuredAtomicDatabase,readFundingReservations} from '../../../../lib/v2-engine/atomic-launch-delivery';
 import {marketNetwork} from '../../../../lib/v2-engine/market-network-server';
+import {exchangeMode,publicPudgeNode} from '../../../../lib/v2-engine/exchange-server';
+import {walletHolds} from '../../../../lib/v2-engine/wallet-holds';
+import {PUDGE_GATE2_GENESIS} from '../../../../lib/v2-engine/pudge-public-registry';
 
 export const runtime='nodejs';
 const hash=/^0x[0-9a-f]{64}$/;
 const headers={'Cache-Control':'no-store'};
+
+async function isolatedNode(method:string,params:unknown[]=[]){
+ const response=await fetch(marketNetwork().endpoint,{method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),cache:'no-store',signal:AbortSignal.timeout(8000)});
+ const reply=await response.json();
+ if(!response.ok||reply.error)throw Error(`${method} failed`);
+ return reply.result;
+}
 
 export async function POST(request:Request){
  const requestId=crypto.randomUUID();
@@ -34,7 +45,10 @@ export async function POST(request:Request){
  if(typeof owner!=='string'||!hash.test(owner)||typeof genesis!=='string'||!hash.test(genesis))return failure(400,'reservation_invalid_identity');
  if(genesis!==marketNetwork().genesis)return failure(409,'reservation_network_mismatch');
  try{
-  return Response.json({genesis,owner,points:readFundingReservations(configuredAtomicDatabase(),genesis,owner)},{headers});
+  const held=await walletHolds(genesis===PUDGE_GATE2_GENESIS?publicPudgeNode:isolatedNode,genesis,owner,
+   exchangeMode()==='pudge'?process.env.BRANT_P24_JOURNAL:undefined);
+  for(const point of readFundingReservations(configuredAtomicDatabase(),genesis,owner))held.add(point);
+  return Response.json({genesis,owner,points:[...held]},{headers});
  }catch(error){
   console.error('Funding reservation read failed',{requestId,error});
   return failure(503,'reservation_store_unavailable');

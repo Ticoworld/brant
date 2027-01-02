@@ -1,8 +1,15 @@
-import { exchangeMode, pudgeExchangeUiConfig } from '../../lib/v2-engine/exchange-server';
-import { DatabaseSync } from 'node:sqlite';
-import { PUDGE_GATE2_GENESIS } from '../../lib/v2-engine/pudge-public-registry';
-import ExchangeApp, { type ExchangeSurface } from '../exchange/exchange-app';
-import type { ExchangeMarket } from '../../lib/v2-engine/exchange-catalog';
+import {DatabaseSync} from 'node:sqlite';
+import {exchangeMode,pudgeExchangeUiConfig} from '../../lib/v2-engine/exchange-server';
+import {PUDGE_GATE2_GENESIS} from '../../lib/v2-engine/pudge-public-registry';
+import type {ExchangeMarket} from '../../lib/v2-engine/exchange-catalog';
+import ExchangeTrade from './exchange/ExchangeTrade';
+import ExchangePortfolio from './exchange/ExchangePortfolio';
+import ExchangeActivity from './exchange/ExchangeActivity';
+import CommunityScreen from './exchange/CommunityScreen';
+import {CreateToken,ImportToken} from './exchange/LaunchForms';
+import './launch.css';
+import './portfolio.css';
+import './activity.css';
 import './phase2.css';
 
 export function phase2Catalog(id?:string):ExchangeMarket[] {
@@ -20,17 +27,22 @@ export function phase2Catalog(id?:string):ExchangeMarket[] {
     throw error;
   } finally {db?.close();}
 }
-
 export function phase2Market(id:string){return phase2Catalog(id)[0];}
 
-export async function Phase2Surface({ surface, market,asset }: { surface: ExchangeSurface; market?: ExchangeMarket; asset?:string }) {
-  if (exchangeMode() !== 'pudge') return null;
-  try {
-    const {manifest,directRpc,preparationOnly}=await pudgeExchangeUiConfig();
-    const catalog=["holdings","maker","recovery","community"].includes(surface)?phase2Catalog():undefined;
-    return <ExchangeApp manifest={manifest} directRpc={directRpc} preparationOnly={preparationOnly}
-      fixtureEnabled={false} surface={surface} initialMarket={market??catalog?.find(item=>item.id===asset)} initialCatalog={catalog}/>;
-  } catch {
-    return <p role="status">Pudge exchange data is temporarily unavailable. · Pudge 交易数据暂不可用。</p>;
+type Surface={surface:'trade';market:ExchangeMarket}|{surface:'portfolio';manage?:string;asset?:string;earlier?:React.ReactNode}
+  |{surface:'activity'|'community'|'launch'|'import'};
+
+/** Give a product screen the verified exchange configuration it signs against. */
+export async function Phase2Surface(props:Surface){
+  if(exchangeMode()!=='pudge')return null;
+  const config=await pudgeExchangeUiConfig().catch(()=>undefined);
+  if(!config)return <p className="b-banner" data-tone="warn" role="status">Trading data is temporarily unavailable. Try again shortly. · 交易数据暂不可用，请稍后重试。</p>;
+  switch(props.surface){
+    case 'trade':return <ExchangeTrade {...config} market={props.market}/>;
+    case 'portfolio':return <ExchangePortfolio {...config} manage={props.manage} asset={props.asset} earlier={props.earlier}/>;
+    case 'activity':return <ExchangeActivity {...config} catalog={phase2Catalog()}/>;
+    case 'community':return <CommunityScreen {...config} catalog={phase2Catalog()}/>;
+    case 'launch':return <CreateToken {...config}/>;
+    case 'import':return <ImportToken {...config}/>;
   }
 }

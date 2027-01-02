@@ -1,96 +1,122 @@
+/** Browser acceptance for the Brant product against live Pudge. Nothing is ever signed or sent.
+ * Usage: node tests/phase2-hosted-ui.mjs <origin> [public Pudge address to view]
+ * With an address, the page sees a wallet for it that holds no key and declines every request. */
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import { mkdirSync } from "node:fs";
 import { chromium } from "playwright-core";
 
-const base = process.argv[2];
-if (!base) throw Error("Pass the Phase 2 preview origin");
-const replayPath=process.env.BRANT_UI_DEPTH_REPLAY;
-if(replayPath&&new URL(base).hostname!=="127.0.0.1")throw Error("Depth replay is local only");
-const replay=replayPath?JSON.parse(readFileSync(replayPath,"utf8")):undefined;
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-const results=[];
-try {
-  for (const width of [1440, 390]) {
-    const page = await browser.newPage({ viewport: { width, height: 900 } });
-    page.setDefaultTimeout(45_000);
-    const errors=[], api=[];
-    if(replay)await page.route("**/api/exchange",route=>{
-      const body=route.request().method()==="POST"?route.request().postDataJSON():null;
-      if(body?.action==="depth")return route.fulfill({json:{entries:[{root:replay.asks[0].outPoint,outPoint:replay.asks[0].outPoint,
-        levels:body.side==="ask"?replay.asks:replay.bids}]}});
-      if(body?.action==="launchState")return route.fulfill({json:replay.curve});
-      return route.continue();
-    });
-    page.on("pageerror", error=>errors.push(error.message));
-    page.on("response", response=>{
-      if(new URL(response.url()).pathname.startsWith("/api/")){
-        api.push([response.status(),new URL(response.url()).pathname]);
-        if(response.status()>=400)errors.push(response.status()+" "+response.url());
-      }
-    });
-    const start=Date.now();
-    assert.equal((await page.goto(base)).status(),200);
-    await page.getByRole("heading",{name:"Markets",exact:true}).waitFor();
-    await page.getByRole("link",{name:"View market ORCH"}).waitFor();
-    const catalogMs=Date.now()-start;
-    const checkWidth=()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
-    assert(await checkWidth());
-    const tradeStart=Date.now();
-    await page.getByRole("link",{name:"View market BPT"}).click();
-    await page.getByRole("heading",{name:"BPT / CKB"}).waitFor();
-    await page.getByRole("heading",{name:"Price chart"}).waitFor();
-    await page.getByText(/Confirmed book volume recorded by Brant/).waitFor();
-    const load=page.getByRole("button",{name:"Load live depth"});
-    async function depth(side){
-      const response=page.waitForResponse(r=>r.request().method()==="POST"&&r.request().postDataJSON()?.action==="depth"
-        &&r.request().postDataJSON()?.side===side,{timeout:90_000});
-      await load.click();
-      const resolved=await response;
-      const body=await resolved.json();
-      assert.equal(resolved.status(),200,JSON.stringify(body));
-      assert(body.entries.some(row=>row.levels?.length),JSON.stringify(body));
-    }
-    await depth("ask");
-    await page.getByText(/Executable on loaded levels.*1,?750 BPT/).waitFor();
-    const bookMs=Date.now()-tradeStart;
-    assert(await checkWidth());
-    await page.getByRole("button",{name:"Sell",exact:true}).click();
-    await depth("bid");
-    await page.getByText(/Executable on loaded levels.*250 BPT/).waitFor();
-    await page.getByRole("link",{name:"Manage orders and vaults"}).click();
-    await page.getByRole("heading",{name:"Orders and Maker Vaults"}).waitFor();
-    assert.match(await page.getByLabel("Token",{exact:true}).locator("option:checked").textContent(),/BPT/);
-    await page.getByRole("button",{name:"Add price level"}).click();
-    await page.getByText("Price level 2",{exact:true}).waitFor();
-    assert(await checkWidth());
-    await page.getByRole("link",{name:"Withdraw and recover",exact:true}).click();
-    await page.getByRole("button",{name:"Review independent exit"}).waitFor();
-    await page.goto(base+"/launch");
-    await page.getByRole("button",{name:"Review token launch"}).waitFor();
-    await page.getByRole("link",{name:"Import existing token"}).click();
-    await page.getByRole("button",{name:"Verify and import"}).waitFor();
-    await page.goto(base+"/activity");
-    await page.getByRole("heading",{name:"Exchange transactions"}).waitFor();
-    await page.goto(base+"/community");
-    await page.getByRole("button",{name:"Review community registration"}).waitFor();
-    await page.getByRole("button",{name:"切换到简体中文"}).click();
-    await page.getByRole("heading",{name:"社区费用"}).waitFor();
-    await page.getByRole("button",{name:"Switch to English"}).click();
-    const switchTheme=page.getByRole("button",{name:/Switch to (light|dark) theme/});
-    const prev=await page.locator("html").getAttribute("data-theme");
-    await switchTheme.click();
-    await page.locator(prev==="dark"?'html[data-theme="light"]':'html[data-theme="dark"]').waitFor();
-    await page.goto(base+"/exchange");
-    assert.equal(new URL(page.url()).pathname,"/");
-    await page.getByRole("link",{name:"View market ORCH"}).click();
-    await page.getByRole("progressbar",{name:"Launch progress"}).waitFor();
-    await page.getByRole("button",{name:"Review buy"}).waitFor();
-    assert(await checkWidth());
-    assert.deepEqual(errors,[]);
-    results.push({width,catalogMs,bookMs,replayedDepth:Boolean(replay),apiResponses:api.length,apiErrors:errors});
-    await page.close();
-  }
-  console.log(JSON.stringify(results));
-} finally {
-  await browser.close();
+const [base, owner] = process.argv.slice(2);
+if (!base) throw Error("Pass the Brant preview origin");
+const shots = process.env.BRANT_UI_SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "C:/Program Files/Google/Chrome/Application/chrome.exe" });
+
+async function open({ width = 1440, theme = "dark", wallet = false } = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  await context.addInitScript(({ owner, theme, wallet }) => {
+    localStorage.setItem("brant-theme", theme);
+    if (!wallet) return;
+    const none = () => {}, decline = async () => { window.signRequests = (window.signRequests ?? 0) + 1; throw Error("User rejected the request"); };
+    const signer = { connect: async () => {}, isConnected: async () => true, getNetwork: async () => "nervos_testnet", switchNetwork: async () => {},
+      getAccount: async () => [owner], getPublicKey: async () => [{ address: owner, publicKey: "0x02" + "11".repeat(32) }],
+      signMessage: decline, signTransaction: decline, on: none, removeListener: none };
+    window.utxoGlobal = { ckbSigner: signer, bitcoinSigner: signer, dogeSigner: signer };
+    localStorage.setItem("ccc-connection-info", JSON.stringify({ signerName: "CKB", walletName: "UTXO Global Wallet" }));
+  }, { owner, theme, wallet });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  page.errors = [];
+  page.on("pageerror", error => page.errors.push(error.message));
+  page.on("response", response => { if (response.status() >= 400) page.errors.push(`${response.status()} ${new URL(response.url()).pathname}`); });
+  return page;
 }
+const go = async (page, path) => {
+  await page.goto(new URL(path, base).href);
+  await page.waitForLoadState("networkidle", { timeout: 9_000 }).catch(() => {});
+};
+const shot = (page, name) => shots && page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
+
+const probe = await open();
+await go(probe, "/");
+const ids = Object.fromEntries((await probe.evaluate(async () => (await fetch("/api/exchange", { method: "POST",
+  headers: { "content-type": "application/json" }, body: '{"action":"catalog"}' })).json())).map(row => [row.symbol, row.id]));
+await probe.close();
+
+const screens = [["markets", "/"], ["book", "/market/" + ids.BPT], ["curve", "/market/" + ids.ORCH], ["rvk", "/market/pudge-xudt"], ["portfolio", "/portfolio"],
+  ["orders", "/portfolio?manage=maker"], ["recovery", "/portfolio?manage=recovery"], ["activity", "/activity"], ["launch", "/launch"],
+  ["list", "/launch?mode=import"], ["community", "/community"]];
+const tour = options => async () => {
+  const page = await open(options);
+  for (const [name, path] of screens) {
+    await go(page, path);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} overflows at ${options.width ?? 1440}`);
+    assert.deepEqual(page.errors, [], name);
+    await shot(page, `${options.wallet ? "wallet" : "guest"}-${options.width ?? 1440}-${name}`);
+  }
+  await page.close();
+};
+const ticket = async (page, symbol, side, amount) => {
+  await go(page, "/market/" + ids[symbol]);
+  await page.getByText("Spendable CKB").waitFor();
+  if (side === "Sell") await page.getByRole("button", { name: "Sell", exact: true }).click();
+  await page.locator(".preview-well input").fill(amount);
+  await page.getByText("You receive", { exact: true }).waitFor();
+  assert.match(await page.locator(".preview-estimate output").innerText(), /[1-9]/);
+};
+const sheet = async (page, path, action, fill) => {
+  await go(page, path);
+  await fill?.(page);
+  await page.getByRole("button", { name: action }).first().click();
+  const dialog = page.locator("dialog[open]");
+  await dialog.waitFor();
+  assert.match(await dialog.innerText(), /Network fee/);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.waitFor({ state: "hidden" });
+};
+// These share one wallet, so they run in order: a newer review takes over funds held by an older unsigned one.
+const flows = async () => {
+  const page = await open({ wallet: true });
+  await ticket(page, "BPT", "Buy", "5");
+  await ticket(page, "BPT", "Sell", "100");
+  await sheet(page, "/portfolio?manage=maker&asset=" + ids.BPT, "Continue", async at => {
+    await at.locator(".xc-level input").nth(0).fill("0.02");
+    await at.locator(".xc-level input").nth(1).fill("100");
+  });
+  await sheet(page, "/launch", "Check and approve", async at => {
+    await at.locator("form input").nth(0).fill("Test Coin");
+    await at.locator("form input").nth(1).fill("TCOIN");
+  });
+  await sheet(page, "/community", "Continue");
+  // The RVK wallet balance must survive new blocks, so watch it past several refreshes.
+  await go(page, "/portfolio");
+  const rvk = page.locator(".xc-earlier");
+  await page.waitForFunction(() => /Total RVK\s+Verified/.test(document.querySelector(".xc-earlier")?.innerText ?? ""));
+  for (let second = 0; second < 25; second++) {
+    assert.doesNotMatch(await rvk.innerText(), /refresh failed/);
+    await page.waitForTimeout(1_000);
+  }
+  await ticket(page, "ORCH", "Buy", "50");
+  const action = page.locator(".preview-action");
+  if (await action.isEnabled()) {
+    await action.click();
+    await page.getByText("You declined the request in your wallet. Nothing was sent.").waitFor();
+    assert.equal(await page.evaluate(() => window.signRequests), 1);
+  } else console.log("Wallet refusal not checked: sending is off on this server.");
+  assert.deepEqual(page.errors, []);
+  await page.close();
+};
+const chinese = async () => {
+  const page = await open();
+  await go(page, "/");
+  await page.locator(".brant-locale").click();
+  await go(page, "/market/" + ids.BPT);
+  await page.getByText("支付预算").waitFor();
+  assert.deepEqual(page.errors, []);
+  await page.close();
+};
+const runs = { "guest desktop": tour({}), "guest mobile light": tour({ width: 390, theme: "light" }), chinese,
+  ...(owner ? { "wallet mobile": tour({ width: 390, wallet: true }), "wallet flows": flows } : {}) };
+const results = await Promise.allSettled(Object.entries(runs).map(async ([name, run]) => { await run(); console.log("PASS", name); }));
+await browser.close();
+const failed = results.flatMap((result, index) => result.status === "rejected" ? [`${Object.keys(runs)[index]}: ${result.reason.message}`] : []);
+if (failed.length) { console.error("FAIL", failed.join("\n")); process.exitCode = 1; }

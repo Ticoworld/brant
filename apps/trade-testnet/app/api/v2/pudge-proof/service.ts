@@ -137,7 +137,7 @@ function validBundle(value:unknown,manifest:RecoveryManifest,owner:string):value
 }
 
 async function validateRegisteredManifest(manifest:VerifiedManifest,rpc:(method:string,params?:unknown[])=>Promise<any>){
-  if(manifest.genesis.toLowerCase()!==PUDGE_GATE2_GENESIS||manifest.initializationTransactionHash.toLowerCase()!==PUDGE_GATE2_INITIALIZATION||manifest.deps.market_smt.outPoint.txHash.toLowerCase()!==PUDGE_GATE2_STAGE_TXS.code)throw Error('Market is not registered for proof requests');
+  if(manifest.genesis.toLowerCase()!==PUDGE_GATE2_GENESIS||manifest.initializationTransactionHash.toLowerCase()!==PUDGE_GATE2_INITIALIZATION||manifest.codeDeploymentTransactionHash?.toLowerCase()!==PUDGE_GATE2_STAGE_TXS.code)throw Error('Market is not registered for proof requests');
   const dependencies=[manifest.deps.custody_smt,manifest.deps.market_smt,manifest.deps.custody_marker,manifest.deps.marker_candidate,manifest.deps.owner_lineage_candidate,manifest.deps.xudt];
   const hashes=[manifest.scripts.custody.codeHash,manifest.scripts.market.codeHash,manifest.scripts.custodyMarker.codeHash,manifest.scripts.marker.codeHash,manifest.scripts.owner.codeHash,manifest.scripts.token.codeHash];
   const canonicalTransaction=async(hashValue:string)=>{

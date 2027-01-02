@@ -58,11 +58,13 @@ export function ActivityScreen({phase2}:{phase2?:React.ReactNode}={}){
   const columns=[t('Side','方向'),t('Quantity','数量'),t('CKB traded','成交金额'),t('Average price','成交均价'),t('Confirmed at','确认时间'),t('Status','状态')];
   return <TraderShell wide><div className={`activity-page ${geist.className}`}>
     <header className="activity-heading">
-      <div><h1>{copy(locale,'activity')}</h1>
+      {phase2?<div><h1>{copy(locale,'activity')}</h1><p>{t('Your transactions and recent market trades.','你的交易和近期市场成交。')}</p></div>:<><div><h1>{copy(locale,'activity')}</h1>
         <p>{scope==='personal'?t('Your Brant activity','你的 Brant 活动'):market?.pair??t('Brant market','Brant 市场')}
         {scope==='personal'&&owner&&<span title={account.address}> · {account.address.slice(0,12)}…{account.address.slice(-8)}</span>}</p></div>
-      <button type="button" onClick={()=>void refresh()} disabled={refreshing||query.loading}>{refreshing?t('Refreshing…','正在刷新…'):copy(locale,'reload')}</button>
+      <button type="button" onClick={()=>void refresh()} disabled={refreshing||query.loading}>{refreshing?t('Refreshing…','正在刷新…'):copy(locale,'reload')}</button></>}
     </header>
+    {phase2}
+    <Earlier wrap={!!phase2} title={t('RVK and JQT history','RVK 与 JQT 记录')}>
     <div className="activity-controls">
       {selection.options.length>1?<label>{t('Market','市场')} <select aria-label="Activity market" value={selection.id} onChange={event=>selection.select(event.target.value)}>{selection.options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</select></label>:<span className="activity-market" title={t('The only market listed right now','目前仅有这一个市场')}>{selection.options[0]?.label} <small>{t('Only market listed','仅有一个市场')}</small></span>}
       {selection.error&&<p role="status">{selection.error}</p>}
@@ -113,7 +115,12 @@ export function ActivityScreen({phase2}:{phase2?:React.ReactNode}={}){
         </>:<p className="activity-empty">{filter==='all'||!activityRows(market,scope,owner,'all')?.length?t('No trades yet','暂无成交'):t('No trades match this filter','没有符合筛选条件的成交')}</p>}
       </>}
     </section>
-  </div>{phase2}</TraderShell>;
+    </Earlier>
+  </div></TraderShell>;
+}
+
+function Earlier({wrap,title,children}:{wrap:boolean;title:string;children:React.ReactNode}){
+  return wrap?<details className="xc-earlier"><summary>{title}</summary>{children}</details>:<>{children}</>;
 }
 
 function AttemptRow({attempt,marketId}:{attempt:LocalAttempt;marketId:string}){

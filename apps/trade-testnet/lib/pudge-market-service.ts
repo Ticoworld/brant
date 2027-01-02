@@ -17,7 +17,7 @@ import type {MarketData,TradeEvent} from '../app/trader/types.ts';
 import {openPudgeSnapshot,sealPudgeSnapshot} from './pudge-snapshot.ts';
 import {getCatalogMarket} from './v2-engine/shared-market-catalog.ts';
 import {sharedLaunchDependencies} from './v2-engine/shared-launch.ts';
-import {registeredRvkCustodyOutPoint} from './v2-engine/pudge-rvk-custody-dep.ts';
+import {liveLegacyOutPoint} from './v2-engine/pudge-contract-vault.ts';
 import type {VerifiedMarketRecord} from './v2-engine/verified-market.ts';
 
 type Rpc=(method:string,params:unknown[])=>Promise<any>;
@@ -38,7 +38,8 @@ const sum=(values:bigint[])=>values.reduce((total,value)=>total+value,0n);
 const checkpoints=new Map<string,Checkpoint>();
 const verifiedCheckpoints=new WeakSet<Checkpoint>();
 const orphanedCheckpoints=new WeakSet<Checkpoint>();
-const marketSnapshotScope='pudge-market-v2:'+PUDGE_GATE2_GENESIS+':'+PUDGE_GATE2_INITIALIZATION;
+const marketSnapshotScope='pudge-market-v2:'+PUDGE_GATE2_GENESIS+':'+PUDGE_GATE2_INITIALIZATION+
+  (process.env.BRANT_LEGACY_CONTRACT_VAULT==='1'?':contract-vault':'');
 let registeredRefresh:Promise<MarketData>|undefined;
 
 function requestRpc():Rpc{
@@ -472,8 +473,10 @@ function verifyStageLineage(setup:Transaction,issuance:Transaction,initializatio
 
 async function verifyCodeCells(client:Rpc=rpc){
   const expected=[PUDGE_GATE2_CODES.custody,PUDGE_GATE2_CODES.market,PUDGE_GATE2_CODES.custodyMarker,PUDGE_GATE2_CODES.marker,PUDGE_GATE2_CODES.ownerLock,PUDGE_GATE2_CODES.xudt];
-  const custody=registeredRvkCustodyOutPoint;
-  const points=[{tx_hash:custody.txHash,index:custody.index},...expected.slice(1,5).map((_,index)=>expectedPoint(PUDGE_GATE2_STAGE_TXS.code,index+1)),{tx_hash:PUDGE_GATE2_XUDT_DEP.outPoint.txHash,index:PUDGE_GATE2_XUDT_DEP.outPoint.index}];
+  const points=[...expected.slice(0,5).map((_,index)=>{
+    const point=liveLegacyOutPoint(PUDGE_GATE2_STAGE_TXS.code,index);
+    return {tx_hash:point.txHash,index:point.index};
+  }),{tx_hash:PUDGE_GATE2_XUDT_DEP.outPoint.txHash,index:PUDGE_GATE2_XUDT_DEP.outPoint.index}];
   await Promise.all(points.map(async(point,index)=>{
     const result=await client('get_live_cell',[{tx_hash:point.tx_hash,index:'0x'+BigInt(point.index).toString(16)},true]) as {status?:string;cell?:{data?:{content?:string}}};
     if(result.status!=='live'||!result.cell?.data?.content||ccc.hashCkb(result.cell.data.content as ccc.Hex).toLowerCase()!==expected[index].toLowerCase())throw Error(`Gate 2 code dependency is unavailable: ${expected[index]}`);
@@ -515,6 +518,7 @@ async function getMarketDataFromManifest(rawManifest:string):Promise<MarketData>
 
 export type RecoveryManifest=Pick<Awaited<ReturnType<typeof loadPudgeManifest>>,'genesis'|'scripts'|'initial'|'deps'> & {
   initializationTransactionHash:string;
+  codeDeploymentTransactionHash?:string;
   atomic?:boolean;
   format:string;
   journal:{owner:string;entries:{stage:string;txHash:string;state:string;blockHash?:string}[]};
@@ -610,7 +614,7 @@ async function refreshPublishedPudgeMarketData(id:string,committedHash?:string):
   const catalog=await getCatalogMarket(id,true),record=catalog?.execution;
   if(!catalog||!record||record.marketScriptHash!==id||record.scripts.market.hash()!==id)throw Error('Verified published market not found');
   const pinned=record.codeDependencies;
-  const dep=(name:keyof typeof pinned)=>({outPoint:{txHash:pinned[name].outPoint.txHash,index:ccc.numToHex(pinned[name].outPoint.index)},depType:'code' as const});
+  const dep=(name:keyof typeof pinned)=>({outPoint:liveLegacyOutPoint(pinned[name].outPoint.txHash.toLowerCase(),Number(pinned[name].outPoint.index)),depType:'code' as const});
   const manifest:RecoveryManifest={
     atomic:'family' in record&&record.family==='atomic',format:'brant-shared-pudge-market-v1',genesis:record.genesis,scripts:record.scripts,
     initial:record.initial as RecoveryManifest['initial'],initializationTransactionHash:record.stages.purchase.txHash,
@@ -672,7 +676,8 @@ async function refreshRegisteredMarket():Promise<MarketData>{
   const cached=await cachedMarket('pudge-xudt');if(cached)return cached;
   const client=requestRpc();
   const identity=gate2Identity();
-  const custodyDep={outPoint:registeredRvkCustodyOutPoint,depType:'code'};
+  const codeDeps=Array.from({length:5},(_,index)=>({outPoint:liveLegacyOutPoint(PUDGE_GATE2_STAGE_TXS.code,index),depType:'code' as const}));
+  const [custodyDep,marketDep,custodyMarkerDep,markerDep,lineageDep]=codeDeps;
   const journalBlocks=new Map(PUDGE_GATE2_JOURNAL.entries.map(entry=>[entry.txHash.toLowerCase(),entry.blockHash]));
   const hashes=[PUDGE_GATE2_STAGE_TXS.code,PUDGE_GATE2_STAGE_TXS.setup,PUDGE_GATE2_STAGE_TXS.issuance,PUDGE_GATE2_INITIALIZATION,PUDGE_GATE2_BUY,PUDGE_GATE2_SELL];
   const [genesis,tip,code,setup,issuance,initialization,buy,sell]=await Promise.all([
@@ -746,10 +751,9 @@ async function refreshRegisteredMarket():Promise<MarketData>{
     token:{...token,typeHash:identity.token.hash()},pair:`${token.symbol} / CKB`,supply:supply.toString(),inventory:inventory.toString(),circulating:(supply-inventory).toString(),custody:custody.toString(),custodyRoot:root,
     ...marketLiquidity(marketTransaction.outputs[marketIndex].capacity,issuance.transaction.outputs[0].capacity),
     ...boundaryQuotes(curve),curve:{base:curve.base.toString(),step:curve.step.toString(),supply:supply.toString(),sold:(supply-inventory).toString()},tip:{number:tip.number,hash:tip.hash},refreshedAt:Date.now(),history,historyState,
-    manifest:{format:'roveko-pudge-market-v1',genesis:PUDGE_GATE2_GENESIS,attempt:PUDGE_GATE2_ATTEMPT,journal:PUDGE_GATE2_JOURNAL,initializationTransactionHash:PUDGE_GATE2_INITIALIZATION,codeDeploymentTransactionHash:PUDGE_GATE2_STAGE_TXS.code,initial:[0,1,2,3].map(index=>expectedPoint(PUDGE_GATE2_INITIALIZATION,index)),funding:{txHash:PUDGE_GATE2_INITIALIZATION,index:'0x4'},scripts:identity,deps:{custody_smt:custodyDep,market_smt:{outPoint:{txHash:PUDGE_GATE2_STAGE_TXS.code,index:'0x1'},depType:'code'},custody_marker:{outPoint:{txHash:PUDGE_GATE2_STAGE_TXS.code,index:'0x2'},depType:'code'},marker_candidate:{outPoint:{txHash:PUDGE_GATE2_STAGE_TXS.code,index:'0x3'},depType:'code'},owner_lineage_candidate:{outPoint:{txHash:PUDGE_GATE2_STAGE_TXS.code,index:'0x4'},depType:'code'},xudt:PUDGE_GATE2_XUDT_DEP}},
+    manifest:{format:'roveko-pudge-market-v1',genesis:PUDGE_GATE2_GENESIS,attempt:PUDGE_GATE2_ATTEMPT,journal:PUDGE_GATE2_JOURNAL,initializationTransactionHash:PUDGE_GATE2_INITIALIZATION,codeDeploymentTransactionHash:PUDGE_GATE2_STAGE_TXS.code,initial:[0,1,2,3].map(index=>expectedPoint(PUDGE_GATE2_INITIALIZATION,index)),funding:{txHash:PUDGE_GATE2_INITIALIZATION,index:'0x4'},scripts:identity,deps:{custody_smt:custodyDep,market_smt:marketDep,custody_marker:custodyMarkerDep,marker_candidate:markerDep,owner_lineage_candidate:lineageDep,xudt:PUDGE_GATE2_XUDT_DEP}},
   };
-  const codeDeps=[custodyDep,...Array.from({length:4},(_,index)=>({outPoint:{txHash:PUDGE_GATE2_STAGE_TXS.code,index:`0x${(index+1).toString(16)}`},depType:'code'})),PUDGE_GATE2_XUDT_DEP];
-  if(historyState==='verified')await checkpoint(data,[...marketPair,...custodyPair],cells.map(cell=>({output:cell.cell!.output,data:cell.cell!.data.content})),codeDeps,[PUDGE_GATE2_CODES.custody,PUDGE_GATE2_CODES.market,PUDGE_GATE2_CODES.custodyMarker,PUDGE_GATE2_CODES.marker,PUDGE_GATE2_CODES.ownerLock,PUDGE_GATE2_CODES.xudt]);
+  if(historyState==='verified')await checkpoint(data,[...marketPair,...custodyPair],cells.map(cell=>({output:cell.cell!.output,data:cell.cell!.data.content})),[...codeDeps,PUDGE_GATE2_XUDT_DEP],[PUDGE_GATE2_CODES.custody,PUDGE_GATE2_CODES.market,PUDGE_GATE2_CODES.custodyMarker,PUDGE_GATE2_CODES.marker,PUDGE_GATE2_CODES.ownerLock,PUDGE_GATE2_CODES.xudt]);
   return data;
 }
 

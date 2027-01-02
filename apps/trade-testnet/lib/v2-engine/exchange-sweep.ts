@@ -1,11 +1,11 @@
 import { ccc } from "@ckb-ccc/core";
-import { attachCollectorFees } from "./fee-collector.ts";
-import { selectExchangeCollectors, type ExchangePoint } from "./exchange-collectors.ts";
-import { discoverExchangeFunding, exchangeWalletTerms, fundExchangeReview } from "./exchange-funding.ts";
+import { attachCollectorFees, discoverFeeCollectors } from "./fee-collector.ts";
+import { pendingExchangeSpends, selectExchangeCollectors, type ExchangePoint } from "./exchange-collectors.ts";
+import { discoverExchangeFunding, eagerFunding, exchangeWalletTerms, fundExchangeReview, walletCannotFund } from "./exchange-funding.ts";
 import { exchangeCodeDep, type ExchangeBook, type ExchangeManifest } from "./exchange-manifest.ts";
-import type { exchangeReviewJournal } from "./exchange-review-journal.ts";
+import type { exchangeReviewJournal, ReviewContext } from "./exchange-review-journal.ts";
 import { recoverFundedOrder, type FundedRpc } from "./funded-order-recovery.ts";
-import { buildFundedSweep, fundedOccupiedCapacity, plainTokenProfile, quoteFundedOrder } from "./funded-orders.ts";
+import { buildFundedSweep, fundedOccupiedCapacity, plainTokenProfile, quoteFundedOrder, type OrderCell } from "./funded-orders.ts";
 import { buildVaultSweep, quoteMakerVault, recoverMakerVault } from "./maker-vault.ts";
 
 export type ExchangeFill = { root: ExchangePoint; outPoint: ExchangePoint; positions: readonly { position: number; quantity: bigint }[] };
@@ -20,7 +20,7 @@ export function exchangeToken(manifest: ExchangeManifest, type: ccc.Script) {
 export async function prepareExchangeSweep(
   rpc: FundedRpc, manifest: ExchangeManifest, journal: ReturnType<typeof exchangeReviewJournal>, input: {
     book: ExchangeBook; type: ccc.Script; owner: ccc.Script; side: "ask" | "bid"; fills: readonly ExchangeFill[];
-    referral?: ExchangePoint; joyWitnessBytes?: number;
+    referral?: ExchangePoint; joyWitnessBytes?: number; context?: ReviewContext;
   },
 ) {
   if (!input.fills.length) throw Error("Choose a live price level");
@@ -34,11 +34,28 @@ export async function prepareExchangeSweep(
   const charges = [];
   const orderFills: Parameters<typeof buildFundedSweep>[0]["fills"][number][] = [];
   const vaultFills: Parameters<typeof buildVaultSweep>[0]["fills"][number][] = [];
+  const owner = input.owner, ownerHash = owner.hash(), session = input.context?.session;
+  const requested = input.fills.reduce((sum, fill) => sum + fill.positions.reduce((all, level) => all + level.quantity, 0n), 0n);
+  const requiredTokens = input.side === "bid" ? requested : 0n;
+  const fundingFrom = (blocked: ReadonlySet<string>) => discoverExchangeFunding(rpc, { genesis: manifest.genesis, owner,
+    asset: requiredTokens ? input.type : undefined, blocked, protectedCodes: manifest.codes });
+  // Independent reads start together. Each result is still checked below.
+  const limits = Promise.all([rpc("tx_pool_info"), rpc("get_consensus")]);
+  limits.catch(() => {});
+  let early: ReturnType<typeof fundingFrom> | undefined = eagerFunding(fundingFrom(journal.walletPoints(ownerHash, session)));
+  if (feeEnabled) {
+    void pendingExchangeSpends(rpc).catch(() => {});
+    void discoverFeeCollectors(rpc, { genesis: manifest.genesis, codeHash: manifest.codes.collector.codeHash,
+      beneficiary: manifest.feePolicy.platform }).catch(() => {});
+  }
+  const vaults = vault ? input.fills.map(fill => recoverMakerVault(rpc, { ...scope, root: fill.root, collectorFees: feeEnabled })) : [];
+  const recoveredOrders = vault ? [] : input.fills.map(fill => recoverFundedOrder(rpc, { ...scope, root: fill.root }));
+  for (const read of [...vaults, ...recoveredOrders]) read.catch(() => {});
   for (const [payer, fill] of input.fills.entries()) {
     if (!fill.positions.length || fill.positions.some(level => level.quantity <= 0n)) throw Error("Fill quantity must be positive");
     quantity += fill.positions.reduce((sum, level) => sum + level.quantity, 0n);
     if (vault) {
-      const live = await recoverMakerVault(rpc, { ...scope, root: fill.root, collectorFees: feeEnabled });
+      const live = await vaults[payer];
       if (live.state !== "live" || !ccc.OutPoint.from(live.cell.outPoint).eq(fill.outPoint)) throw Error("Vault quote changed. Refresh the depth.");
       const quantities = live.book.levels.map(() => 0n);
       for (const level of fill.positions) {
@@ -51,7 +68,7 @@ export async function prepareExchangeSweep(
       vaultFills.push({ live, quantities });
     } else {
       if (fill.positions.length !== 1 || fill.positions[0].position !== 0) throw Error("Standalone orders have one price level");
-      const order = await recoverFundedOrder(rpc, { ...scope, root: fill.root });
+      const order = await recoveredOrders[payer];
       if (order.state !== "live" || order.order.side !== input.side || !ccc.OutPoint.from(order.latest.outPoint).eq(fill.outPoint)) {
         throw Error("Order quote changed. Refresh the depth.");
       }
@@ -63,21 +80,21 @@ export async function prepareExchangeSweep(
       orderFills.push({ cell: order.latest, type: input.type, quantity: amount });
     }
   }
-  const [pool, consensus] = await Promise.all([rpc("tx_pool_info"), rpc("get_consensus")]);
+  const [pool, consensus] = await limits;
   const feeRate = BigInt(pool.min_fee_rate);
   const blockBytes = BigInt(consensus.max_block_bytes);
   const poolBytes = BigInt(pool.tx_size_limit ?? blockBytes);
   const maxBytes = blockBytes < poolBytes ? blockBytes : poolBytes;
-  const owner = input.owner;
   // A new review may race another browser for a shard. Retry allocation against the remaining live shards.
-  let blocked = journal.busyShards();
+  let blocked: ReadonlySet<string> = journal.busyShards(), avoid: ReadonlySet<string> | undefined;
+  if (input.context) {
+    const holds = journal.collectorHolds(ownerHash, session);
+    blocked = holds.submitted;
+    avoid = holds.held;
+  }
   for (;;) {
-    const route = feeEnabled ? await selectExchangeCollectors(rpc, manifest, { blocked, charges, referral: input.referral }) : undefined;
-    const requiredTokens = input.side === "bid" ? quantity : 0n;
-    const wallet = discoverExchangeFunding(rpc, {
-      genesis: manifest.genesis, owner, asset: requiredTokens ? input.type : undefined, blocked: journal.walletPoints(owner.hash()),
-    });
-    const review = await fundExchangeReview(wallet, {
+    const route = feeEnabled ? await selectExchangeCollectors(rpc, manifest, { blocked, avoid, charges, referral: input.referral }) : undefined;
+    const fund = (wallet: AsyncGenerator<OrderCell>) => fundExchangeReview(wallet, {
       owner, deps, requiredTokens, feeRate, maxBytes, witnessBytes: terms.witnessBytes,
       build: funding => {
         const draft = vault ? buildVaultSweep({ ...funding, ...scope, fills: vaultFills, sparseWitness: true }) :
@@ -87,8 +104,15 @@ export async function prepareExchangeSweep(
           communityShare: BigInt(manifest.feePolicy.communityBps), charges: route.charges }) : draft;
       },
     });
+    const wallet = early ?? fundingFrom(journal.walletPoints(ownerHash, session));
+    early = undefined;
+    const review = await fund(wallet).catch(error => {
+      // Cells held by this wallet's other unsigned reviews are released rather than blocking a trade.
+      if (!input.context || !(error instanceof Error) || error.message !== walletCannotFund) throw error;
+      return fund(fundingFrom(journal.submittedPoints(ownerHash)));
+    });
     try {
-      const booking = journal.reserve(review, owner, feeRate, route?.shards);
+      const booking = journal.reserve(review, owner, feeRate, route?.shards, input.context && { ...input.context, detail: { ...input.context.detail, quantity, gross } });
       let occupied = 0n, returned = 0n;
       for (const [i, output] of review.tx.outputs.entries()) {
         if (!owner.eq(output.lock)) continue;

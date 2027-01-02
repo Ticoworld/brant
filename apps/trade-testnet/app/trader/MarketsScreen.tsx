@@ -14,29 +14,21 @@ import {useMarketData} from './use-market-data';
 import {ArrowRightIcon,Formation,RefreshIcon,SearchIcon} from '../design/icons';
 import './markets.css';
 import {usePhase2} from '../providers';
+import MarketsList from './exchange/MarketsList';
 import type {ExchangeMarket} from '../../lib/v2-engine/exchange-catalog';
 
 const geist = localFont({src:'../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2',weight:'100 900'});
 
 export default function MarketsScreen({initialMarkets=[]}:{initialMarkets?:ExchangeMarket[]}={}) {
+  return usePhase2()?<MarketsList initialMarkets={initialMarkets} fontClass={geist.className}/>:<CurveMarkets/>;
+}
+
+function CurveMarkets() {
   const query = useMarketData('pudge-xudt');
   const [catalog, setCatalog] = useState<CatalogMarket[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [catalogError, setCatalogError] = useState(false);
   const [catalogLoaded, setCatalogLoaded] = useState(false);
-  const phase2=usePhase2();
-  const [exchangeMarkets,setExchangeMarkets]=useState<ExchangeMarket[]>(initialMarkets);
-  const [exchangeError,setExchangeError]=useState(false);
-
-  async function loadExchangeMarkets(signal?:AbortSignal){
-    if(!phase2)return;
-    try {
-      const response=await fetch('/api/exchange',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'catalog'}),signal});
-      if(!response.ok)throw Error('Markets unavailable');
-      setExchangeMarkets(await response.json());setExchangeError(false);
-    }catch{if(!signal?.aborted)setExchangeError(true);}
-  }
-
   async function loadCatalog(after?: string, signal?: AbortSignal) {
     try {
       const response = await fetch('/api/markets/catalog' + (after ? '?after=' + after : ''), {signal});
@@ -54,23 +46,18 @@ export default function MarketsScreen({initialMarkets=[]}:{initialMarkets?:Excha
   useEffect(() => {
     const controller = new AbortController();
     void loadCatalog(undefined, controller.signal);
-    if(!initialMarkets.length)void loadExchangeMarkets(controller.signal);
     return () => controller.abort();
-  }, [phase2]);
+  }, []);
 
-  const ids=new Set(exchangeMarkets.map(m=>m.id));
-  return <MarketsListing markets={query.data ? [query.data] : []} catalog={[...exchangeMarkets.map(m=>({
-    market:m.id,metadata:{name:m.name,ticker:m.symbol},logo:null,kind:m.kind,
-  })),...catalog.filter(m=>!ids.has(m.market))]} {...query}
-    refresh={async () => {await Promise.all([query.refreshDisplay(), loadCatalog(),loadExchangeMarkets()]);}}
-    phase2={phase2} exchangeError={exchangeError}
+  return <MarketsListing markets={query.data ? [query.data] : []} catalog={catalog} {...query}
+    refresh={async () => {await Promise.all([query.refreshDisplay(), loadCatalog()]);}}
     catalogError={catalogError} catalogLoaded={catalogLoaded} loadMore={cursor ? () => void loadCatalog(cursor) : undefined}/>;
 }
 
-type CatalogMarket = {market: string; metadata: {name: string; ticker: string}; logo: string | null; kind?:ExchangeMarket['kind']};
+type CatalogMarket = {market: string; metadata: {name: string; ticker: string}; logo: string | null};
 
 
-function TradeEntry({ready, onlyMarket, hasChoices}: {ready: boolean; onlyMarket?: string; hasChoices: boolean}) {
+export function TradeEntry({ready, onlyMarket, hasChoices}: {ready: boolean; onlyMarket?: string; hasChoices: boolean}) {
   const wantsTrade = useSearchParams().get('trade') === '1';
   const router = useRouter();
   const {locale} = useLocale();
@@ -82,7 +69,7 @@ function TradeEntry({ready, onlyMarket, hasChoices}: {ready: boolean; onlyMarket
   </p>;
 }
 
-export function MarketsListing({markets, loading=false, error='', displayOnly=false, refresh, catalog=[], catalogError=false, catalogLoaded=false, loadMore,phase2=false,exchangeError=false}: {
+export function MarketsListing({markets, loading=false, error='', displayOnly=false, refresh, catalog=[], catalogError=false, catalogLoaded=false, loadMore}: {
   markets: MarketData[];
   catalog?: CatalogMarket[];
   catalogError?: boolean;
@@ -92,8 +79,6 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
   error?: string;
   displayOnly?: boolean;
   refresh?: () => Promise<void>;
-  phase2?:boolean;
-  exchangeError?:boolean;
 }) {
   const {locale} = useLocale();
   const zh = locale === 'zh-CN';
@@ -131,23 +116,19 @@ export function MarketsListing({markets, loading=false, error='', displayOnly=fa
         <TradeEntry ready={!loading && !error && catalogLoaded && !catalogError}
           onlyMarket={total === 1 ? markets[0]?.id ?? catalog[0]?.market : undefined} hasChoices={total > 1}/>
       </Suspense>
-      <p className="discovery-how"><Formation/>{phase2
-        ? (zh?'浏览曲线市场与链上订单簿。成交以链上确认为准。':'Browse curve markets and on-chain order books. Trades settle on chain.')
-        : (zh ? '价格来自各市场自己的曲线，不是订单簿。链确认后，交易才算完成。' : 'Prices come from each market’s own curve, not an order book. A trade counts only once the chain confirms it.')}</p>
-      {phase2&&<Link className="b-btn" href="/launch?mode=import">{zh?'导入代币':'Import token'}</Link>}
-      {exchangeError&&<p role="status">{zh?'无法加载新版市场。':'Phase 2 markets are temporarily unavailable.'}</p>}
+      <p className="discovery-how"><Formation/>{(zh ? '价格来自各市场自己的曲线，不是订单簿。链确认后，交易才算完成。' : 'Prices come from each market’s own curve, not an order book. A trade counts only once the chain confirms it.')}</p>
       <section className="discovery-list" aria-label={zh ? '市场列表' : 'Market listings'} aria-busy={loading || refreshing}>
         {shown.length > 0 && <div className="discovery-columns" aria-hidden="true">
           <span>{zh ? '市场' : 'Market'}</span>{labels.map(label => <span key={label}>{label}</span>)}<span/>
         </div>}
         {loading && shown.length === 0 && catalog.length === 0 && [0,1,2].map(i => <div key={i} className="discovery-row discovery-skeleton" aria-hidden="true"><span className="b-skeleton"/><span className="b-skeleton"/><span className="b-skeleton"/></div>)}
-        {matchingCatalog.map(({market, metadata, logo,kind}) =>
+        {matchingCatalog.map(({market, metadata, logo}) =>
           <article key={market} className="discovery-market">
             <Link className="discovery-row discovery-catalog" href={'/market/' + market} aria-label={(zh ? '查看市场 ' : 'View market ') + metadata.ticker}>
               <div className="discovery-identity">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {logo ? <img src={logo} alt="" width={40} height={40} className="discovery-logo"/> : <span aria-hidden="true" className="discovery-token">{metadata.ticker.slice(0,1)}</span>}
-                <div><h2>{metadata.ticker} / CKB</h2><p>{metadata.name}{kind&&<> · {kind==='launch'?(zh?'小数代币发行':'Fractional launch'):(zh?'订单簿':'Order book')}</>}</p></div>
+                <div><h2>{metadata.ticker} / CKB</h2><p>{metadata.name}</p></div>
               </div>
               <span className="discovery-trade">{zh ? '查看市场' : 'View market'}<ArrowRightIcon/></span>
             </Link>

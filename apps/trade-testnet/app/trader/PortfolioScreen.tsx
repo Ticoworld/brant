@@ -21,7 +21,7 @@ import WithdrawalPanel from './WithdrawalPanel';
 import './portfolio.css';
 
 const geist = localFont({src:'../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2',weight:'100 900'});
-export function PortfolioScreen({phase2}:{phase2?:React.ReactNode}={}){
+export function PortfolioScreen({embedded}:{embedded?:boolean}={}){
   const selection=useMarketSelection();
   const account=useAccount(),query=useMarketData(selection.id),market=query.data,owner=account.state==='ready'?account.owner:'';
   const position=useOwnerPosition(owner,market);
@@ -69,7 +69,8 @@ export function PortfolioScreen({phase2}:{phase2?:React.ReactNode}={}){
           balance+=BigInt('0x'+data.slice(2).match(/../g).reverse().join(''));
         }
         const [canonical,after]=await Promise.all([pudgeRpc('get_block_hash',[indexed.block_number]),pudgeRpc('get_indexer_tip')]);
-        if(canonical!==indexed.block_hash||after.block_hash!==indexed.block_hash)throw Error('Wallet indexer changed');
+        // New blocks arrive during a read. Only a replaced block makes these confirmed cells doubtful.
+        if(canonical!==indexed.block_hash||BigInt(after.block_number)===BigInt(indexed.block_number)&&after.block_hash!==indexed.block_hash)throw Error('Wallet indexer changed');
         if(active){
           setExternal({key:balanceKey,balance,expiresAt:Date.now()+30_000});
           setScan({key:balanceKey,state:'ready'});
@@ -89,7 +90,7 @@ export function PortfolioScreen({phase2}:{phase2?:React.ReactNode}={}){
   const scanState=scan?.key===balanceKey ? scan.state : 'refreshing';
   const currentWallet=isExternalBalanceCurrent(matching,balanceKey,Date.now());
   const walletState=matching&&!currentWallet&&scanState!=='failed'?'expired':scanState;
-  return <PortfolioOverview account={account} market={market} position={position} phase2={phase2}
+  return <PortfolioOverview account={account} market={market} position={position} embedded={embedded}
     walletBalance={walletBalance} currentWallet={currentWallet} walletState={walletState} retryWallet={()=>setRetryScan(value=>value+1)} marketError={query.error} refreshMarket={query.refresh}>
     <label>Market <select aria-label="Portfolio market" value={selection.id} onChange={event=>selection.select(event.target.value)}>{selection.options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
     {selection.error&&<p role="status">{selection.error}</p>}
@@ -100,7 +101,7 @@ export function PortfolioScreen({phase2}:{phase2?:React.ReactNode}={}){
   </PortfolioOverview>;
 }
 
-export function PortfolioOverview({account, market, position, walletBalance, currentWallet, walletState, retryWallet, marketError='', refreshMarket, children,phase2}: {
+export function PortfolioOverview({account, market, position, walletBalance, currentWallet, walletState, retryWallet, marketError='', refreshMarket, children,embedded=false}: {
   account: ReturnType<typeof useAccount>;
   market: MarketData | null;
   position: ReturnType<typeof useOwnerPosition>;
@@ -111,7 +112,8 @@ export function PortfolioOverview({account, market, position, walletBalance, cur
   marketError?: string;
   refreshMarket?: () => Promise<void>;
   children?: React.ReactNode;
-  phase2?:React.ReactNode;
+  /** Show only this market's balances inside the full portfolio. */
+  embedded?:boolean;
 }) {
   const {locale}=useLocale();
   const zh=locale==='zh-CN';
@@ -132,11 +134,11 @@ export function PortfolioOverview({account, market, position, walletBalance, cur
   const symbol=market?.token.symbol;
   const status=(current:boolean, hasValue:boolean)=>current ? verified : hasValue ? lastKnown : checking;
   const opening=account.state==='checking'||account.state==='connecting';
-  return <TraderShell wide><div className={`portfolio-overview ${geist.className}`}>
-    <header className="portfolio-heading">
+  const content=<div className={embedded?'xc-earlier':`portfolio-overview ${geist.className}`}>
+    {embedded?<h2>{zh?'RVK 与 JQT 余额':'RVK and JQT balances'}</h2>:<header className="portfolio-heading">
       <h1>{copy(locale,'portfolio')}</h1><p className="portfolio-lede">{zh?'按位置列出你的资产。并非所有余额都能立即使用。':'Your assets by location. Not every balance can be spent right away.'}</p>
       {ready && <p title={account.address}>{zh?'已连接钱包':'Connected wallet'} · <span>{account.address.slice(0,12)}…{account.address.slice(-8)}</span></p>}
-    </header>
+    </header>}
     {!ready ? <section className="portfolio-surface portfolio-connect">
       <div className="portfolio-connect-copy"><h2>{copy(locale,'connect')}</h2>
       <p>{zh?'连接 Pudge 钱包，查看你的 CKB 和代币。':'Connect a Pudge wallet to see your CKB and tokens.'}</p>
@@ -145,7 +147,7 @@ export function PortfolioOverview({account, market, position, walletBalance, cur
       <ul className="portfolio-ghost" aria-hidden="true">{(zh?['钱包中','可交易','由 Brant 持有']:['In your wallet','Ready to trade','Held by Brant']).map(l=><li key={l}><span>{l}</span><i/></li>)}</ul>
     </section> : <div className="portfolio-layout">
       <section className="portfolio-surface portfolio-assets" aria-label={zh?'资产':'Assets'}>
-        <div className="portfolio-asset">
+        {!embedded&&<div className="portfolio-asset">
           <div className="portfolio-asset-heading"><span aria-hidden="true" className="portfolio-mark">C</span><h2>CKB</h2></div>
           <div className="portfolio-balances">
             <Balance label={zh?'钱包 CKB 总容量':'Total wallet CKB capacity'} value={account.totalCapacity===''?null:formatCkb(account.totalCapacity)} unit="CKB" state={account.balanceState==='error'?unavailable:status(ckbCurrent,account.totalCapacity!=='')}/>
@@ -153,10 +155,10 @@ export function PortfolioOverview({account, market, position, walletBalance, cur
             <Balance label={zh?'被代币 Cell 或其他用途占用':'Locked in token Cells'} note={zh?'推算值：总容量减合格容量':'Derived: total minus tradable'} value={ckbCurrent&&account.totalCapacity!==''&&account.eligibleCapacity!==''&&BigInt(account.totalCapacity)>=BigInt(account.eligibleCapacity)?formatCkb(BigInt(account.totalCapacity)-BigInt(account.eligibleCapacity)):null} unit="CKB" state={zh?'不能作为交易资金':'Not available as trading funds'}/>
             <Balance label={zh?'最大单笔购买预算（含手续费）':'Maximum single-Cell Buy budget (including fee)'} value={ckbCurrent&&account.availableToTrade!==''&&account.hasFundingCell?formatCkb(BigInt(account.availableToTrade)+PUDGE_TRADE_FEE):null} unit="CKB"
               state={account.balanceState==='indexer-lag'?copy(locale,'walletIndexing'):ckbCurrent?(account.hasFundingCell?verified:(zh?'没有合格的资金 Cell':'No eligible funding Cell')):account.balanceState==='error'?unavailable:checking}/>
-            <p>{zh?'交易使用一个合格 Cell，并保留找零容量；其他 Cell 和代币占用的 CKB 不计入单笔预算。':'A trade uses one eligible Cell and reserves returned change. Other Cells and CKB held in token Cells cannot fund that single trade.'}</p>
+            <p>{(zh?'交易使用一个合格 Cell，并保留找零容量；其他 Cell 和代币占用的 CKB 不计入单笔预算。':'A trade uses one eligible Cell and reserves returned change. Other Cells and CKB held in token Cells cannot fund that single trade.')}</p>
           </div>
           {account.error&&<p role="status">{account.error} <button type="button" onClick={()=>void account.refresh()}>{copy(locale,'retry')}</button></p>}
-        </div>
+        </div>}
         {market && symbol && <div className="portfolio-asset">
           <div className="portfolio-asset-heading"><span aria-hidden="true" className="portfolio-mark portfolio-mark-rvk">{symbol[0]}</span><div><h2>{symbol}</h2><p>{market.token.name}</p></div><Link href={'/market/'+market.id}>{copy(locale,'trade')} ↗</Link></div>
           <div className="portfolio-rvk-total"><Balance label={zh?`${symbol} 总额`:`Total ${symbol}`} value={total} unit={symbol} state={total===null?(zh?'等待两个余额完成验证':'Awaiting both balance checks'):walletState==='refreshing'?refreshing:verified}/></div>
@@ -175,7 +177,8 @@ export function PortfolioOverview({account, market, position, walletBalance, cur
         <div className="portfolio-withdrawal">{children}</div>
       </aside>}
     </div>}
-  </div>{phase2}</TraderShell>;
+  </div>;
+  return embedded?content:<TraderShell wide>{content}</TraderShell>;
 }
 
 function Balance({label,value,unit,state,note}: {label:string;value:string|null;unit:string;state:string;note?:string}) {

@@ -34,6 +34,9 @@ export function exchangeCatalog(db: DatabaseSync, rpc: FundedRpc, manifest: Exch
       genesis TEXT NOT NULL, tx_hash TEXT NOT NULL, market TEXT NOT NULL, gross TEXT NOT NULL,
       amount TEXT NOT NULL, PRIMARY KEY(genesis,tx_hash)
     );
+    CREATE TABLE IF NOT EXISTS phase24_book_side (
+      genesis TEXT NOT NULL, tx_hash TEXT NOT NULL, side TEXT NOT NULL, PRIMARY KEY(genesis,tx_hash)
+    );
   `);
   const { genesis } = manifest;
   function market(entry: ExchangeMarket, publication: string | null) {
@@ -75,21 +78,38 @@ export function exchangeCatalog(db: DatabaseSync, rpc: FundedRpc, manifest: Exch
       db.prepare("INSERT OR IGNORE INTO phase23_community_trade VALUES (?,?,?,?,?,?)")
         .run(genesis, input.txHash, input.beneficiary, input.market, input.trader, input.volume.toString());
     },
-    bookTrade(input: { txHash: string; market: string; gross: bigint; amount: bigint }) {
+    bookTrade(input: { txHash: string; market: string; gross: bigint; amount: bigint; side?: "buy" | "sell" }) {
+      if (input.side) db.prepare("INSERT OR IGNORE INTO phase24_book_side VALUES (?,?,?)").run(genesis, input.txHash, input.side);
       db.prepare("INSERT OR IGNORE INTO phase24_book_trade VALUES (?,?,?,?,?)")
         .run(genesis, input.txHash, input.market, input.gross.toString(), input.amount.toString());
     },
-    async bookHistory(market: string) {
-      const rows = db.prepare(`SELECT DISTINCT t.tx_hash,t.gross,t.amount FROM phase24_book_trade t JOIN phase23_review r
-        ON t.genesis=r.genesis AND t.tx_hash=r.tx_hash WHERE t.genesis=? AND t.market=? AND r.state='confirmed'`).all(genesis, market);
-      const executions: { timestampMs: string; gross: bigint; amount: bigint; height: bigint; index: bigint }[] = [];
-      for (const row of rows) {
-        const receipt = (await rpc("get_transaction", [row.tx_hash, "0x1"]))?.tx_status;
-        if (receipt?.status !== "committed" || await rpc("get_block_hash", [receipt.block_number]) !== receipt.block_hash) continue;
-        const header = await rpc("get_header", [receipt.block_hash]);
-        executions.push({ timestampMs: BigInt(header.timestamp).toString(), gross: BigInt(String(row.gross)),
-          amount: BigInt(String(row.amount)), height: BigInt(receipt.block_number), index: BigInt(receipt.tx_index) });
+    get(id: string) {
+      const row = db.prepare(`SELECT c.entry FROM phase23_catalog c LEFT JOIN phase23_review r ON c.publication=r.id
+        WHERE c.genesis=? AND c.id=? AND (c.publication IS NULL OR r.state='confirmed')`).get(genesis, id);
+      return row ? JSON.parse(String(row.entry)) as ExchangeMarket : undefined;
+    },
+    /** Confirmed book trades: those prepared here, and fills replayed from live books on the chain. */
+    async bookHistory(market: string, replayed: readonly { txHash: string; side: "buy" | "sell"; quantity: bigint; gross: bigint }[] = []) {
+      const rows: Record<string, unknown>[] = db.prepare(`SELECT DISTINCT t.tx_hash,t.gross,t.amount,s.side FROM phase24_book_trade t JOIN phase23_review r
+        ON t.genesis=r.genesis AND t.tx_hash=r.tx_hash LEFT JOIN phase24_book_side s ON s.genesis=t.genesis AND s.tx_hash=t.tx_hash WHERE t.genesis=? AND t.market=? AND r.state='confirmed'`).all(genesis, market);
+      const known = new Map(rows.map(row => [String(row.tx_hash), row]));
+      const extra = new Map<string, { tx_hash: string; side: string; gross: bigint; amount: bigint }>();
+      for (const fill of replayed) {
+        const saved = known.get(fill.txHash);
+        if (saved) { saved.side ??= fill.side; continue; }
+        const key = fill.txHash + fill.side, row = extra.get(key) ?? { tx_hash: fill.txHash, side: fill.side, gross: 0n, amount: 0n };
+        row.gross += fill.gross;
+        row.amount += fill.quantity;
+        extra.set(key, row);
       }
+      const executions: { side?: "buy" | "sell"; timestampMs: string; gross: bigint; amount: bigint; height: bigint; index: bigint; txHash:string }[] = [];
+      await Promise.all([...rows, ...extra.values()].map(async row => {
+        const receipt = (await rpc("get_transaction", [row.tx_hash, "0x1"]))?.tx_status;
+        if (receipt?.status !== "committed" || await rpc("get_block_hash", [receipt.block_number]) !== receipt.block_hash) return;
+        const header = await rpc("get_header", [receipt.block_hash]);
+        executions.push({ side: row.side === "buy" || row.side === "sell" ? row.side : undefined, timestampMs: BigInt(header.timestamp).toString(), gross: BigInt(String(row.gross)),txHash:String(row.tx_hash),
+          amount: BigInt(String(row.amount)), height: BigInt(receipt.block_number), index: BigInt(receipt.tx_index) });
+      }));
       executions.sort((a, b) => a.height === b.height ? (a.index < b.index ? -1 : 1) : (a.height < b.height ? -1 : 1));
       return { volume: executions.reduce((sum, row) => sum + row.gross, 0n), executions };
     },

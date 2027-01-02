@@ -41,7 +41,8 @@ export function parseExchangeOperation(raw: unknown): ExchangeOperation {
       quantity: exchangeQuantity(input.quantity) };
     if (input.action === "withdraw") return { ...market, action: "withdraw" };
     if (input.side !== "buy" && input.side !== "sell") throw Error("Choose a buy or a sell");
-    return { ...market, action: "curveTrade", side: input.side, referral: optionalPoint(input.referral) };
+    return { ...market, action: "curveTrade", side: input.side, referral: optionalPoint(input.referral),
+      maxGross:input.maxGross===undefined?undefined:exchangeQuantity(input.maxGross) };
   }
   if (input.action === "register") {
     if (typeof input.shards !== "number" || !Number.isSafeInteger(input.shards) || input.shards < 0) throw Error("Choose a whole shard count");

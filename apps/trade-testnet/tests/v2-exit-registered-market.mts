@@ -3,6 +3,7 @@ import {ccc} from '@ckb-ccc/core';
 import {checkRegisteredTransaction, verifyRegisteredMarket} from '../exit-signer/registered-market.ts';
 import {PUDGE_GATE2_GENESIS, PUDGE_GATE2_INITIALIZATION} from '../lib/v2-engine/pudge-public-registry.ts';
 import {historicalRvkCustodyOutPoint, registeredRvkCustodyOutPoint} from '../lib/v2-engine/pudge-rvk-custody-dep.ts';
+import {vaultLegacyOutPoint} from '../lib/v2-engine/pudge-contract-vault.ts';
 
 const client = new ccc.ClientPublicTestnet({url:'https://testnet.ckb.dev/', fallbacks: []});
 await verifyRegisteredMarket(client);
@@ -22,7 +23,11 @@ const tx = ccc.Transaction.from({
   outputs:[initial.outputs[2],initial.outputs[3],{lock:owner.lock,type:initial.outputs[2].type,capacity:14200000000n},owner],
   outputsData:[initial.outputsData[2],initial.outputsData[3],'0x','0x'],
 });
-checkRegisteredTransaction(tx);
+assert.equal(checkRegisteredTransaction(tx),false);
+const migrated=tx.clone();
+migrated.cellDeps[2].outPoint=ccc.OutPoint.from(vaultLegacyOutPoint(historicalRvkCustodyOutPoint.txHash,2));
+assert.equal(checkRegisteredTransaction(migrated),true);
+await verifyRegisteredMarket(client,true);
 for (const [mutate, error] of [
   [(t:ccc.Transaction) => {t.outputs[2].type!.args = '0x';}, /registered RVK/],
   [(t:ccc.Transaction) => {t.outputs[0].lock.args = '0x';}, /registered RVK\/CKB market/],

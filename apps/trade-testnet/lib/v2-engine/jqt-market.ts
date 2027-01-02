@@ -2,10 +2,10 @@ import {ccc} from '@ckb-ccc/core';
 import {cccA} from '@ckb-ccc/core/advanced';
 import {PUDGE_GATE2_GENESIS, PUDGE_GATE2_XUDT_DEP} from './pudge-public-registry.ts';
 import {jqtMarket,pudgeJoyIdCandidateCodes as pins} from './pudge-joyid-candidate-codes.ts';
+import {jqtCodePublication,liveLegacyOutPoint} from './pudge-contract-vault.ts';
 
 const initialization='0x174f3d1e9e22694918fe9610a5969629a832f7d297d412fa91452550ba5abbc0';
 const blockHash='0x712218adc520aaa93012b40a93d990e62addeda8e64068b15f49533286393061';
-const publication='0xbfa09c0f795c32a5d409b750f5c505f9ca4cb0b1d5685955dffb404ca1dae175';
 const token='0x483890a04c461bd2eed067b4c6050bdaa4802a82c33d2b50cea98d1865c7f65e';
 const metadata={name:'Brant JoyID Qualification',ticker:'JQT',description:'',link:'',decimals:0};
 
@@ -23,11 +23,12 @@ export async function getJqtMarket(rpc:(method:string,params:unknown[])=>Promise
   const scripts={market:tx.outputs[0].lock,marker:tx.outputs[1].type!,owner,token:tx.outputs[0].type!,
     custody:tx.outputs[2].lock,custodyMarker:tx.outputs[3].type!,markerData:tx.outputsData[1],custodyMarkerData:tx.outputsData[3]};
   if(scripts.market.hash()!==jqtMarket||scripts.token.hash()!==token||scripts.token.args!==owner.hash())throw Error('JQT script identity differs');
-  const published=(index:number)=>({txHash:publication,index:ccc.numToHex(index)});
+  const published=(index:number)=>({txHash:jqtCodePublication,index:ccc.numToHex(index)});
   const code=(script:ccc.Script,expected:string,outPoint:{txHash:string;index:string})=>{
     if(script.hashType!=='data1'||script.codeHash!==expected||
       !tx.cellDeps.some(dep=>dep.depType==='code'&&dep.outPoint.eq(outPoint)))throw Error('JQT executable identity differs');
-    return {outPoint,dataHash:expected,depType:'code' as const};
+    const live=outPoint.txHash===jqtCodePublication?liveLegacyOutPoint(jqtCodePublication,Number(outPoint.index)):outPoint;
+    return {outPoint:live,dataHash:expected,depType:'code' as const};
   };
   const secp={outPoint:{txHash:'0xf8de3bb47d055cdf460d93a2a6e1b05f7432f9777c8c474abf4eec1d4aee5d37',index:'0x0'},
     dataHash:'',depType:'depGroup' as const};
@@ -39,6 +40,7 @@ export async function getJqtMarket(rpc:(method:string,params:unknown[])=>Promise
   const purchase={txHash:initialization,blockHash};
   return {market:jqtMarket,genesis,token,owner:creatorLockHash,metadata,receipts:[{stage:'atomic',state:'confirmed',...purchase}],logo:null,
     execution:{family:'atomic' as const,genesis,marketScriptHash:jqtMarket,routeId:jqtMarket,creatorLockHash,tokenTypeHash:token,
-      scripts,stages:{purchase},dependencies:tx.cellDeps,codeDependencies,
+      scripts,stages:{purchase},dependencies:tx.cellDeps.map(dep=>dep.depType==='code'&&dep.outPoint.txHash===jqtCodePublication
+        ?{depType:'code' as const,outPoint:liveLegacyOutPoint(jqtCodePublication,Number(dep.outPoint.index))}:dep),codeDependencies,
       initial:[0,1,2,3].map(index=>({tx_hash:initialization,index:ccc.numToHex(index)})),issuanceCapacityFloor:'30000000000',metadata}};
 }

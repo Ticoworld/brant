@@ -18,7 +18,8 @@ import type {MarketData} from './types';
 import {formatCkb,pudgeRpc} from './rpc';
 import {formatTokenAmount,parseTokenAmount} from '../../lib/v2-engine/denomination';
 import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending.ts';
-import {fundingReservations,assertUnreserved} from '../../lib/v2-engine/funding-reservations-client.ts';
+import {fundingReservations,assertInputsFree} from '../../lib/v2-engine/funding-reservations-client.ts';
+import {retireSuperseded,supersededBy} from '../../lib/v2-engine/superseded-attempt.ts';
 import {useAccount} from './account-provider';
 import {useLocale} from '../i18n-provider';
 import {copy} from './copy';
@@ -58,6 +59,10 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
         localStorage.removeItem(journalKey);setAttemptRaw('');setMessage(label('Withdrawal was rejected. Prepare a new review before retrying.','提取交易已被拒绝。重试前请重新准备审查。'));return;
       }
       if(!['pending','proposed','committed'].includes(row?.tx_status?.status)){
+        if(await supersededBy(record)){
+          if(!retireSuperseded(localStorage,journalKey,raw))return;
+          setAttemptRaw('');setReview(null);setMessage(label('Another transaction settled first, so this withdrawal did not happen and spent nothing. Prepare a new one.','另一笔交易先成交，此次提取未执行，未花费任何 CKB。请重新准备。'));return;
+        }
         setStage('Submission status unknown');
         setMessage(label('Check this transaction before trying again.','重试前请核对此交易。'));
         return;
@@ -118,7 +123,7 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
         if(localStorage.getItem(journalKey))throw Error('A previous withdrawal requires reconciliation');
         const prepared=review;if(!prepared){await prepare();toast.success(label('Review ready','审查已准备'),{id:toastId,description:label('Check the amount, fee and capacity before approving.','批准前请检查数量、手续费和容量。')});return;}
         const current=active.current;if(!current||current!==signer||!await current.isConnected())throw Error('Wallet changed before approval');
-        assertUnreserved(await fundingReservations(market.genesis,owner),prepared.inputs[2].outPoint);
+        assertInputsFree(await fundingReservations(market.genesis,owner),prepared.inputs,2);
         await validateFresh(prepared,current);
         toast.loading(approveInWallet,{id:toastId});
         let signed:ccc.Transaction;
@@ -135,7 +140,7 @@ export default function WithdrawalPanel({market,owner,balance,balanceReady,onCon
         if(!jqt)verifyInitializationSignature(prepared.transaction,signed,prepared.inputs.map(cell=>({lock:cell.lock})),2,owner);
         await validateFresh(prepared,current);
         assertWalletFundingAvailable(localStorage,market.genesis,owner);
-        assertUnreserved(await fundingReservations(market.genesis,owner),prepared.inputs[2].outPoint);
+        assertInputsFree(await fundingReservations(market.genesis,owner),prepared.inputs,2);
         if(localStorage.getItem(journalKey))throw Error('A previous withdrawal requires reconciliation');
         const record:Attempt={...(market.id==='pudge-xudt'?{}:{market:market.identity}),version:1,genesis:market.genesis,owner,txHash:signed.hash(),quantity:prepared.quantity.toString(),transaction:cccA.JsonRpcTransformers.transactionFrom(signed)};
         const raw=JSON.stringify(record);localStorage.setItem(journalKey,raw);setStage('Submitting');setAttemptRaw(raw);setReview(null);

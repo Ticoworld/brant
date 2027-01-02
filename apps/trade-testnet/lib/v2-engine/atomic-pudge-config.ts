@@ -1,5 +1,6 @@
 import {atomicV2Codes} from './atomic-launch-v2.ts';
 import {sharedLaunchDependencies} from './shared-launch.ts';
+import {historicalRvkCustodyOutPoint} from './pudge-rvk-custody-dep.ts';
 import {PUDGE_GATE2_GENESIS} from './pudge-public-registry.ts';
 
 type Base=NonNullable<Parameters<typeof sharedLaunchDependencies>[1]>;
@@ -13,6 +14,10 @@ export function parseAtomicPudgeConfig(text:string,approvedCreator:string|undefi
  const deps=value.dependencies as Dependencies;
  const legacy=sharedLaunchDependencies(PUDGE_GATE2_GENESIS);
  const expected={...atomicV2Codes,ownerLock:atomicV2Codes.initializer};
+ // Markets published before the custody code moved name its first location. The bytes are identical and
+ // pinned below by data hash, so they use the registered live copy.
+ if(deps?.custody?.outPoint?.txHash===historicalRvkCustodyOutPoint.txHash&&deps.custody.outPoint.index===historicalRvkCustodyOutPoint.index)
+  deps.custody={...deps.custody,outPoint:legacy.custody.outPoint};
  const names=['market','marker','custody','custodyMarker','ownerLock','xudt','secp'] as const;
  if(!deps||names.some(name=>!hash.test(deps[name]?.outPoint?.txHash)||!/^0x[0-9a-f]+$/.test(deps[name]?.outPoint?.index)||
    deps[name].dataHash!==(name==='secp'?legacy.secp.dataHash:expected[name])||deps[name].depType!==(name==='secp'?'depGroup':'code'))||

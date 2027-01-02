@@ -46,6 +46,21 @@ export function fixedCurveQuote(terms: FixedCurveTerms, inventory: bigint, side:
   return gross;
 }
 
+export function fixedCurveBuyWithinBudget(terms:FixedCurveTerms, inventory:bigint, budget:bigint) {
+  validateTerms(terms);
+  if(inventory<0n||inventory>terms.supply||budget<0n)throw Error("Invalid inventory or trade budget");
+  const sold=terms.supply-inventory;
+  const before=reserveUnchecked(terms,sold);
+  let low=0n,high=inventory;
+  while(low<high){
+    const candidate=(low+high+1n)/2n;
+    if(reserveUnchecked(terms,sold+candidate)-before<=budget)low=candidate;
+    else high=candidate-1n;
+  }
+  const gross=reserveUnchecked(terms,sold+low)-before;
+  return {quantity:gross>0n?low:0n,gross};
+}
+
 export function writeFixedMarketLE(bytes: Uint8Array, offset: number, length: number, value: bigint) {
   for (let i = 0; i < length; i++) {
     bytes[offset + i] = Number(value & 255n);

@@ -9,6 +9,7 @@ import {deriveMarketIdentity,buildInitializationSetup,buildIssuance,buildFirstPu
 import {recoverPudgeHistory} from '../lib/v2-engine/pudge-history.ts';
 import {createPudgeManifest,loadPudgeManifest} from '../lib/v2-engine/pudge-manifest.ts';
 assert(process.env.ROVEKO_GATE2_BINARIES&&process.env.TRADE_NATIVE_ROOT&&process.env.ROVEKO_SMT_BINARY&&process.env.ROVEKO_PROOF_BINARY&&process.env.ROVEKO_RECOVERY_COLLECTOR,'Set test binary paths');
+process.env.BRANT_LAUNCH_PROOF_ORIGIN='http://127.0.0.1:3000';
 const genesis='0x10639e0895502b5688a6be8cf69460d76541bfa4821629d86d62ba0aae3f9606',block='0x'+'cc'.repeat(32),unit=100_000_000n;
 const lock={codeHash:'0x9bd7e06f3ecf4be0f2fcd2188b23f1b9fcc88e5d4b65a8637b17723bbda3cce8',hashType:'type',args:'0x'+'22'.repeat(20)},owner=ccc.Script.from(lock).hash();
 const names=['custody_smt','market_smt','custody_marker','marker_candidate','owner_lineage_candidate'],codes=names.map(name=>{const data='0x'+fs.readFileSync(path.join(process.env.ROVEKO_GATE2_BINARIES!,name)).toString('hex');return {name,data,expectedDataHash:ccc.hashCkb(data)};});

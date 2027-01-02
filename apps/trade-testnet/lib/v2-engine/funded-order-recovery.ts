@@ -70,13 +70,28 @@ async function findSpender(rpc: Rpc, cell: OrderCell) {
   throw Error("Canonical spender is unavailable from this node's indexer");
 }
 
+/** New blocks may extend the chain while history is being read. A snapshot
+ * remains sound only while the block it started from is still canonical. */
+export async function snapshotExtended(rpc: Rpc, start: { number: string; hash: string }) {
+  const tip = await rpc("get_tip_header");
+  if (tip?.hash === start.hash) return false;
+  if (await rpc("get_block_hash", [start.number]) !== start.hash) throw Error("The chain reorganized. Refresh and try again.");
+  return true;
+}
+
+/** An index page may trail the tip by a block, but must belong to this chain. */
+export async function indexedOnChain(rpc: Rpc, tip: { hash?: string } | null, index: { block_hash?: string; block_number?: string } | null) {
+  return !!tip?.hash && !!index?.block_hash && (index.block_hash === tip.hash ||
+    await rpc("get_block_hash", [index.block_number]) === index.block_hash);
+}
+
 /** Recover from a maker publication outpoint using a validating CKB node with history and an indexer. */
 export async function recoverFundedOrder(rpc: Rpc, request: { genesis: string; codeHash: string; root: Point; type: ccc.ScriptLike }) {
   const [genesis, start, indexed] = await Promise.all([
     rpc("get_block_hash", ["0x0"]), rpc("get_tip_header"), rpc("get_indexer_tip"),
   ]);
   if (genesis !== request.genesis) throw Error("Wrong order network");
-  if (indexed?.block_hash !== start?.hash) throw Error("Order indexer is behind the chain tip");
+  if (!await indexedOnChain(rpc, start, indexed)) throw Error("Order indexer is behind the chain tip");
   const publication = await canonicalTransaction(rpc, request.root.txHash);
   let cell = outputOf(publication, Number(BigInt(request.root.index)), true);
   const root = decodeFundedOrder(cell, request.codeHash);
@@ -132,8 +147,8 @@ export async function recoverFundedOrder(rpc: Rpc, request: { genesis: string; c
     }
     cell = next;
   }
-  const [tip, latestIndex] = await Promise.all([rpc("get_tip_header"), rpc("get_indexer_tip")]);
-  if (tip?.hash !== start.hash || latestIndex?.block_hash !== start.hash) throw Error("Chain or indexer advanced during recovery");
+  if (await snapshotExtended(rpc, start) && state === "live" &&
+      (await rpc("get_live_cell", [rpcPoint(cell.outPoint), false]))?.status !== "live") throw Error("The order changed while it was being read. Refresh and try again.");
   return { state, order: root, latest: cell, fills, tip: start.hash };
 }
 
@@ -144,15 +159,14 @@ export async function discoverFundedDepth(rpc: Rpc, request: { genesis: string; 
   const [genesis, start, index] = await Promise.all([
     rpc("get_block_hash", ["0x0"]), rpc("get_tip_header"), rpc("get_indexer_tip"),
   ]);
-  if (genesis !== request.genesis || index?.block_hash !== start?.hash) throw Error("Wrong network or stale order indexer");
+  if (genesis !== request.genesis || !await indexedOnChain(rpc, start, index)) throw Error("Wrong network or stale order indexer");
   const book = { script: { code_hash: request.codeHash, hash_type: "data1",
     args: `0x${request.compact ? "02" : "01"}${request.side === "ask" ? "00" : "01"}` },
     script_type: "lock", script_search_mode: "prefix" };
   const page = await rpc("get_cells", [book, "asc", "0x64", request.cursor ?? null]);
   if (!Array.isArray(page?.objects)) throw Error("Order indexer returned an invalid page");
   const asset = ccc.Script.from(request.type).hash();
-  const entries = [];
-  for (const indexed of page.objects) {
+  const entries = (await Promise.all(page.objects.map(async (indexed: any) => {
     let point: Point = { txHash: indexed.out_point.tx_hash, index: indexed.out_point.index };
     let quote;
     try {
@@ -161,7 +175,7 @@ export async function discoverFundedDepth(rpc: Rpc, request: { genesis: string; 
         { outPoint: point, capacity: BigInt(output.capacity), lock: scriptOf(output.lock),
           type: output.type ? scriptOf(output.type) : undefined, data: output_data };
       const order = decodeFundedOrder(cell, request.codeHash);
-      if (order.asset !== asset) continue;
+      if (order.asset !== asset) return;
       const quantity = request.quantity === undefined || request.quantity > order.remaining ? order.remaining : request.quantity;
       quote = quoteFundedOrder(cell, request.codeHash, request.type, quantity);
       const first = cell.outPoint;
@@ -180,16 +194,16 @@ export async function discoverFundedDepth(rpc: Rpc, request: { genesis: string; 
         current = decodeFundedOrder(outputOf(await canonicalTransaction(rpc, point.txHash), Number(BigInt(point.index)), true), request.codeHash);
       }
       const recovered = await recoverFundedOrder(rpc, { ...request, root: point });
-      if (recovered.state !== "live" || !samePoint(first, rpcPoint(recovered.latest.outPoint)) || recovered.tip !== start.hash) continue;
-      entries.push({ ...quote, cell: recovered.latest, root: point });
+      if (recovered.state !== "live" || !samePoint(first, rpcPoint(recovered.latest.outPoint))) return;
+      return { ...quote, cell: recovered.latest, root: point, fills: recovered.fills.map(({ txHash, quantity, gross }) =>
+        ({ txHash, side: request.side, quantity, gross })) };
     } catch (error) {
       // Index results are public and can contain malformed or unauthenticated orders.
       // Keep their failure visible to callers alongside valid entries on the same page.
-      entries.push({ rejected: indexed.out_point as RpcPoint, reason: error instanceof Error ? error.message : String(error) });
+      return { rejected: indexed.out_point as RpcPoint, reason: error instanceof Error ? error.message : String(error) };
     }
-  }
-  const tip = await rpc("get_tip_header");
-  if (tip?.hash !== start.hash) throw Error("Chain advanced during depth discovery");
+  }))).filter(entry => entry !== undefined);
+  await snapshotExtended(rpc, start);
   return { entries, cursor: page.objects.length ? page.last_cursor as string : undefined, tip: start.hash as string };
 }
 

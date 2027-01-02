@@ -24,6 +24,13 @@ export function activeFixedTradeFunding(db: DatabaseSync, genesis: string, owner
   return rows.map(row => String(row.point));
 }
 
+/** Funding of submitted transactions only. An unsigned review holds nothing on chain. */
+export function submittedFixedTradeFunding(db: DatabaseSync, genesis: string, owner: string) {
+  if (!tableExists(db, "phase2_trade_funding")) return [];
+  return db.prepare(`SELECT f.point FROM phase2_trade_funding f JOIN phase2_trade_review r
+    ON r.id=f.review_id WHERE f.genesis=? AND r.owner=? AND r.submitted=1`).all(genesis, owner).map(row => String(row.point));
+}
+
 function pointKey({ txHash, index }: Point) {
   const outputIndex = BigInt(index);
   if (!hashPattern.test(txHash) || outputIndex < 0n || outputIndex > 0xffffffffn) throw Error("Invalid funding outpoint");
@@ -84,6 +91,11 @@ export function fixedTradeReservations(db: DatabaseSync, onClose?: (handle: Rese
       .map(row => String(row.point));
   }
   const journal = {
+    /** Funding held by submitted transactions. Unsigned reviews do not reduce a balance. */
+    submittedPoints(scope: Scope) {
+      return new Set(db.prepare(`SELECT f.point FROM phase2_trade_funding f JOIN phase2_trade_review r
+        ON r.id=f.review_id WHERE f.genesis=? AND r.owner=? AND r.submitted=1`).all(scope.genesis, scope.owner).map(row => String(row.point)));
+    },
     points(scope: Scope, except?: Reservation) {
       return atomic(() => {
         cleanup(Date.now());
@@ -94,7 +106,7 @@ export function fixedTradeReservations(db: DatabaseSync, onClose?: (handle: Rese
       });
     },
     reserve(scope: Scope, txHash: string, funding: readonly Point[], reviewedInputs: readonly Point[] = funding,
-      onReserve?: (handle: Reservation, expiresAt: number) => void) {
+      onReserve?: (handle: Reservation, expiresAt: number) => void, options: { replace?: readonly string[]; takeover?: boolean } = {}) {
       if (!hashPattern.test(scope.genesis) || !hashPattern.test(scope.owner) || !hashPattern.test(txHash)) {
         throw Error("Invalid reviewed funding identity");
       }
@@ -105,6 +117,19 @@ export function fixedTradeReservations(db: DatabaseSync, onClose?: (handle: Rese
       return atomic(() => {
         const now = Date.now();
         cleanup(now);
+        const unsigned = db.prepare(`SELECT id, genesis, owner, tx_hash AS txHash FROM phase2_trade_review
+          WHERE id=? AND genesis=? AND owner=? AND submitted=0`);
+        const holder = db.prepare("SELECT review_id AS id FROM phase2_trade_funding WHERE genesis=? AND point=?");
+        const superseded = new Set(options.replace ?? []);
+        // Only the owner's unsigned reviews can be replaced. A submitted review keeps its inputs.
+        if (options.takeover) for (const point of points) {
+          const held = holder.get(scope.genesis, point);
+          if (held) superseded.add(String(held.id));
+        }
+        for (const id of superseded) {
+          const prior = unsigned.get(id, scope.genesis, scope.owner) as Reservation | undefined;
+          if (prior) drop({ ...prior }, { state: "released" });
+        }
         const alreadyReserved = db.prepare("SELECT 1 FROM phase2_trade_funding WHERE genesis=? AND point=?");
         const launch = tableExists(db, "atomic_launch_funding") ?
           db.prepare("SELECT 1 FROM atomic_launch_funding WHERE point=?") : undefined;

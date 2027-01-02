@@ -6,6 +6,7 @@ import {cccA} from '@ckb-ccc/core/advanced';
 import {discoverFunding} from '../../lib/v2-engine/multi-funding';
 import {prepareConsolidation} from '../../lib/v2-engine/consolidation';
 import {fundingReservations,assertUnreserved} from '../../lib/v2-engine/funding-reservations-client';
+import {retireSuperseded,supersededBy} from '../../lib/v2-engine/superseded-attempt.ts';
 import {verifyInitializationLive} from '../../lib/v2-engine/initialization-live';
 import {verifyInitializationSignature} from '../../lib/v2-engine/initialization-signature';
 import {assertWalletFundingAvailable} from '../../lib/v2-engine/wallet-pending';
@@ -32,6 +33,10 @@ export default function PrepareTradingFunds(){
   const expected=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(record.transaction));
   if(expected.hash()!==record.hash||expected.outputs.length!==1||expected.outputs[0].lock.hash()!==account.owner||expected.outputs[0].type||expected.outputsData[0]!=='0x')throw Error('Funding preparation record differs');
   const row=await rpc('get_transaction',[record.hash]) as any;
+  if(!['pending','proposed','committed'].includes(row?.tx_status?.status)&&await supersededBy({genesis:record.genesis,txHash:record.hash,transaction:record.transaction})){
+   if(retireSuperseded(localStorage,journalKey,raw)){setPending(false);setMessage('Another transaction used this CKB first, so nothing was combined. Refreshing wallet balance.');await account.refresh();}
+   return;
+  }
   if(row?.tx_status?.status==='rejected')throw Error('Funding transaction was rejected. Review the saved transaction before retrying.');
   if(row?.tx_status?.status!=='committed'||!row.transaction||!row.tx_status.block_hash){setMessage('Funding transaction is awaiting confirmation.');return;}
   const confirmed=ccc.Transaction.from(cccA.JsonRpcTransformers.transactionTo(row.transaction));

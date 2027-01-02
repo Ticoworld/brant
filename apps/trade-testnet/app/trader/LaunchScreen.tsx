@@ -553,16 +553,14 @@ export default function LaunchScreen({phase2,mode}:{phase2?:React.ReactNode;mode
     <div className={geist.className + ' launch-page'}>
       <header className="launch-head">
         <h1>{t('Launch a token','发行代币')}</h1>
-        <p>{phase2?t('Create a fractional market or list a token you already own.','创建小数代币市场，或上架你已有的代币。'):
+        <p>{phase2?t('Create a token with its own market, or list one you already hold.','创建自带市场的代币，或上架你已持有的代币。'):
           t('Create a CKB / xUDT market on Pudge. You fund the first purchase; Brant never supplies trading liquidity.','在 Pudge 上创建 CKB / xUDT 市场。首次购买由你出资，Brant 不提供交易流动性。')}</p>
       </header>
-      {phase2&&<><nav className="phase2-local-nav" aria-label={t('Launch options','发行方式')}>
+      {phase2&&<><nav className="b-tabs xc-tabs" aria-label={t('Launch options','发行方式')}>
         <a href="/launch" aria-current={mode!=="import"?"page":undefined}>{t('Create token','创建代币')}</a>
-        <a href="/launch?mode=import" aria-current={mode==="import"?"page":undefined}>{t('Import existing token','导入现有代币')}</a>
+        <a href="/launch?mode=import" aria-current={mode==="import"?"page":undefined}>{t('List existing token','上架现有代币')}</a>
       </nav>{phase2}</>}
-      {phase2&&<details className="phase2-disclosure"><summary>{t('Resume an earlier launch or use the legacy launch flow','恢复旧版发行或使用旧版发行流程')}</summary>
-        <a href="/launch?mode=legacy">{t('Open legacy launch and recovery','打开旧版发行与恢复')}</a>
-      </details>}
+      {phase2&&<p className="xc-hint">{t('Started a launch before this version?','在此版本之前开始过发行？')} <a href="/launch?mode=legacy">{t('Resume it here','在此继续')}</a></p>}
       {!phase2&&<>
       <ol className="launch-steps">
         {steps.map((label, index) => <li key={label} aria-current={step === index ? 'step' : undefined} data-done={step > index}>

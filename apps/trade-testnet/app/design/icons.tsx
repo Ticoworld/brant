@@ -8,6 +8,7 @@ export const TradeIcon=I(<><path d="M3 7h13M13 4l3 3-3 3M17 13H4M7 10l-3 3 3 3"/
 export const LaunchIcon=I(<><path d="M10 17V8M5.5 11.5 10 7l4.5 4.5M4 3h12"/></>);
 export const PortfolioIcon=I(<><path d="M3 6h14v10H3zM7 6V4h6v2M3 10h14"/></>);
 export const ActivityIcon=I(<><path d="M2 10h4l2.5-6 3 12L14 10h4"/></>);
+export const CommunityIcon=I(<><circle cx="7" cy="7" r="2.8"/><path d="M2 16c0-2.8 2-4.5 5-4.5s5 1.7 5 4.5M13 4.6a2.8 2.8 0 0 1 0 4.8M15 12c1.9.6 3 2 3 4"/></>);
 export const SunIcon=I(<><circle cx="10" cy="10" r="3.2"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M4.3 15.7l1.4-1.4M14.3 5.7l1.4-1.4"/></>);
 export const MoonIcon=I(<path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7z"/>);
 export const GlobeIcon=I(<><circle cx="10" cy="10" r="7.2"/><path d="M2.8 10h14.4M10 2.8c2.2 2 3.2 4.4 3.2 7.2s-1 5.2-3.2 7.2c-2.2-2-3.2-4.4-3.2-7.2s1-5.2 3.2-7.2z"/></>);

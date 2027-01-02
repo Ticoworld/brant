@@ -2,7 +2,7 @@ import { ccc } from "@ckb-ccc/core";
 import { assembleFundedTransaction, balanceFundedAssets, fundedLE as le, fundedOccupiedCapacity as occupied,
   fundedPointBytes as pointBytes, fundedTokenAmount, plainTokenProfile, readFundedLE as read,
   type FundedOutput, type FundedWallet, type OrderCell } from "./funded-orders.ts";
-import { canonicalFundedTransaction, findFundedSpender, fundedOutputOf, fundedRpcPoint, type FundedRpc } from "./funded-order-recovery.ts";
+import { canonicalFundedTransaction, findFundedSpender, fundedOutputOf, fundedRpcPoint, indexedOnChain, snapshotExtended, type FundedRpc } from "./funded-order-recovery.ts";
 
 export type VaultLevel = { side: "ask" | "bid"; total: bigint; remaining: bigint; quote: bigint };
 type Book = { maker: string; asset: string; parent: OrderCell["outPoint"] | null; slot: bigint; levels: readonly VaultLevel[] };
@@ -33,7 +33,7 @@ function cumulative(level: VaultLevel, remaining: bigint) {
   return (level.quote * (level.total - remaining) + (level.side === "ask" ? level.total - 1n : 0n)) / level.total;
 }
 
-function quoteLevel(level: VaultLevel, quantity: bigint) {
+export function quoteLevel(level: VaultLevel, quantity: bigint) {
   const remaining = level.remaining - quantity;
   if (quantity < 0n || remaining < 0n) throw Error("Fill exceeds executable level");
   const grossBefore = cumulative(level, level.remaining);
@@ -179,11 +179,9 @@ function readBook(opening: string): Book {
 }
 
 export async function recoverMakerVault(rpc: FundedRpc, input: { genesis: string; codeHash: string; type: ccc.ScriptLike;
-  root: OrderCell["outPoint"]; collectorFees?: boolean; depthSnapshot?:boolean }) {
+  root: OrderCell["outPoint"]; collectorFees?: boolean }) {
   const [genesis, tip, index] = await Promise.all([rpc("get_block_hash", ["0x0"]), rpc("get_tip_header"), rpc("get_indexer_tip")]);
-  if (genesis !== input.genesis || !tip?.hash || !index?.block_hash ||
-      (tip.hash !== index.block_hash && (!input.depthSnapshot ||
-        await rpc("get_block_hash", [index.block_number]) !== index.block_hash))) throw Error("Wrong vault network or unsynchronized indexer");
+  if (genesis !== input.genesis || !await indexedOnChain(rpc, tip, index)) throw Error("Wrong vault network or unsynchronized indexer");
   const tx = await canonicalFundedTransaction(rpc, input.root.txHash);
   const cell = fundedOutputOf(tx, Number(BigInt(input.root.index)));
   const publication = tx.witnesses.slice(tx.inputs.length).filter(witness => witness.startsWith(PUBLICATION_MAGIC));
@@ -201,6 +199,7 @@ export async function recoverMakerVault(rpc: FundedRpc, input: { genesis: string
   }
   if (!authorized) throw Error("Vault publication lacks a maker input");
   let live = { cell, book }, transitions = 0, state: "live" | "closed";
+  const fills: { txHash: string; side: "ask" | "bid"; quantity: bigint; gross: bigint }[] = [];
   for (;;) {
     checkedVault(live, input.codeHash, input.type);
     const status = await rpc("get_live_cell", [fundedRpcPoint(live.cell.outPoint), true]);
@@ -225,17 +224,18 @@ export async function recoverMakerVault(rpc: FundedRpc, input: { genesis: string
     if (!next.output.lock.eq(actual.lock) || next.output.capacity !== actual.capacity || next.output.data !== actual.data) {
       throw Error("Canonical vault successor differs from the authorized transition");
     }
+    for (const [position, quantity] of quantities.entries()) {
+      const level = live.book.levels[position];
+      if (quantity) fills.push({ txHash: spender.hash, side: level.side, quantity, gross: quoteLevel(level, quantity).gross });
+    }
     live = { cell: actual, book: next.book };
     transitions++;
   }
-  const [end, indexEnd] = await Promise.all([rpc("get_tip_header"), rpc("get_indexer_tip")]);
-  if (end.hash !== tip.hash || indexEnd?.block_hash !== tip.hash) {
-    if (!input.depthSnapshot || await rpc("get_block_hash", [tip.number]) !== tip.hash ||
-        (state==="live"&&(await rpc("get_live_cell", [fundedRpcPoint(live.cell.outPoint), false, true]))?.status!=="live")) {
-      throw Error("Chain advanced during vault recovery");
-    }
+  if (await snapshotExtended(rpc, tip) && state === "live" &&
+      (await rpc("get_live_cell", [fundedRpcPoint(live.cell.outPoint), false, true]))?.status !== "live") {
+    throw Error("The vault changed while it was being read. Refresh and try again.");
   }
-  return { ...live, state, transitions };
+  return { ...live, state, transitions, fills };
 }
 
 /** Locate a vault publication by following canonical inputs at each successor.
@@ -278,8 +278,7 @@ export async function discoverMakerVaultDepth(rpc: FundedRpc, input: { genesis: 
   side: "ask" | "bid"; quantity?: bigint; cursor?: string; collectorFees?: boolean }) {
   plainTokenProfile(input.type);
   const [genesis, tip, indexed] = await Promise.all([rpc("get_block_hash", ["0x0"]), rpc("get_tip_header"), rpc("get_indexer_tip")]);
-  if (genesis !== input.genesis || !tip?.hash || !indexed?.block_hash ||
-      (tip.hash!==indexed.block_hash&&await rpc("get_block_hash", [indexed.block_number])!==indexed.block_hash)) {
+  if (genesis !== input.genesis || !await indexedOnChain(rpc, tip, indexed)) {
     throw Error("Wrong network or stale vault indexer");
   }
   const type = ccc.Script.from(input.type);
@@ -299,36 +298,34 @@ export async function discoverMakerVaultDepth(rpc: FundedRpc, input: { genesis: 
     if(!block){block=rpc(method,params);blocks.set(hash,block);}
     return block;
   };
-  const entries = [];
-  for (const { out_point } of page.objects) {
+  const entries = (await Promise.all(page.objects.map(async ({ out_point }: any) => {
     const point = { txHash: out_point.tx_hash as string, index: out_point.index as string };
     try {
       const root = await findVaultPublication(replay, point, input.codeHash);
-      const recovered = await recoverMakerVault(replay, { ...input, root, depthSnapshot:true });
-      if (recovered.state !== "live" || !ccc.OutPoint.from(point).eq(recovered.cell.outPoint)) continue;
+      const recovered = await recoverMakerVault(replay, { ...input, root });
+      if (recovered.state !== "live" || !ccc.OutPoint.from(point).eq(recovered.cell.outPoint)) return;
       const levels = recovered.book.levels.flatMap((level, position) => {
         if (level.side !== input.side || !level.remaining) return [];
         const quantity = input.quantity === undefined || input.quantity > level.remaining ? level.remaining : input.quantity;
         try {
           const { gross, grossBefore, grossAfter } = quoteLevel(level, quantity);
-          return [{ position, outPoint: point, quantity, gross, grossBefore, grossAfter }];
+          return [{ position, outPoint: point, quantity, gross, grossBefore, grossAfter,
+            total: level.total, remaining: level.remaining, quote: level.quote }];
         } catch {
           return [];
         }
       });
-      entries.push({ root, outPoint: point, collateral: { capacity: recovered.cell.capacity, tokens: fundedTokenAmount(recovered.cell) },
-        fundedBook: liabilities(recovered.book), levels });
+      return { root, outPoint: point, maker: recovered.book.maker, collateral: { capacity: recovered.cell.capacity, tokens: fundedTokenAmount(recovered.cell) },
+        fundedBook: liabilities(recovered.book), book: recovered.book.levels, fills: recovered.fills, levels };
     } catch (error) {
-      entries.push({ rejected: point, reason: error instanceof Error ? error.message : String(error) });
+      return { rejected: point, reason: error instanceof Error ? error.message : String(error) };
     }
-  }
-  const [end, indexEnd] = await Promise.all([rpc("get_tip_header"), rpc("get_indexer_tip")]);
-  if (end?.hash !== tip.hash || indexEnd?.block_hash !== tip.hash) {
+  }))).filter(entry => entry !== undefined);
+  if (await snapshotExtended(rpc, tip)) {
     // A new block can extend the same indexed snapshot while recovery is in
     // flight. Authenticate that snapshot and recheck its quoted outpoints.
-    if (await rpc("get_block_hash", [tip.number]) !== tip.hash) throw Error("Chain reorganized during vault discovery");
     const checked = await Promise.all(entries.map(async entry => {
-      if (!entry.outPoint) return entry;
+      if (!("outPoint" in entry) || !entry.outPoint) return entry;
       const live = await rpc("get_live_cell", [fundedRpcPoint(entry.outPoint), false, true]);
       return live?.status === "live" ? entry : undefined;
     }));

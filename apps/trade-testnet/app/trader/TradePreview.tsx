@@ -243,7 +243,7 @@ export function TradeV2({session, side, setSide}: {
   );
 }
 
-function TradeProgress({status,zh,uncertain}:{status:string;zh:boolean;uncertain:boolean}){
+export function TradeProgress({status,zh,uncertain}:{status:string;zh:boolean;uncertain:boolean}){
   const steps=zh?['准备','钱包批准','提交','链上确认']:['Prepare','Approve in wallet','Submit','Confirm on-chain'];
   const at=status==='confirmed'?steps.length:status==='preparing'?0:status==='awaiting-wallet'?1:status==='verifying'?1:status==='broadcasting'||status==='unknown'?2:3;
   return <ol className="trade-progress" aria-label={zh?'交易进度':'Trade progress'}>
@@ -251,11 +251,11 @@ function TradeProgress({status,zh,uncertain}:{status:string;zh:boolean;uncertain
   </ol>;
 }
 
-function Metric({label, value, unit, tone, detail}: {label: string; value: string; unit?: string; tone?: string; detail?: React.ReactNode}) {
+export function Metric({label, value, unit, tone, detail}: {label: string; value: string; unit?: string; tone?: string; detail?: React.ReactNode}) {
   return <div><dt>{label}</dt><dd data-tone={tone}>{value} {unit && <small>{unit}</small>}</dd>{detail && <dd className="preview-metric-detail">{detail}</dd>}</div>;
 }
 
-function TokenMark({symbol,logo}: {symbol: string;logo?:string}) {
+export function TokenMark({symbol,logo}: {symbol: string;logo?:string}) {
   return <span aria-hidden="true" className="preview-token-mark" data-ckb={symbol === 'CKB'}>{logo?<img src={logo} alt="" width={32} height={32}/>:symbol.charAt(0)}</span>;
 }
 

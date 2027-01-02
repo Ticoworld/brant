@@ -41,9 +41,9 @@ assert.throws(()=>assertWalletFundingAvailable(storage,genesis,ownerHash),/recon
 const originalFetch=globalThis.fetch;
 try{
  globalThis.fetch=async()=>new Response('',{status:503});
- await assert.rejects(()=>fundingReservations(genesis,ownerHash),/unavailable/);
+ await assert.rejects(()=>fundingReservations(genesis,ownerHash),/check failed \(HTTP 503/);
  globalThis.fetch=async()=>Response.json({genesis,owner:ownerHash,points:[`${cell(1).outPoint.txHash}:0`]});
  const reserved=await fundingReservations(genesis,ownerHash);
- assert.throws(()=>assertUnreserved(reserved,cell(1).outPoint),/reserved/);
+ assert.throws(()=>assertUnreserved(reserved,cell(1).outPoint),/already in use/);
 }finally{globalThis.fetch=originalFetch;}
 console.log('TP02 consolidation selection, fee, output and pending guard passed');
